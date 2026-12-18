@@ -1,0 +1,4 @@
+provider: github
+owner: roan
+repo: roan
+updaterCacheDirName: roan-updater

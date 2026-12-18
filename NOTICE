@@ -1,0 +1,9 @@
+ROAN IDE
+
+基于 Orca (stablyai/orca, MIT) 修改而来。
+Upstream: https://github.com/stablyai/orca (tag v1.4.312, commit 9e391d93703592dabfb638e4a057bd48c2c52d3e)
+Copyright (c) 2026 Lovecast Inc. — MIT License，原文见同目录 LICENSE。
+
+本产品在同一 MIT 许可证下分发，并保留上游版权与许可声明。
+改动：品牌替换为 ROAN IDE（life.roan.ide）；接入 ROAN 调度中心；关闭遥测、Orca 云端服务与自动更新；
+新增调度中心登录、任务派发/列表/回执、改动预览与逐行评论、接着改（continue_from）、算力池只读视图。

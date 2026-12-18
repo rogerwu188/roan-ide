@@ -1,0 +1,5 @@
+{
+  "name": "roan-native-chat",
+  "version": "1.0.0",
+  "description": "Teaches an ROAN IDE chat agent to show charts, diagrams and mockups inline in the chat."
+}

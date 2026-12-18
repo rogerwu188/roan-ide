@@ -1,0 +1,12 @@
+{
+  "name": "roan-agent-plugins",
+  "owner": { "name": "ROAN IDE" },
+  "description": "Repository-local plugins for coding agents working in ROAN IDE",
+  "plugins": [
+    {
+      "name": "roan-typescript",
+      "source": "./roan-typescript",
+      "description": "TypeScript 7 diagnostics and code navigation from the repo's own compiler"
+    }
+  ]
+}

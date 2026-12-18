@@ -1,0 +1,5 @@
+export const ROAN_UPDATER_QUIT_AND_INSTALL_STARTED_EVENT = 'roan:updater-quit-and-install-started'
+export const ROAN_UPDATER_QUIT_AND_INSTALL_ABORTED_EVENT = 'roan:updater-quit-and-install-aborted'
+export const ROAN_AUTOMATIC_UPDATE_PREPARE_EVENT = 'roan:automatic-update-prepare'
+export const ROAN_APP_RESTART_STARTED_EVENT = 'roan:app-restart-started'
+export const ROAN_APP_RESTART_ABORTED_EVENT = 'roan:app-restart-aborted'

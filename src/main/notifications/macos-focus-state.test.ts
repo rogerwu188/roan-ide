@@ -1,0 +1,166 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { isAppSilencedByMacosFocus, type MacosFocusStorePaths } from './macos-focus-state'
+
+const ROAN = 'com.roan.roan'
+const WORK = 'com.apple.focus.work'
+const PERSONAL = 'com.apple.focus.personal'
+
+type ModeFixture = {
+  listType: number
+  intelligentManagement?: number
+  allowed?: Record<string, number>
+  silenced?: string[]
+}
+
+// Shapes mirror what donotdisturbd writes to ~/Library/DoNotDisturb/DB.
+function writeStore(
+  paths: MacosFocusStorePaths,
+  activeModeIds: string[],
+  modes: Record<string, ModeFixture>
+): void {
+  const records = activeModeIds.map((modeId) => ({
+    assertionSource: { assertionClientIdentifier: 'com.apple.focus.activity-manager' },
+    assertionDetails: { assertionDetailsModeIdentifier: modeId }
+  }))
+  const entries = Object.entries(modes)
+  writeFileSync(
+    paths.assertions,
+    JSON.stringify({ data: [{ storeAssertionRecords: records, storeInvalidationRecords: [] }] })
+  )
+  writeFileSync(
+    paths.modeConfigurations,
+    JSON.stringify({
+      data: [
+        {
+          modeConfigurations: Object.fromEntries(
+            entries.map(([id, mode]) => [
+              id,
+              {
+                configuration: {
+                  allowIntelligentManagement: mode.intelligentManagement,
+                  applicationConfigurationType: mode.listType,
+                  suppressionType: 2
+                }
+              }
+            ])
+          )
+        }
+      ]
+    })
+  )
+  writeFileSync(
+    paths.secureModeConfigurations,
+    JSON.stringify({
+      data: [
+        {
+          secureModeConfigurations: Object.fromEntries(
+            entries.map(([id, mode]) => [
+              id,
+              {
+                secureConfiguration: {
+                  allowedApplications: Object.fromEntries(
+                    Object.entries(mode.allowed ?? {}).map(([bundleId, urgency]) => [
+                      bundleId,
+                      { minimumBreakthroughUrgency: urgency, allowedThreads: [], deniedThreads: [] }
+                    ])
+                  ),
+                  silencedApplications: (mode.silenced ?? []).map((bundleID) => ({
+                    bundleID,
+                    platform: 2
+                  }))
+                }
+              }
+            ])
+          )
+        }
+      ]
+    })
+  )
+}
+
+describe('isAppSilencedByMacosFocus', () => {
+  let dir: string
+  let paths: MacosFocusStorePaths
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'roan-focus-'))
+    paths = {
+      assertions: join(dir, 'Assertions.json'),
+      modeConfigurations: join(dir, 'ModeConfigurations.json'),
+      secureModeConfigurations: join(dir, 'ModeConfigurationsSecure.json')
+    }
+  })
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  const silenced = (): Promise<boolean> => isAppSilencedByMacosFocus(ROAN, paths, 'darwin')
+
+  it('does not silence when no Focus is live or the assertion store is unreadable', async () => {
+    await expect(silenced()).resolves.toBe(false)
+    writeFileSync(paths.assertions, '{not json')
+    await expect(silenced()).resolves.toBe(false)
+    writeStore(paths, [], { [WORK]: { listType: 0 } })
+    await expect(silenced()).resolves.toBe(false)
+  })
+
+  it.each([
+    ['allows ROAN IDE for all notifications', { listType: 0, allowed: { [ROAN]: 2 } }, false],
+    ['allows ROAN IDE for time-sensitive only', { listType: 0, allowed: { [ROAN]: 1 } }, true],
+    ['allows only other apps', { listType: 0, allowed: { 'com.example.chat': 2 } }, true],
+    ['silences only other apps', { listType: 1, silenced: ['com.example.chat'] }, false],
+    ['silences ROAN IDE', { listType: 1, silenced: ['com.example.chat', ROAN] }, true],
+    ['silences other apps, intelligent off', { listType: 1, intelligentManagement: 1 }, false],
+    ['silences other apps, intelligent on', { listType: 1, intelligentManagement: 2 }, true],
+    [
+      'allows ROAN IDE, intelligent on',
+      { listType: 0, intelligentManagement: 2, allowed: { [ROAN]: 2 } },
+      false
+    ],
+    ['has an unknown list type', { listType: 2, allowed: { [ROAN]: 2 } }, true]
+  ])('when the live Focus %s, silenced is %s', async (_label, mode, expected) => {
+    writeStore(paths, [WORK], { [WORK]: mode })
+    await expect(silenced()).resolves.toBe(expected)
+  })
+
+  it('silences unless every live Focus allows ROAN IDE', async () => {
+    const allowsRoan = { listType: 0, allowed: { [ROAN]: 2 } }
+    writeStore(paths, [WORK, PERSONAL], { [WORK]: allowsRoan, [PERSONAL]: allowsRoan })
+    await expect(silenced()).resolves.toBe(false)
+    writeStore(paths, [WORK, PERSONAL], { [WORK]: allowsRoan, [PERSONAL]: { listType: 0 } })
+    await expect(silenced()).resolves.toBe(true)
+    writeStore(paths, [WORK, PERSONAL], { [WORK]: allowsRoan })
+    await expect(silenced()).resolves.toBe(true)
+  })
+
+  it('keeps silencing a silence-list Focus whose entries are unrecognized', async () => {
+    writeStore(paths, [WORK], { [WORK]: { listType: 1 } })
+    const secure = {
+      data: [
+        {
+          secureModeConfigurations: {
+            [WORK]: { secureConfiguration: { silencedApplications: [{}] } }
+          }
+        }
+      ]
+    }
+    writeFileSync(paths.secureModeConfigurations, JSON.stringify(secure))
+    await expect(silenced()).resolves.toBe(true)
+  })
+
+  it('keeps silencing a live Focus whose app lists cannot be read', async () => {
+    writeStore(paths, [WORK], { [WORK]: { listType: 0, allowed: { [ROAN]: 2 } } })
+    writeFileSync(paths.secureModeConfigurations, '{not json')
+    await expect(silenced()).resolves.toBe(true)
+    writeStore(paths, [WORK], { [WORK]: { listType: 0, allowed: { [ROAN]: 2 } } })
+    rmSync(paths.modeConfigurations)
+    await expect(silenced()).resolves.toBe(true)
+  })
+
+  it('never silences off macOS', async () => {
+    writeStore(paths, [WORK], { [WORK]: { listType: 0 } })
+    await expect(isAppSilencedByMacosFocus(ROAN, paths, 'linux')).resolves.toBe(false)
+  })
+})
