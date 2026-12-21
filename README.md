@@ -28,6 +28,14 @@ ROAN IDE 是 ROAN 多智能体算力池（multi-agent compute pool）的桌面�
 
 公开构建默认不带 Apple 开发者签名与公证；如果 macOS 提示无法验证开发者，请在「系统设置 → 隐私与安全性」里允许打开。
 
+## 手机下载（Orca 原版）
+
+手机端提供的是由 Lovecast LLC 发布的 Orca 第三方原版，ROAN IDE 与它的配对兼容性尚未验证。
+
+- [iPhone App Store](https://apps.apple.com/app/orca-ide/id6766130217)
+- [Android APK](https://orca.dev/download/android)
+- [安装说明](https://orca.dev/docs/android-apk)
+
 ## 接入 ROAN 调度中心
 
 1. 打开 ROAN IDE，进入设置页的 ROAN 工作台。
