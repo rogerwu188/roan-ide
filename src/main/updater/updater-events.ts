@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { needsManualMacUpdate } from './mac-install/roan-mac-eligibility'
 import {
   isMacInstallerReady,
   registerMacUpdaterEvents,
@@ -6,7 +7,6 @@ import {
 } from './mac-install/updater-mac-install'
 import { compareVersions } from './releases/updater-fallback'
 import { updateInfoDaemonProtocolError } from './releases/updater-daemon-protocol-hold'
-import { fetchChangelog } from './releases/updater-changelog'
 import { getUnsupportedSystemUpdate } from './releases/updater-system-requirement'
 import type { UpdaterHandlerContext } from './updater-handler-context'
 import { recordUpdaterLifecycle } from './updater-lifecycle-diagnostics'
@@ -146,10 +146,15 @@ export function registerAutoUpdaterHandlers({
     markUpdateAvailableEventPending(attemptId)
     void (async () => {
       try {
-        const changelog =
-          isLocalBuildCheck() || isPinnedBuildCheck()
-            ? null
-            : await fetchChangelog(info.version, app.getVersion()).catch(() => null)
+        // ROAN: 不请求 Orca 的 changelog 接口，更新卡片只显示版本号与下载入口。
+        const changelog = null
+        const manualMacUpdate =
+          process.platform === 'darwin' &&
+          app.isPackaged &&
+          shouldDeferMacQuitForInstall() &&
+          !isLocalBuildCheck() &&
+          !isPinnedBuildCheck() &&
+          (await needsManualMacUpdate(process.platform, process.execPath))
 
         if (!isActiveUpdateCheckAttempt(attemptId)) {
           return
@@ -179,6 +184,7 @@ export function registerAutoUpdaterHandlers({
             state: 'available',
             version: info.version,
             changelog,
+            ...(manualMacUpdate ? { manualMacUpdate: true } : {}),
             // Tell clients this host cannot self-update before offering a download.
             ...(isExternallyManagedLinuxInstall() ? { externallyManaged: true } : {})
           },
@@ -238,12 +244,18 @@ export function registerAutoUpdaterHandlers({
   })
 
   autoUpdater.on('download-progress', (progress) => {
+    const current = getCurrentStatus()
+    if (current.state === 'available' && current.manualMacUpdate) {
+      return
+    }
     clearBackgroundCheckLaunchPending()
     const version = getPendingInstallVersion()
     linuxPackageRecovery.clearTrackedLinuxPackageArtifactForOtherVersion(version)
     sendStatus({
       state: 'downloading',
-      percent: Math.round(progress.percent),
+      percent: Number.isFinite(progress.percent)
+        ? Math.max(0, Math.min(100, Math.floor(progress.percent)))
+        : 0,
       version
     })
   })

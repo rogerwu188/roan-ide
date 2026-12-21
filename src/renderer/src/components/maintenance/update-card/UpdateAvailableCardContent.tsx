@@ -1,4 +1,5 @@
 import type { ChangelogData } from '../../../../../shared/updater/update-status-types'
+import { OfficialInstallerButton } from './OfficialInstallerButton'
 import { Button } from '../../ui/button'
 import { NoticeCloseButton } from '../../ui/notice-close-button'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
@@ -105,7 +106,7 @@ export function UpdateAvailableRichContent({
         <ExternallyManagedNote />
       ) : (
         <Button variant="default" size="sm" onClick={onUpdate} className="w-full cursor-pointer">
-          {t('auto.components.UpdateCard.ec8fe71cfc', 'Update')}
+          下载
         </Button>
       )}
     </div>
@@ -115,12 +116,14 @@ export function UpdateAvailableRichContent({
 export function UpdateAvailableSimpleContent({
   version,
   releaseUrl,
+  manualMacUpdate,
   onUpdate,
   onClose,
   externallyManaged = false
 }: {
   version: string
   releaseUrl?: string
+  manualMacUpdate?: boolean
   onUpdate: () => void
   onClose: () => void
   externallyManaged?: boolean
@@ -134,15 +137,10 @@ export function UpdateAvailableSimpleContent({
         label={t('auto.components.UpdateCard.318d3b4bc7', 'Dismiss update')}
         onClick={onClose}
       />
-      <h3 className="text-sm font-semibold">
-        {t('auto.components.UpdateCard.9abc59f814', 'Update Available')}
-      </h3>
-      <p className="text-sm text-muted-foreground">
-        {t('auto.components.UpdateCard.05ad78a6d1', 'ROAN IDE v{{value0}} is ready.', {
-          value0: version
-        })}
-      </p>
-      {externallyManaged ? (
+      <h3 className="text-sm font-semibold">有新版本 {version}</h3>
+      {manualMacUpdate ? (
+        <OfficialInstallerButton key={version} version={version} manualMac />
+      ) : externallyManaged ? (
         <ExternallyManagedNote />
       ) : (
         reassuranceSeen && (
@@ -154,23 +152,17 @@ export function UpdateAvailableSimpleContent({
           </p>
         )
       )}
-      {releaseUrl && (
-        <button
-          type="button"
-          className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground self-start"
-          onClick={(event) => openAppHttpLink(releaseUrl, { event })}
-        >
-          {t('auto.components.UpdateCard.44324ef542', 'Release notes')}
-        </button>
+      {releaseUrl && !manualMacUpdate && (
+        <OfficialInstallerButton key={version} version={version} />
       )}
-      {!externallyManaged && (
+      {!externallyManaged && !manualMacUpdate && (
         <Button
           variant="default"
           size="sm"
           onClick={onUpdate}
           className="mt-0.5 w-full cursor-pointer"
         >
-          {t('auto.components.UpdateCard.ec8fe71cfc', 'Update')}
+          下载
         </Button>
       )}
     </div>

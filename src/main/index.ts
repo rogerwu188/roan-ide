@@ -1,10 +1,6 @@
 import { app, clipboard, dialog, ipcMain } from 'electron'
 import { isRoutedRoanDeepLink } from './startup/open-routing/roan-deep-link-url'
-import {
-  handleRoanAuthArgv,
-  handleRoanAuthCallbackUrl,
-  isRoanAuthCallbackUrl
-} from './roan/roan-web-auth'
+import { focusOtherRoanUrl, routeRoanAccountArgs, routeRoanAccountUrl } from './roan/roan-web-auth'
 import { createMacAppActivationHandler } from './window/activation/macos-app-activation'
 import {
   isBackgroundLaunch,
@@ -118,8 +114,7 @@ function publishDeepLink(link: DeepLink): void {
 }
 
 function requestDesktopActivation(argv: readonly string[] = []): void {
-  // roan://auth（STD-85 网页授权回调）：交给 ROAN 登录流程，不触发窗口激活/聚焦。
-  if (handleRoanAuthArgv(argv)) {
+  if (routeRoanAccountArgs(argv)) {
     return
   }
   state.deepLinks.capture(argv, publishDeepLink)
@@ -210,16 +205,14 @@ if (preflightReady) {
     )
   }
   app.on('open-url', (event, url) => {
-    if (isRoanAuthCallbackUrl(url)) {
+    if (routeRoanAccountUrl(url, requestDesktopActivation)) {
       event.preventDefault()
-      void handleRoanAuthCallbackUrl(url)
-      return
+    } else if (state.deepLinks.accepts(url) || isRoutedRoanDeepLink(url)) {
+      event.preventDefault()
+      requestDesktopActivation([url])
+    } else if (focusOtherRoanUrl(url, requestDesktopActivation)) {
+      event.preventDefault()
     }
-    if (!state.deepLinks.accepts(url) && !isRoutedRoanDeepLink(url)) {
-      return
-    }
-    event.preventDefault()
-    requestDesktopActivation([url])
   })
   // macOS can deliver Open With before ready; claim only supported paths.
   app.on('open-file', (event, filePath) => {
@@ -237,7 +230,7 @@ if (preflightReady) {
     desktopLaunch: !state.isServeMode && !isBackgroundLaunch() && !isRoandSidecarLaunch()
   })
   state.deepLinks.capture(process.argv)
-  handleRoanAuthArgv(process.argv)
+  routeRoanAccountArgs(process.argv)
   state.pluginInstallLinks.capture(process.argv)
   // The first renderer pulls on mount; nothing listens this early.
   state.osOpenedDocuments.capture(process.argv)

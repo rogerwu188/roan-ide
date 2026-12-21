@@ -136,7 +136,8 @@ export function createCodexAccountActionRunner(
   return async (action, operation, actionRuntime = accountRuntime): Promise<void> => {
     setCodexAction(action)
     try {
-      await applyCodexResult(action, await operation(), toRuntimeList(actionRuntime))
+      const next = await operation()
+      await applyCodexResult(action, next, toRuntimeList(actionRuntime))
     } catch (failure) {
       // Lanes that applied before a later one failed still need their roster and restart prompts.
       if (failure instanceof PartialAccountUpdateError) {

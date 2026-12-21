@@ -31,7 +31,7 @@ export function classifyAppKind(s: UpdateStatus, dv: string | null, cyc: boolean
   if (s.state === 'available') {
     return s.automaticDownload || hide
       ? null
-      : s.externallyManaged
+      : s.externallyManaged || s.manualMacUpdate
         ? ('avail-man' as const)
         : ('avail' as const)
   }
@@ -77,7 +77,7 @@ export function deriveSidebarUpdatePillView(st: PillState, o: PillOpts = {}) {
     phase = 'updating'
     const p = s.state === 'downloading' ? Math.max(0, Math.min(100, Math.round(s.percent))) : 0
     label =
-      appKind === 'dl'
+      appKind === 'dl' && p < 100
         ? t('sidebarPill.dl', 'Downloading {{p}}%', { p })
         : t('sidebarPill.prep', 'Preparing…')
   } else if (appKind === 'fail') {

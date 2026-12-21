@@ -41,6 +41,7 @@ export function statusesEqual(left: UpdateStatus, right: UpdateStatus): boolean 
       return (
         right.state === 'not-available' &&
         left.userInitiated === right.userInitiated &&
+        left.checkFailed === right.checkFailed &&
         left.delayedUpdate?.version === right.delayedUpdate?.version &&
         left.delayedUpdate?.availableAt === right.delayedUpdate?.availableAt &&
         left.delayedUpdate?.releasedAt === right.delayedUpdate?.releasedAt &&
@@ -55,6 +56,7 @@ export function statusesEqual(left: UpdateStatus, right: UpdateStatus): boolean 
         left.version === right.version &&
         left.activeNudgeId === right.activeNudgeId &&
         left.releaseUrl === right.releaseUrl &&
+        left.manualMacUpdate === right.manualMacUpdate &&
         // Changelog objects are recreated per check; dedupe by presence rather than reference.
         Boolean(left.changelog) === Boolean(right.changelog)
       )

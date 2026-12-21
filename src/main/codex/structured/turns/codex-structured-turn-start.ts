@@ -1,4 +1,5 @@
 import { peekMcpAppModelContext } from '../../../native-chat/mcp-apps/mcp-app-model-context'
+import { poolConnections } from '../../../roan/roan-pool-launch'
 import type { CodexTurnHost, CodexTurnInput } from './codex-structured-turn-contract'
 import { captureCodexMessageCompilerInputs } from '../catalog/codex-structured-service-tier'
 import {
@@ -95,7 +96,8 @@ export async function startCodexTurn(
       ...compileCodexMessageOptions(
         captureCodexMessageCompilerInputs(host),
         input.turnOptions ?? Object.fromEntries(host.options)
-      )
+      ),
+      ...(poolConnections.has(host.connection) ? { model: 'auto' } : {})
     }
     const { interactionMode, ...nativeOptions } = requested
     const collaborationMode = {

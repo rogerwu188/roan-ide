@@ -27,6 +27,7 @@ const STATIC_TITLE_COPY = {
     translate('keybindings.title.worktreeNavigateUp', 'Previous worktree'),
   'worktree.navigateDown': () =>
     translate('keybindings.title.worktreeNavigateDown', 'Next worktree'),
+  'roan.newTask': () => '新建任务',
   'workspace.create': () => translate('keybindings.title.workspaceCreate', 'Create worktree'),
   'workspace.rename': () => translate('keybindings.title.workspaceRename', 'Rename worktree'),
   'workspace.delete': () => translate('keybindings.title.1d2c86248c', 'Delete workspace'),

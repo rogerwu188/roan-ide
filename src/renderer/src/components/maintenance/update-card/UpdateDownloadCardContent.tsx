@@ -1,4 +1,5 @@
 import { Minus } from 'lucide-react'
+import { ROAN_STAGING_TEXT } from '../../../../../shared/updater/roan-update'
 import type { ChangelogData } from '../../../../../shared/updater/update-status-types'
 import { getReleaseNotesUrlForVersion } from '../../../../../shared/updater/release-channel'
 import { UPDATER_FAILURE_COPY } from '../../../../../shared/updater/updater-failure-copy'
@@ -48,7 +49,9 @@ export function UpdateDownloadingContent({
           </h3>
         ) : (
           <h3 className="text-sm font-semibold">
-            {t('auto.components.UpdateCard.558842597d', 'Downloading Update')}
+            {percent >= 100
+              ? `ROAN IDE ${version}`
+              : t('auto.components.UpdateCard.558842597d', 'Downloading Update')}
           </h3>
         )}
         <Button
@@ -80,11 +83,13 @@ export function UpdateDownloadingContent({
         </div>
       )}
       <p className="text-sm text-muted-foreground">
-        {release
-          ? release.description
-          : t('auto.components.UpdateCard.93794ea932', 'ROAN IDE v{{value0}} is downloading.', {
-              value0: version
-            })}
+        {percent >= 100
+          ? ROAN_STAGING_TEXT
+          : release
+            ? release.description
+            : t('auto.components.UpdateCard.93794ea932', 'ROAN IDE v{{value0}} is downloading.', {
+                value0: version
+              })}
       </p>
       {showReleaseNotes && releaseNotesUrl && (
         <button
@@ -100,9 +105,11 @@ export function UpdateDownloadingContent({
       <div className="flex flex-col gap-2 mt-1">
         <Progress value={percent} className="h-1.5" />
         <p className="text-xs text-muted-foreground">
-          {t('auto.components.UpdateCard.downloadingPercent', 'Downloading... {{percent}}%', {
-            percent
-          })}
+          {percent >= 100
+            ? '已下载 100%'
+            : t('auto.components.UpdateCard.downloadingPercent', 'Downloading... {{percent}}%', {
+                percent
+              })}
         </p>
       </div>
     </div>

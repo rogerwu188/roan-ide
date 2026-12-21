@@ -14,6 +14,7 @@ export const ProviderDirectory = createContext<{
   expanded: string | null
   reveal: (id: string | null) => void
   all: boolean
+  pool: boolean
   searchingSettings: boolean
   controls: (id: string) => ReactNode
 } | null>(null)
@@ -62,7 +63,9 @@ export function AccountProvider({
   }
   const searching = Boolean(query || directory.searchingSettings)
   const open = searching || directory.expanded === id
-  const setup = !configured && !limits?.updatedAt
+  const setup = directory.pool
+    ? id !== 'accounts-claude' && id !== 'accounts-codex'
+    : !configured && !limits?.updatedAt
   const visible = !query || Boolean(matchedCount) || (matches ?? match())
   const listed = !setup || directory.all || open
   const panelId = `${id}-details`

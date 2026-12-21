@@ -2,6 +2,7 @@ import {
   OFFICIAL_MARKETPLACE_GIT_SOURCE,
   isMarketplaceListingSupported,
   isOfficialMarketplaceGitSource,
+  isOrcaCatalog,
   pluginMarketplaceGitSourceSchema,
   type PluginMarketplaceEntry,
   type PluginMarketplaceGitSource
@@ -25,7 +26,6 @@ import {
   saveMarketplaceSnapshot
 } from './plugin-marketplace-provenance'
 import { CommunityMarketplaceSeed } from './plugin-community-marketplace-seed'
-import { COMMUNITY_MARKETPLACE_GIT_SOURCE } from '../../../shared/plugins/catalog/plugin-install-link'
 import type { RoanCloudCapabilities } from '../../../shared/roan-profiles/roan-cloud-capabilities'
 import { PluginMarketplaceTeamPolicy } from './plugin-marketplace-team-policy'
 import { pluginMarketplaceErrorMessage } from './plugin-marketplace-error-message'
@@ -47,6 +47,7 @@ type MarketplaceFetcher = (
 ) => Promise<PluginMarketplaceFetchResult>
 
 export class PluginMarketplaceService {
+  readonly canBrowse: () => boolean
   private readonly store: PluginMarketplaceStore
   private readonly fetcher: MarketplaceFetcher
   private readonly getKillListEntry: (
@@ -63,6 +64,7 @@ export class PluginMarketplaceService {
 
   constructor(options: {
     pluginsDataDir: string
+    canBrowse?: () => boolean
     fetcher?: MarketplaceFetcher
     store?: PluginMarketplaceStore
     getKillListEntry?: (pluginKey: string) => (PluginKillListEntry & PluginBlockNotice) | null
@@ -71,6 +73,7 @@ export class PluginMarketplaceService {
     imageCache?: PluginImageCache
     getTeamCapabilities?: () => RoanCloudCapabilities | undefined
   }) {
+    this.canBrowse = options.canBrowse ?? (() => false)
     this.hostVersion = options.hostVersion ?? null
     this.imageCache = options.imageCache ?? null
     this.store = options.store ?? new PluginMarketplaceStore(options.pluginsDataDir)
@@ -146,7 +149,10 @@ export class PluginMarketplaceService {
       throw new Error('This plugin catalog is managed by your team.')
     }
     const source = (await this.store.listSources()).find((candidate) => candidate.id === sourceId)
-    if (source && isOfficialMarketplaceGitSource(source.source.url)) {
+    if (
+      source &&
+      (isOfficialMarketplaceGitSource(source.source.url) || isOrcaCatalog(source.source))
+    ) {
       throw new Error('the official marketplace is managed by ROAN IDE and cannot be removed')
     }
     const removed = await this.store.removeSource(sourceId)
@@ -163,6 +169,9 @@ export class PluginMarketplaceService {
   }
 
   seedOfficialSource(): Promise<PluginMarketplaceSourceState> {
+    if (!this.canBrowse()) {
+      return Promise.reject(new Error('插件市场未开启'))
+    }
     if (!this.teamPolicy.allows(OFFICIAL_MARKETPLACE_GIT_SOURCE)) {
       return Promise.reject(new Error('The official plugin catalog is turned off by your team.'))
     }
@@ -181,10 +190,9 @@ export class PluginMarketplaceService {
   }
 
   /** Adds the community catalog once by default; see CommunityMarketplaceSeed. */
-  seedCommunitySource(now?: number): Promise<void> {
-    return this.teamPolicy.allows(COMMUNITY_MARKETPLACE_GIT_SOURCE)
-      ? this.communitySeed.run(now)
-      : Promise.resolve()
+  seedCommunitySource(_now?: number): Promise<void> {
+    // ROAN: 不添加 Orca 的社区插件目录（ide.roan.life-community-plugins.git 不存在）。
+    return Promise.resolve()
   }
 
   async refreshSource(sourceId: string): Promise<PluginMarketplaceSourceState> {
@@ -210,9 +218,9 @@ export class PluginMarketplaceService {
     return Promise.all(sources.map((source) => this.refreshSource(source.id)))
   }
 
-  async listPlugins(): Promise<PluginMarketplaceListing[]> {
+  async listPlugins(includeReadOnly = false): Promise<PluginMarketplaceListing[]> {
     await this.waitForOfficialSeed()
-    return (await this.listCachedPlugins()).sort((left, right) =>
+    return (await this.listCachedPlugins(undefined, includeReadOnly)).sort((left, right) =>
       `${left.pluginKey}\0${left.marketplaceSourceId}`.localeCompare(
         `${right.pluginKey}\0${right.marketplaceSourceId}`
       )
@@ -225,8 +233,13 @@ export class PluginMarketplaceService {
   }
 
   /** Listings from the cached catalogs in catalog order, without waiting on any fetch. */
-  async listCachedPlugins(pluginKeys?: ReadonlySet<string>): Promise<PluginMarketplaceListing[]> {
-    const states = await this.listCachedSnapshots()
+  async listCachedPlugins(
+    pluginKeys?: ReadonlySet<string>,
+    includeReadOnly = false
+  ): Promise<PluginMarketplaceListing[]> {
+    const states = (await this.listCachedSnapshots()).filter(
+      ({ source }) => !isOrcaCatalog(source.source) || (includeReadOnly && this.canBrowse())
+    )
     return states.flatMap(({ source, snapshot }) =>
       snapshot.marketplace.plugins
         // Why: hide packs whose contribution kind this build no longer
@@ -247,7 +260,8 @@ export class PluginMarketplaceService {
     const source = (await this.teamPolicy.list(this.store)).find(
       (candidate) => candidate.id === marketplaceSourceId
     )
-    if (!source) {
+    // Preview, install and updates all require a native ROAN listing.
+    if (!source || isOrcaCatalog(source.source)) {
       return null
     }
     const snapshot = await this.store.readSnapshot(source.id)
@@ -309,6 +323,9 @@ export class PluginMarketplaceService {
     source: PluginMarketplaceRegisteredSource,
     cachedSnapshot?: PluginMarketplaceCachedSnapshot | null
   ): Promise<PluginMarketplaceFetchResult> {
+    if (isOrcaCatalog(source.source) && !this.canBrowse()) {
+      throw new Error('插件市场未开启')
+    }
     const fetched = await this.fetcher(source, cachedSnapshot)
     return cacheValidatedMarketplace(source, fetched, this.imageCache)
   }

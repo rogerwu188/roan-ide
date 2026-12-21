@@ -81,6 +81,15 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
       return
     }
     const required = status.state === 'available' && this.isRequiredTeamUpdate(status.version)
+    if (status.state === 'available' && status.manualMacUpdate) {
+      // No installable target for queued, automatic, mandatory or legacy download requests.
+      this.clearAvailableUpdateContext()
+      if (this.autoUpdater) {
+        this.autoUpdater.autoInstallOnAppQuit = false
+      }
+      this.sendStatus(required ? { ...status, ...this.requiredUpdateStatusFields() } : status)
+      return
+    }
     if (status.state === 'available' && this.autoUpdater && this.implicitInstallOnQuit) {
       this.macTeamDownloadDeferred = this.shouldDeferTeamMacStaging()
       this.autoUpdater.autoInstallOnAppQuit = !required && !this.macTeamDownloadDeferred
@@ -200,7 +209,7 @@ export abstract class UpdaterDownloadInstall extends UpdaterInstallAdmission {
     }
     // Retain availableVersion after errors so Retry Download still works.
     const canStart =
-      this.currentStatus.state === 'available' ||
+      (this.currentStatus.state === 'available' && !this.currentStatus.manualMacUpdate) ||
       (this.currentStatus.state === 'error' && this.hasInstallableDownloadedVersion())
     if (!canStart) {
       return

@@ -4,8 +4,12 @@ import { HeroFlow, type Platform, type StepIndex } from './MobileHero'
 import { HeroIntro } from './MobileHeroIntro'
 import { HeroPaired } from './MobileHeroPairedDevices'
 import type { PairedMobileDevice } from './paired-mobile-devices'
-import { getInstallCopy } from './mobile-platform-copy'
+import type { InstallCopy } from './mobile-platform-copy'
 import type { MobilePageStage } from './mobile-page-stage'
+import {
+  ROAN_VERIFIED_MOBILE_RELEASES,
+  type VerifiedRoanMobileRelease
+} from '../../../../shared/mobile-app/roan-mobile-app-distribution'
 import { MobilePageToolbar } from './MobilePageToolbar'
 import { PhoneCarousel } from './PhoneCarousel'
 import type { MobilePairingConnectionMode } from '../../../../shared/remote-runtime/pairing/mobile-pairing-connection-mode'
@@ -27,10 +31,11 @@ type MobilePageContentProps = {
   beforeCustomAddressChange: (address: string) => Promise<boolean>
   handleBack: () => void
   handleContinue: () => void
+  installCopy: InstallCopy
   installQrUrl: string | null
+  installReleases?: readonly VerifiedRoanMobileRelease[]
   loadNetworkInterfaces: () => void
   networkInterfaces: PairingNetworkInterface[]
-  openAndroidInstallGuide: () => void
   openInstallUrl: () => void
   pairAnotherDevice: () => void
   pairLoading: boolean
@@ -74,10 +79,11 @@ export function MobilePageContent({
   beforeCustomAddressChange,
   handleBack,
   handleContinue,
+  installCopy,
   installQrUrl,
+  installReleases = ROAN_VERIFIED_MOBILE_RELEASES,
   loadNetworkInterfaces,
   networkInterfaces,
-  openAndroidInstallGuide,
   openInstallUrl,
   pairAnotherDevice,
   pairLoading,
@@ -115,7 +121,7 @@ export function MobilePageContent({
       <section className="mp-hero">
         <div className="mp-hero-copy">
           {stage === null ? null : stage === 'intro' ? (
-            <HeroIntro onStart={enterFlow} />
+            <HeroIntro onStart={enterFlow} installReleases={installReleases} />
           ) : stage === 'paired' ? (
             <HeroPaired
               devices={devices}
@@ -129,8 +135,7 @@ export function MobilePageContent({
               platform={platform}
               onPlatformChange={setPlatform}
               installQrUrl={installQrUrl}
-              installCopy={getInstallCopy(platform, t)}
-              onOpenAndroidInstallGuide={openAndroidInstallGuide}
+              installCopy={installCopy}
               onOpenInstallUrl={openInstallUrl}
               onCopyInstallUrl={copyInstallUrl}
               pairQrDataUrl={pairQrDataUrl}

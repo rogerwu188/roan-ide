@@ -1,13 +1,11 @@
 import type { ClaudeLateDispatchOutcome } from '../claude-structured-dispatch-state'
 import type { AgentSessionAcquisition } from '../../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
-import { claudeChatConnectionOpener } from '../../relay/claude-kept-agent-connection'
 import { claudeLaunchPermissions } from '../permissions/claude-structured-inbound-control'
 import * as replay from '../turns/claude-replay-turn-resolution'
 import { claudeFrameSendFacts } from '../turns/claude-command-lifecycle'
 import { claudeSessionStateEndsTurn } from '../turns/claude-session-state-turn-over'
 import { settleClaudeTurnEndWaiters } from '../turns/claude-request-end-wait'
 import * as proof from '../startup/claude-structured-init-proof'
-import { withClaudeConfigDirEnv } from '../launch/claude-config-dir-pin'
 import { claudeProcessIdentity } from './claude-structured-owner-identity'
 import { ClaudePromptRegistry } from '../permissions/claude-prompt-registry'
 import { adoptClaudeStructuredSpawnOptions } from '../launch/claude-structured-spawn-options'
@@ -20,7 +18,10 @@ import * as startupExit from '../startup/claude-structured-session-startup-exit'
 import { readClaudeTranscriptEntryUuid } from '../../transcripts/claude-transcript-entry-uuid'
 import { claudeTurnResumePointWriter } from '../turns/claude-structured-resume-point'
 import { withAgentSessionCreatePhase } from '../../../observability/agent-session-instrumentation'
-import { resolveClaudeAcquisitionLaunch } from '../launch/claude-structured-acquisition-launch'
+import {
+  prepareClaudeConnection,
+  resolveClaudeAcquisitionLaunch
+} from '../launch/claude-structured-acquisition-launch'
 import * as journal from '../journal/claude-structured-session-journal-control'
 import { isRootClaudeFrame } from '../turns/claude-turn-opening'
 import * as outcome from '../startup/claude-structured-startup-outcome'
@@ -181,6 +182,8 @@ export async function acquireClaudeSession({
       previous,
       attempt
     })
+    const openChat = await prepareClaudeConnection(input, deps, launch)
+    acquisitions.assertCurrent(sessionId, attempt)
     launched = withClaudeAcquisitionUsage(input, deps.bindAccountRateLimits, launch)
     const permissions = claudeLaunchPermissions({ sessionId, prompts, emit }, launch, () =>
       liveSession ? claudeBypassRefused(liveSession) : false
@@ -188,37 +191,25 @@ export async function acquireClaudeSession({
     naming?.launch(launch)
     attempt.launch = launch
     observedLeafUuid = launch.resumeLeafUuid
-    const openChat = claudeChatConnectionOpener(sessionId, deps.openConnection, launch)
     const connection = await withAgentSessionCreatePhase('spawn', input.recordPhase, () =>
-      openChat(
-        {
-          pathToClaudeCodeExecutable: launch.pathToClaudeCodeExecutable,
-          prefixArgs: launch.prefixArgs,
-          options: launch.options,
-          cwd: launch.cwd,
-          env: withClaudeConfigDirEnv(launch.env, launch.claudeConfigDir),
-          ...(launch.beforeSpawn ? { beforeSpawn: launch.beforeSpawn } : {}),
-          ...(launch.envToDelete ? { envToDelete: launch.envToDelete } : {})
-        },
-        {
-          onMessage,
-          ...withoutKeptClaudeUsage(permissions.handlers, launched),
-          onFault: childFailed,
-          onExit: permissions.closeThen((error, exit) => {
-            if (exit?.expected) {
-              naming?.failed()
-              callbacks.finishClose(sessionId, attempt)
-              return
-            }
-            childFailed(...startupExit.claudeStartupExit(error, attempt, input.events))
-            if (exits.get(sessionId)?.connection === attempt.connection) {
-              callbacks.finishClose(sessionId, attempt)
-            } else {
-              callbacks.handleExit(sessionId, attempt, error)
-            }
-          })
-        }
-      )
+      openChat({
+        onMessage,
+        ...withoutKeptClaudeUsage(permissions.handlers, launched),
+        onFault: childFailed,
+        onExit: permissions.closeThen((error, exit) => {
+          if (exit?.expected) {
+            naming?.failed()
+            callbacks.finishClose(sessionId, attempt)
+            return
+          }
+          childFailed(...startupExit.claudeStartupExit(error, attempt, input.events))
+          if (exits.get(sessionId)?.connection === attempt.connection) {
+            callbacks.finishClose(sessionId, attempt)
+          } else {
+            callbacks.handleExit(sessionId, attempt, error)
+          }
+        })
+      })
     )
     attempt.connection = connection
     naming?.attach(connection)

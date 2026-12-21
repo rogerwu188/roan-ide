@@ -1,3 +1,4 @@
+import { readRoanSettings, resolveRoanBaseUrl } from './roan-settings'
 import { app, safeStorage } from 'electron'
 import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
@@ -19,23 +20,25 @@ function testKeyFromEnv(): string | null {
   return raw ? raw : null
 }
 
-async function darwinSave(key: string): Promise<void> {
-  await execFileAsync(
-    '/usr/bin/security',
-    [
-      'add-generic-password',
-      '-U',
-      '-a',
-      ROAN_KEYCHAIN_ACCOUNT,
-      '-s',
-      ROAN_KEYCHAIN_SERVICE,
-      '-l',
-      'ROAN IDE 调度中心个人密钥',
-      '-w',
-      key
-    ],
-    { timeout: 15_000 }
-  )
+async function darwinSave(value: string): Promise<void> {
+  const command = `add-generic-password -U -a "${ROAN_KEYCHAIN_ACCOUNT}" -s "${ROAN_KEYCHAIN_SERVICE}" -w ${value}\n`
+  if (Buffer.byteLength(command) > 4096) {
+    throw new Error('凭据超出钥匙串限制')
+  }
+  await new Promise<void>((resolve, reject) => {
+    const child = execFile('/usr/bin/security', ['-i'], { timeout: 15_000 }, (error) => {
+      if (error) {
+        reject(new Error('无法写入系统钥匙串'))
+      } else {
+        resolve()
+      }
+    })
+    child.stdin?.on('error', () => reject(new Error('无法写入系统钥匙串')))
+    child.stdin?.end(command)
+  })
+  if ((await darwinLoad()) !== value) {
+    throw new Error('无法确认钥匙串写入')
+  }
 }
 
 async function darwinLoad(): Promise<string | null> {
@@ -204,39 +207,66 @@ async function linuxDelete(): Promise<void> {
   }
 }
 
-export async function saveRoanKey(key: string): Promise<void> {
-  const trimmed = key.trim()
-  if (!trimmed) {
+type RoanCredential = {
+  baseUrl: string
+  key: string
+  email?: string
+  role?: string
+}
+
+type LoadedKey = { key: string | null; source: RoanKeychainSource; email?: string; role?: string }
+const NO_KEY: LoadedKey = { key: null, source: 'none' }
+const CREDENTIAL_PREFIX = 'roan-v1.'
+
+export async function saveRoanKey(credential: RoanCredential): Promise<void> {
+  if (!credential.key.trim()) {
     throw new Error('密钥不能为空')
   }
+  // 凭据和签发服务器原子保存。只将安全字符送入 macOS security 的标准输入。
+  const value = CREDENTIAL_PREFIX + Buffer.from(JSON.stringify(credential)).toString('base64url')
   if (process.platform === 'darwin') {
-    await darwinSave(trimmed)
+    await darwinSave(value)
   } else if (process.platform === 'win32') {
-    const ok = await windowsCredential('set', trimmed)
-    // 写入失败时 windowsCredential 返回 null；用读取校验确认写入成功。
-    if (ok !== null || (await windowsCredential('get')) !== trimmed) {
-      throw new Error('写入 Windows Credential Manager 失败')
+    await windowsCredential('set', value)
+    if ((await windowsCredential('get')) !== value) {
+      throw new Error('写入 Windows 凭据管理器失败')
     }
   } else {
-    await linuxSave(trimmed)
+    await linuxSave(value)
   }
 }
 
-export async function loadRoanKey(): Promise<{ key: string | null; source: RoanKeychainSource }> {
+export async function loadRoanKey(baseUrl = readRoanSettings().baseUrl): Promise<LoadedKey> {
   const envKey = testKeyFromEnv()
-  if (envKey) {
+  if (envKey && baseUrl === resolveRoanBaseUrl()) {
     return { key: envKey, source: 'env' }
   }
-  if (process.platform === 'darwin') {
-    const key = await darwinLoad()
-    return key ? { key, source: 'keychain' } : { key: null, source: 'none' }
+  const value =
+    process.platform === 'darwin'
+      ? await darwinLoad()
+      : process.platform === 'win32'
+        ? await windowsCredential('get')
+        : await linuxLoad()
+  if (!value) {
+    return NO_KEY
   }
-  if (process.platform === 'win32') {
-    const key = await windowsCredential('get')
-    return key ? { key, source: 'keychain' } : { key: null, source: 'none' }
+  if (!value.startsWith(CREDENTIAL_PREFIX)) {
+    // 0.1.3 的旧凭据没有签发地址。仅沿用原设置，切服要先完成网页授权。
+    return readRoanSettings().baseUrl === baseUrl && !process.env.ROAN_SCHEDULER_URL
+      ? { key: value, source: 'keychain' }
+      : NO_KEY
   }
-  const key = await linuxLoad()
-  return key ? { key, source: 'keychain' } : { key: null, source: 'none' }
+  try {
+    const stored = JSON.parse(
+      Buffer.from(value.slice(CREDENTIAL_PREFIX.length), 'base64url').toString()
+    ) as RoanCredential
+    if (stored.baseUrl !== baseUrl || typeof stored.key !== 'string' || !stored.key) {
+      return NO_KEY
+    }
+    return { key: stored.key, source: 'keychain', email: stored.email, role: stored.role }
+  } catch {
+    return NO_KEY
+  }
 }
 
 export async function deleteRoanKey(): Promise<void> {
@@ -247,17 +277,6 @@ export async function deleteRoanKey(): Promise<void> {
   } else {
     await linuxDelete()
   }
-}
-
-/** 只展示前缀，绝不把完整密钥写入日志或界面。 */
-export function keyPrefix(key: string | null): string | null {
-  if (!key) {
-    return null
-  }
-  if (key.length <= 10) {
-    return `${key.slice(0, 2)}…`
-  }
-  return `${key.slice(0, 10)}…`
 }
 
 export function redactKey(text: string, key: string | null): string {

@@ -1,5 +1,9 @@
 import type { Translate } from '@/i18n/use-translate'
-import { updaterMessageText } from '@/app-shell/updates/updater-message-copy'
+import { roanUpdateFailureHint } from '../../../../../shared/updater/roan-update'
+import {
+  hasTranslatedUpdaterMessage,
+  updaterMessageText
+} from '@/app-shell/updates/updater-message-copy'
 import { getUpdateInstallBlockGuidance } from '../../maintenance/update-card/update-install-block-guidance'
 import type { UpdateStatus } from '../../../../../shared/updater/update-status-types'
 import type { UpdateStatusRowModel } from './update-status-row-model'
@@ -14,7 +18,12 @@ export function detailsText(
     case null:
       return null
     case 'message':
-      return status.state === 'error' ? updaterMessageText(status) : null
+      if (status.state !== 'error') {
+        return null
+      }
+      return hasTranslatedUpdaterMessage(status)
+        ? updaterMessageText(status)
+        : roanUpdateFailureHint(status.message)
     case 'install-block': {
       if (status.state !== 'error' || !status.installBlock) {
         return null

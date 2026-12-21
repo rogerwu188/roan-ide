@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Platform } from './MobileHero'
-import { getInstallCopy } from './mobile-platform-copy'
+import type { InstallCopy } from './mobile-platform-copy'
 import type { MobilePageStage } from './mobile-page-stage'
 
 async function renderQrDataUrl(text: string): Promise<string> {
@@ -12,22 +11,26 @@ async function renderQrDataUrl(text: string): Promise<string> {
   })
 }
 
+/**
+ * Render an install QR only for a verified install URL from the trusted release source.
+ * An unavailable platform (or any stage outside the flow) clears the QR without loading the QR renderer.
+ */
 export function useMobileInstallQr(
   stage: MobilePageStage | null,
-  platform: Platform
+  installCopy: InstallCopy
 ): string | null {
+  const installUrl = installCopy.available ? installCopy.url : null
   const [installQrUrl, setInstallQrUrl] = useState<string | null>(null)
 
-  // Generate only during the flow and hide stale platform images while their replacement renders.
   useEffect(() => {
-    if (stage !== 'flow') {
+    setInstallQrUrl(null)
+    if (stage !== 'flow' || installUrl === null) {
       return
     }
-    setInstallQrUrl(null)
     let cancelled = false
     void (async () => {
       try {
-        const dataUrl = await renderQrDataUrl(getInstallCopy(platform).url)
+        const dataUrl = await renderQrDataUrl(installUrl)
         if (!cancelled) {
           setInstallQrUrl(dataUrl)
         }
@@ -40,7 +43,7 @@ export function useMobileInstallQr(
     return () => {
       cancelled = true
     }
-  }, [platform, stage])
+  }, [installUrl, stage])
 
   return installQrUrl
 }

@@ -6,6 +6,7 @@ import {
   providerAccountIsActiveInView
 } from '../../provider-accounts/provider-account-visibility'
 import type { AccountsPaneSectionModel } from './accounts-pane-types'
+import { ROAN_POOL_NAME } from './roan/roan-pool-accounts'
 
 export function managedProviderSummary(
   model: AccountsPaneSectionModel,
@@ -14,6 +15,19 @@ export function managedProviderSummary(
 ) {
   const codex = provider === 'codex'
   const rows = codex ? model.visibleCodexAccounts : model.visibleClaudeAccounts
+  const poolActive = model.roanPool?.[provider]
+  const pool = model.roanPool
+  const poolLabel = pool?.failed
+    ? '账户选择读取失败'
+    : pool?.loading
+      ? '正在读取账户…'
+      : poolActive
+        ? pool?.custom[provider]
+          ? '算力池 · 自定义命令受阻'
+          : pool?.connected
+            ? ROAN_POOL_NAME + ' · auto'
+            : '算力池 · 待登录'
+        : undefined
   const selected = rows.filter((account) =>
     providerAccountIsActiveInView(
       account,
@@ -37,9 +51,10 @@ export function managedProviderSummary(
     : current && 'needsSignIn' in current && current.needsSignIn
   return {
     loaded,
-    count: loaded ? rows.length : undefined,
-    current:
-      selected.length > 1
+    count: loaded ? rows.length + Number(!!model.roanPool) : undefined,
+    current: poolLabel
+      ? poolLabel
+      : selected.length > 1
         ? t('accounts.directory.multiple', '{{value0}} active', { value0: selected.length })
         : current
           ? getManagedAccountPrimaryLabel(current)
@@ -47,7 +62,7 @@ export function managedProviderSummary(
             ? t('auto.components.settings.AccountsPane.f2a265f8c7', 'System default')
             : undefined,
     limits:
-      selected.length > 1 || warning
+      poolLabel || selected.length > 1 || warning
         ? null
         : current
           ? getObservedAccountUsage(usage, {

@@ -12,6 +12,7 @@ import type { AccountsPaneSectionModel } from '../accounts-pane-types'
 import { AccountProvider, useAccountFilter } from '../account-provider'
 import { AccountRosterStatus } from '../account-roster-status'
 import { managedProviderSummary } from '../managed-provider-summary'
+import { ROAN_POOL_NAME, RoanPoolAccount } from '../roan/roan-pool-accounts'
 import { renderClaudeAccountRow } from './accounts-pane-claude-account-row'
 import { AccountCard, AccountCardPlaceholder } from '../account-card'
 import { getProviderAccountRuntime } from '../../../provider-accounts/provider-account-visibility'
@@ -43,6 +44,7 @@ function ClaudeAccounts({
   const name = 'Claude'
   const { query, match } = useAccountFilter(name)
   const summary = managedProviderSummary(model, 'claude', t)
+  const showPool = model.roanPool && match(ROAN_POOL_NAME, model.roanPool.host, 'auto 首字延迟')
   const searchText = (account: AccountsPaneSectionModel['visibleClaudeAccounts'][number]) => {
     const runtimeView = getProviderAccountRuntime(account)
     const plan = getObservedAccountPlan(model.claudeAccountUsage, account.id, runtimeView)
@@ -115,10 +117,11 @@ function ClaudeAccounts({
       count={summary.count}
       current={summary.current}
       limits={systemClaudeNeedsSignIn ? null : summary.limits}
-      matches={showSystem}
+      matches={showSystem || showPool}
       matchedCount={
         query
-          ? visibleClaudeAccounts.filter((account) => match(searchText(account))).length
+          ? visibleClaudeAccounts.filter((account) => match(searchText(account))).length +
+            Number(!!showPool)
           : undefined
       }
       title={
@@ -135,6 +138,9 @@ function ClaudeAccounts({
         )}
         className="@container"
       >
+        {showPool && model.roanPool && (
+          <RoanPoolAccount pool={model.roanPool} provider="claude" busy={claudeAction !== 'idle'} />
+        )}
         {!summary.loaded ? (
           <AccountRosterStatus model={model} />
         ) : (
@@ -151,19 +157,21 @@ function ClaudeAccounts({
               t={t}
               getSearchText={searchText}
               emptyState={
-                <AccountCardPlaceholder>
-                  {isRemoteAccountScope
-                    ? t(
-                        'auto.components.settings.AccountsPane.remoteEmptyClaudeAccounts',
-                        'No managed Claude accounts on {{value0}}. It uses its system default Claude login; add accounts on that server.',
-                        { value0: accountRuntimeSentenceLabel }
-                      )
-                    : t(
-                        'auto.components.settings.AccountsPane.3fe7862418',
-                        "No managed Claude accounts for {{value0}}. ROAN IDE will use that environment's system default Claude login until you add one here.",
-                        { value0: accountRuntimeSentenceLabel }
-                      )}
-                </AccountCardPlaceholder>
+                !model.roanPool && (
+                  <AccountCardPlaceholder>
+                    {isRemoteAccountScope
+                      ? t(
+                          'auto.components.settings.AccountsPane.remoteEmptyClaudeAccounts',
+                          'No managed Claude accounts on {{value0}}. It uses its system default Claude login; add accounts on that server.',
+                          { value0: accountRuntimeSentenceLabel }
+                        )
+                      : t(
+                          'auto.components.settings.AccountsPane.3fe7862418',
+                          "No managed Claude accounts for {{value0}}. ROAN IDE will use that environment's system default Claude login until you add one here.",
+                          { value0: accountRuntimeSentenceLabel }
+                        )}
+                  </AccountCardPlaceholder>
+                )
               }
               renderAccount={(account, handle) =>
                 renderClaudeAccountRow(account, model, t, intlLocale, handle)
@@ -240,6 +248,7 @@ function ClaudeAccounts({
                   )
                 }
                 selectDisabled={
+                  model.roanPool?.selectionLocked ||
                   model.claudeAccountsLoaded === false ||
                   claudeAction !== 'idle' ||
                   accountRuntimeUnavailable ||

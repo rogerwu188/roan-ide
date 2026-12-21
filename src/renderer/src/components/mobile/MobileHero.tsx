@@ -6,11 +6,13 @@ import { AndroidLogo, IosBrandIcon } from './MobileBrandIcons'
 import type { InstallCopy } from './mobile-platform-copy'
 import type { MobilePairingConnectionMode } from '../../../../shared/remote-runtime/pairing/mobile-pairing-connection-mode'
 import type { MobileRelayMintFailure } from '../../../../shared/remote-runtime/relay/mobile-relay-mint-failure'
+import type { RoanMobilePlatform } from '../../../../shared/mobile-app/roan-mobile-app-distribution'
 import { MobileHeroPairingStep } from './MobileHeroPairingStep'
+import { MobileInstallUnavailableNotice } from './MobileInstallUnavailableNotice'
 import { MobileAndroidInstallHelp } from './MobileAndroidInstallHelp'
 import { useTranslate } from '@/i18n/use-translate'
 
-export type Platform = 'ios' | 'android'
+export type Platform = RoanMobilePlatform
 export type StepIndex = 0 | 1
 
 type HeroFlowProps = {
@@ -19,7 +21,6 @@ type HeroFlowProps = {
   onPlatformChange: (next: Platform) => void
   installQrUrl: string | null
   installCopy: InstallCopy
-  onOpenAndroidInstallGuide: () => void
   onOpenInstallUrl: () => void
   onCopyInstallUrl: () => void
   pairQrDataUrl: string | null
@@ -58,7 +59,6 @@ export function HeroFlow({
   onPlatformChange,
   installQrUrl,
   installCopy,
-  onOpenAndroidInstallGuide,
   onOpenInstallUrl,
   onCopyInstallUrl,
   pairQrDataUrl,
@@ -135,13 +135,23 @@ export function HeroFlow({
                 </span>
               </div>
               <h2 className="mp-h2">
-                {t('auto.components.mobile.MobileHero.0d9b33299e', 'Download the app.')}
+                {installCopy.available
+                  ? t('auto.components.mobile.MobileHero.0d9b33299e', 'Download the app.')
+                  : t(
+                      'auto.components.mobile.MobileHero.downloadUnavailableHeading',
+                      'No official ROAN IDE Mobile app yet.'
+                    )}
               </h2>
               <p className="mp-lead-sm">
-                {t(
-                  'auto.components.mobile.MobileHero.e75647ace0',
-                  "Scan this download QR with your phone's camera. Already have ROAN IDE Mobile? Continue to step 2 for the pairing QR."
-                )}
+                {installCopy.available
+                  ? t(
+                      'auto.components.mobile.MobileHero.e75647ace0',
+                      "Scan this download QR with your phone's camera. Already have ROAN IDE Mobile? Continue to step 2 for the pairing QR."
+                    )
+                  : t(
+                      'auto.components.mobile.MobileHero.downloadUnavailableLead',
+                      'Don’t scan with other apps. Already have a compatible client? Continue to pair.'
+                    )}
               </p>
               <div className="mp-tab-toggle">
                 <button
@@ -163,26 +173,30 @@ export function HeroFlow({
                   {t('auto.components.mobile.MobileHero.ac1eb64952', 'Android')}
                 </button>
               </div>
-              <div className="mp-inline-actions">
-                <button type="button" className="mp-ghost-action" onClick={onOpenInstallUrl}>
-                  {installCopy.ctaLabel}
-                </button>
-                <button type="button" className="mp-text-link" onClick={onCopyInstallUrl}>
-                  <Copy className="size-3.5" />
-                  {t('auto.components.mobile.MobileHero.aa97420ba4', 'Copy install link')}
-                </button>
-              </div>
-              {platform === 'android' ? (
-                <MobileAndroidInstallHelp onOpenGuide={onOpenAndroidInstallGuide} />
-              ) : null}
-            </div>
-            <div className="mp-qr mp-qr-large">
-              {installQrUrl ? (
-                <img
-                  src={installQrUrl}
-                  alt={t('auto.components.mobile.MobileHero.3241f3c26a', 'Install QR')}
-                />
-              ) : null}
+              {installCopy.available ? (
+                <>
+                  <div className="mp-inline-actions">
+                    <button type="button" className="mp-ghost-action" onClick={onOpenInstallUrl}>
+                      {installCopy.ctaLabel}
+                    </button>
+                    <button type="button" className="mp-text-link" onClick={onCopyInstallUrl}>
+                      <Copy className="size-3.5" />
+                      {t('auto.components.mobile.MobileHero.aa97420ba4', 'Copy install link')}
+                    </button>
+                  </div>
+                  <div className="mp-qr mp-qr-large">
+                    {installQrUrl ? (
+                      <img
+                        src={installQrUrl}
+                        alt={t('auto.components.mobile.MobileHero.3241f3c26a', 'Install QR')}
+                      />
+                    ) : null}
+                  </div>
+                </>
+              ) : (
+                <MobileInstallUnavailableNotice platforms={[platform]} showBrief={false} />
+              )}
+              {platform === 'android' ? <MobileAndroidInstallHelp installCopy={installCopy} /> : null}
             </div>
           </div>
         </div>

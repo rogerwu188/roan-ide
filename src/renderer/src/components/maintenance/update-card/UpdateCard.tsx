@@ -12,7 +12,6 @@ import { UpdateCardStateContent } from './UpdateCardStateContent'
 import { buildUpdateCardErrorModel } from './update-card-error-model'
 import { getUpdateCardAriaLabel, isUpdateCardVisible } from './update-card-visibility'
 import { appStoreActions } from '@/store/actions'
-import { readIpcErrorDetail } from '@/runtime/errors/ipc-error'
 
 export function UpdateCard(): React.JSX.Element | null {
   const t = useTranslate()
@@ -87,11 +86,11 @@ export function UpdateCard(): React.JSX.Element | null {
     setInstallFailure(null)
     void window.api.updater
       .quitAndInstall()
-      .catch((error: unknown) => {
+      .catch(() => {
         if (target) {
           setInstallFailure({
             target,
-            message: readIpcErrorDetail(error) ?? String(error)
+            message: '未能重启安装，请保存工作后重试。'
           })
         }
       })
@@ -162,7 +161,7 @@ export function UpdateCard(): React.JSX.Element | null {
       .set({ electronHttp1CompatibilityMode: true })
       .then(() => window.api.app.relaunch())
       .catch((error) => {
-        const message = readIpcErrorDetail(error) ?? String(error)
+        const message = '请稍后重试。'
         console.error('[updates] failed to enable HTTP/1.1 compatibility:', error)
         setCompatibilitySetupError(
           t(
@@ -273,7 +272,8 @@ export function UpdateCard(): React.JSX.Element | null {
       : 'animate-update-card-enter'
   const showReassurance =
     !reassuranceSeen &&
-    ((status.state === 'available' && !status.externallyManaged) || status.state === 'downloading')
+    ((status.state === 'available' && !status.externallyManaged && !status.manualMacUpdate) ||
+      status.state === 'downloading')
   return (
     <div ref={cardRootRef} className="flex flex-col gap-3">
       {showReassurance && (

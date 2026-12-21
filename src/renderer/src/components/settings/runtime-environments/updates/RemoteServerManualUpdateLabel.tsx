@@ -12,8 +12,7 @@ import {
   isOldRoandManualUpdate
 } from './RemoteServerUpdateStatus'
 
-const MANUAL_UPDATE_STEPS_URL =
-  'https://ide.roan.life/docs/remote-servers#install-only-the-server-on-linux'
+const MANUAL_UPDATE_STEPS_URL = 'https://agents.roan.life/v1/ide/downloads'
 // Lets the pointer cross the gap from the icon into the help without closing it.
 const HOVER_CLOSE_DELAY_MS = 150
 

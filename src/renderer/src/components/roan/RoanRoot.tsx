@@ -4,36 +4,23 @@ import { Button } from '@/components/ui/button'
 import { RoanLoginPanel } from './RoanLoginPanel'
 import { RoanNewTaskDialog } from './RoanNewTaskDialog'
 import { applyRoanAuthStatus, initRoanAuth, useRoanAuth } from './roan-auth-state'
-import { getRoanUiState, roanUi, useRoanUi, type RoanTab } from './roan-ui-state'
+import { roanUi, useRoanUi, type RoanTab } from './roan-ui-state'
 
-/** ROAN 浮层根：登录后挂载，负责默认打开工作台、⌘N / 菜单事件与新建任务/重新登录弹窗。 */
+/** 桌面菜单和弹窗。键盘事件由应用快捷键系统统一处理。 */
 export function RoanRoot(): React.JSX.Element {
   const ui = useRoanUi()
   const { status } = useRoanAuth()
 
   useEffect(() => {
     initRoanAuth()
-    roanUi.openPanel(getRoanUiState().tab)
   }, [])
 
   useEffect(() => {
     const offMenuNewTask = window.api.ui.onRoanNewTask?.(() => roanUi.openNewTask())
     const offMenuTab = window.api.ui.onRoanOpenTab?.((tab) => roanUi.openPanel(tab))
-    // 兜底监听窗口按键：主进程菜单未接管时 Cmd/Ctrl+N 仍打开新建任务。
-    const onKeyDown = (event: KeyboardEvent): void => {
-      const mod = event.metaKey || event.ctrlKey
-      if (!mod || event.altKey || event.shiftKey) return
-      if (event.key.toLowerCase() !== 'n') return
-      if (event.target instanceof HTMLElement && event.target.isContentEditable) return
-      event.preventDefault()
-      event.stopPropagation()
-      roanUi.openNewTask()
-    }
-    window.addEventListener('keydown', onKeyDown, true)
     return () => {
       offMenuNewTask?.()
       offMenuTab?.()
-      window.removeEventListener('keydown', onKeyDown, true)
     }
   }, [])
 

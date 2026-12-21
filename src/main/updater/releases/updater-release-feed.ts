@@ -1,12 +1,10 @@
-import { app } from 'electron'
-import { holdForDaemonProtocol } from './updater-daemon-protocol-hold'
 import { getReleaseDownloadUrl } from './updater-release-readiness'
 import { isMissingUpdateManifestFailure } from './updater-fallback'
-import { resolveDefaultReleaseFeed } from './resolve-default-release-feed'
 import type { CheckFailureSource } from '../lifecycle/updater-state'
 import type { UpdateCheckVariant } from '../lifecycle/updater-types'
 import { UpdaterInstallExecution } from '../lifecycle/updater-install-execution'
 import { getGenericUpdateFeedOptions } from '../updater-generic-feed-options'
+import { getRoanUpdateFeedOptions } from '../roan-update-feed'
 
 export abstract class UpdaterReleaseFeed extends UpdaterInstallExecution {
   protected clearPrereleaseFallbackContextIfSettled(): void {
@@ -110,62 +108,15 @@ export abstract class UpdaterReleaseFeed extends UpdaterInstallExecution {
   }
 
   protected async pinDefaultReleaseFeed(
-    variant: UpdateCheckVariant = 'default'
+    _variant: UpdateCheckVariant = 'default'
   ): Promise<'ready' | 'not-available'> {
-    const attemptId = this.activeUpdateCheckAttemptId
-    // Pin the concrete tag because latest/download can move between check and download; stable checks exclude prereleases.
-    const currentVersion = app.getVersion()
-    const team = this.getTeamUpdatePolicy?.()
-    let resolved
-    try {
-      resolved = await resolveDefaultReleaseFeed({
-        currentVersion,
-        team,
-        variant,
-        includePrerelease: this.includePrereleaseActive,
-        memberChannel: this.getReleaseChannelOverride?.() ?? null,
-        ignoreDelay: this.ignoreUpdateDelayOnce,
-        getUpdateDelayDays: this.getUpdateDelayDays,
-        isStillActive: () => attemptId !== null && this.isActiveUpdateCheckAttempt(attemptId),
-        onPolicyResolved: ({ includePrerelease }) => {
-          this.configureTeamReleaseChannel(team, includePrerelease)
-          this.ignoreUpdateDelayOnce = false
-        },
-        onDelayResolved: (delayedUpdate) => {
-          this.delayedUpdate = delayedUpdate
-        }
-      })
-    } catch (error) {
-      this.clearPrereleaseFallbackContext()
-      this.clearPublishingWindowLastGoodCheck()
-      throw error
-    }
-    if (resolved.kind === 'cancelled') {
-      return 'not-available'
-    }
-    if (resolved.kind === 'not-available') {
-      this.clearPrereleaseFallbackContext()
-      this.clearPublishingWindowLastGoodCheck()
-      return resolved.daemonProtocolHeldTag
-        ? holdForDaemonProtocol(resolved.daemonProtocolHeldTag, currentVersion)
-        : 'not-available'
-    }
-    this.pendingPrereleaseFallback = resolved.prereleaseFallback
-    if (resolved.lastGoodTag) {
-      // While the newest tag publishes, a verified last-good feed lets electron-updater emit a real result.
-      this.publishingWindowLastGoodCheck = { lastGoodTag: resolved.lastGoodTag }
-      console.info(
-        `[updater] release feed pinned to last-good: current=${currentVersion} includePrerelease=${resolved.includePrerelease} → ${resolved.url}`
-      )
-    } else {
-      this.clearPublishingWindowLastGoodCheck()
-      const label =
-        resolved.source === 'stable-fallback'
-          ? `stable fallback feed pinned: current=${currentVersion}`
-          : `release feed pinned: current=${currentVersion} includePrerelease=${resolved.includePrerelease}`
-      console.info(`[updater] ${label} → ${resolved.url}`)
-    }
-    this.pinTeamApprovedReleaseFeed(resolved.url, team, resolved.tags)
+    // ROAN: 固定使用自有 generic 更新源，不走 Orca 的 GitHub release tag 解析。
+    this.clearPrereleaseFallbackContext()
+    this.clearPublishingWindowLastGoodCheck()
+    this.delayedUpdate = null
+    const feed = getRoanUpdateFeedOptions()
+    this.getAutoUpdater().setFeedURL(feed)
+    console.info(`[updater] release feed pinned to ROAN feed → ${feed.url}`)
     return 'ready'
   }
 

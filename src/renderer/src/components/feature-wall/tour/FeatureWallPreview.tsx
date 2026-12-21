@@ -1,15 +1,12 @@
 import { useState } from 'react'
 import type { JSX } from 'react'
-import { ChevronRight } from 'lucide-react'
 import {
   getFeatureWallMediaTile,
   type FeatureWallWorkflow
 } from '../../../../../shared/feature-education/explore/feature-wall-workflows'
 import type { FeatureWallOpenSourceTelemetry } from '../../../../../shared/telemetry/schemas/telemetry-property-schemas'
 import { track } from '@/diagnostics/telemetry/telemetry'
-import { useTranslate } from '@/i18n/use-translate'
 import { getLocalizedFeatureWallTileTitle } from './feature-wall-tour-localized-copy'
-import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 
 export function PreviewMedia(props: {
   posterUrl: string | null
@@ -55,45 +52,41 @@ export function PreviewMedia(props: {
   )
 }
 
-export function RelatedFeatures(props: {
+export function WorkflowHelp(props: {
   workflow: FeatureWallWorkflow
   source: FeatureWallOpenSourceTelemetry
-}): JSX.Element | null {
-  const t = useTranslate()
+}): JSX.Element {
   const { workflow, source } = props
-  const items = workflow.relatedTileIds
+  const items = [workflow.primaryTileId, ...workflow.relatedTileIds]
     .map((id) => getFeatureWallMediaTile(id))
     .filter((tile): tile is NonNullable<typeof tile> => tile !== null)
-  if (items.length === 0) {
-    return null
-  }
   return (
-    <div className="border-t border-border pt-3.5">
-      <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
-        {t('auto.components.feature.wall.FeatureWallPreview.a666384798', 'Also in this workflow')}
-      </h4>
-      <ul className="flex flex-col gap-1" role="list">
-        {items.map((tile) => (
-          <li key={tile.id}>
-            <button
-              type="button"
-              onClick={(event) => {
-                track('feature_wall_docs_clicked', {
-                  group_id: workflow.id,
-                  tile_id: tile.id,
-                  source
-                })
-                track('feature_wall_tile_clicked', { tile_id: tile.id })
-                openAppHttpLink(tile.docsUrl, { event })
-              }}
-              className="inline-flex items-center gap-1.5 text-left text-[13px] hover:underline hover:underline-offset-2"
-            >
-              {getLocalizedFeatureWallTileTitle(tile.id)}
-              <ChevronRight className="size-3 text-muted-foreground" />
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <details className="mx-auto w-full min-w-0 max-w-xl rounded-md border border-border bg-muted/30 text-xs">
+      <summary className="cursor-pointer px-3 py-2 font-medium text-foreground">
+        使用说明
+      </summary>
+      <p className="px-3 pb-2 leading-relaxed text-muted-foreground">{workflow.helpText}</p>
+      {items.map((tile) => (
+        <details
+          key={tile.id}
+          className="border-t border-border px-3"
+          onToggle={(event) => {
+            if (event.currentTarget.open) {
+              track('feature_wall_docs_clicked', {
+                group_id: workflow.id,
+                tile_id: tile.id,
+                source
+              })
+              track('feature_wall_tile_clicked', { tile_id: tile.id })
+            }
+          }}
+        >
+          <summary className="cursor-pointer py-2 break-words text-foreground">
+            {getLocalizedFeatureWallTileTitle(tile.id)}
+          </summary>
+          <p className="pb-2 leading-relaxed text-muted-foreground">{tile.helpText}</p>
+        </details>
+      ))}
+    </details>
   )
 }

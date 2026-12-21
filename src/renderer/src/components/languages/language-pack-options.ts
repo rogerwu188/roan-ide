@@ -1,5 +1,6 @@
 import type { PluginMarketplaceHostListing } from '../../../../preload/api/plugins/plugin-host-api'
 import type { PluginLanguagePackRegistration } from '../../../../shared/plugins/artifacts/plugin-language-pack-artifact'
+import { OFFICIAL_MARKETPLACE_GIT_SOURCE } from '../../../../shared/plugins/catalog/plugin-marketplace'
 import { normalizeUiLocaleTag } from '../../../../shared/i18n/ui-locale'
 import { languageDisplayName } from '@/i18n/ui-intl-formatters'
 import type { PluginUiLanguage } from '../../../../shared/i18n/ui-language'
@@ -14,7 +15,11 @@ export function catalogLanguagePacks(
   listings: readonly PluginMarketplaceHostListing[]
 ): CatalogLanguagePack[] {
   return listings.flatMap((listing) => {
-    if (listing.blockedByKillList || listing.release?.execution !== 'data') {
+    if (
+      listing.marketplaceUrl === OFFICIAL_MARKETPLACE_GIT_SOURCE.url ||
+      listing.blockedByKillList ||
+      listing.release?.execution !== 'data'
+    ) {
       return []
     }
     return (listing.release.contributes ?? []).flatMap((item) => {

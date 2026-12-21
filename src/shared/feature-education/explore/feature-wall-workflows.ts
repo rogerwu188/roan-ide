@@ -19,7 +19,7 @@ export type FeatureWallWorkflow = {
   lede: string
   primaryTileId: FeatureWallMediaTileId
   relatedTileIds: readonly FeatureWallMediaTileId[]
-  docsUrl: string
+  helpText: string
 }
 
 export const FEATURE_WALL_WORKFLOWS: readonly FeatureWallWorkflow[] = [
@@ -29,8 +29,8 @@ export const FEATURE_WALL_WORKFLOWS: readonly FeatureWallWorkflow[] = [
     meta: 'Isolated work · Context kept together',
     lede: 'ROAN IDE splits each task into an isolated workspace so agents can run in parallel.',
     primaryTileId: 'tile-01',
-    relatedTileIds: ['tile-10'],
-    docsUrl: 'https://ide.roan.life/docs/model/worktrees'
+    relatedTileIds: ['tile-10', 'tile-06'],
+    helpText: '工作区用于编辑文件。调度中心项目用于归集任务，可在左栏点文件夹加号创建。'
   },
   {
     id: 'tasks',
@@ -39,7 +39,7 @@ export const FEATURE_WALL_WORKFLOWS: readonly FeatureWallWorkflow[] = [
     lede: 'Start work directly from GitHub or Linear.',
     primaryTileId: 'tile-03',
     relatedTileIds: [],
-    docsUrl: 'https://ide.roan.life/docs/review/linear'
+    helpText: '已有的关联事项可从「任务」打开。要派发算力池任务，请点「新建任务」并选择调度中心项目。'
   },
   {
     id: 'agents-orchestration',
@@ -48,7 +48,7 @@ export const FEATURE_WALL_WORKFLOWS: readonly FeatureWallWorkflow[] = [
     lede: 'Run several agents at once, track their progress, and let automation drive ROAN IDE when it helps.',
     primaryTileId: 'tile-04',
     relatedTileIds: ['tile-11', 'tile-09'],
-    docsUrl: 'https://ide.roan.life/docs/agents/supported'
+    helpText: '为不同工作分别打开助手，按工作区查看进度。遇到限额时先核对用量。'
   },
   {
     id: 'workbench',
@@ -57,7 +57,7 @@ export const FEATURE_WALL_WORKFLOWS: readonly FeatureWallWorkflow[] = [
     lede: 'Bring your terminal setup into ROAN IDE, then split panes to keep servers, tests, logs, and agents running side by side.',
     primaryTileId: 'tile-02',
     relatedTileIds: ['tile-07', 'tile-05', 'tile-12'],
-    docsUrl: 'https://ide.roan.life/docs/terminal'
+    helpText: '在同一工作区打开终端、文件和浏览器标签。关闭 ROAN 工作台可返回编辑器。'
   },
   {
     id: 'review',
@@ -66,7 +66,7 @@ export const FEATURE_WALL_WORKFLOWS: readonly FeatureWallWorkflow[] = [
     lede: 'Review what changed, leave focused feedback, and send it back to the agent.',
     primaryTileId: 'tile-08',
     relatedTileIds: [],
-    docsUrl: 'https://ide.roan.life/docs/review/annotate-ai-diff'
+    helpText: '在源代码管理中逐个检查文件差异，再整理评论，确认要提交的改动。'
   }
 ] as const
 

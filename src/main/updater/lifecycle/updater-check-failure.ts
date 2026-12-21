@@ -30,6 +30,18 @@ export abstract class UpdaterCheckFailure extends UpdaterReleaseFeed {
       this.sendLocalBuildErrorAndRestore(message, userInitiated)
       return
     }
+    // ROAN: 网络失败、清单 404、超时等检查失败一律静默，只把状态记为「暂时无法检查更新」。
+    if (this.activeUpdateSource === 'release' && !this.isPinnedBuildActive) {
+      console.warn('[updater] silent check failure:', message)
+      this.clearAvailableUpdateContext()
+      this.scheduleAutomaticUpdateCheck(this.getAutomaticRetryInterval())
+      this.sendSettledCheckStatus({
+        state: 'not-available',
+        ...(userInitiated ? { userInitiated: true } : {}),
+        checkFailed: true
+      })
+      return
+    }
     if (this.isPinnedBuildActive) {
       // Restore the release feed before reporting a failed pinned jump or it blocks all future background checks.
       this.clearAvailableUpdateContext()

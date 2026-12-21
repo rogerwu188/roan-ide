@@ -53,12 +53,11 @@ export function renderCodexAccountRow(
     accountOwner,
     usageActions
   } = model
-  const isActive = providerAccountIsActiveInView(
-    account,
-    codexAccounts,
-    accountRuntime,
-    accountVisibilityOptions
-  )
+  const isActive =
+    !model.roanPool?.loading &&
+    !model.roanPool?.failed &&
+    !model.roanPool?.codex &&
+    providerAccountIsActiveInView(account, codexAccounts, accountRuntime, accountVisibilityOptions)
   // Desktop rate-limit polls cannot describe remote-owned account auth.
   const accountAuthWarning = isRemoteAccountScope
     ? null
@@ -239,7 +238,7 @@ export function renderCodexAccountRow(
         )
       }
       onSelect={selectAccount}
-      selectDisabled={isBusy}
+      selectDisabled={isBusy || model.roanPool?.selectionLocked}
       actions={
         <>
           {rowNeedsSignIn ? (

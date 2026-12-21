@@ -66,6 +66,7 @@ export abstract class UpdaterRequiredRestart extends UpdaterRemoteStatus {
     if (this.autoUpdater && this.implicitInstallOnQuit) {
       const version = this.getPendingInstallVersion()
       this.autoUpdater.autoInstallOnAppQuit =
+        !(this.currentStatus.state === 'available' && this.currentStatus.manualMacUpdate) &&
         !this.isMacStagingDeferredToInstall() &&
         !this.shouldDeferTeamMacStaging() &&
         this.lastTeamDownload !== version &&

@@ -26,7 +26,7 @@ export function AgentPickerCatalogStatus({
           type="button"
           variant="ghost"
           size="xs"
-          onClick={() => retryAgentPickerCatalog(ownerKey, entry.agent)}
+          onClick={() => retryAgentPickerCatalog(ownerKey, entry.agent, entry.agent === 'codex')}
         >
           {t('agentPicker.retryModels', 'Retry')}
         </Button>

@@ -18,6 +18,7 @@ import type { SettingsHostScope } from '../host-scope/settings-host-scope'
 import type { LocalAccountRuntime } from '../../../lib/provider-accounts/account-runtime-label'
 import type { AutomaticAccountSwitchProvider } from '../../../../../shared/settings/host-owned-settings'
 import type { AccountsPaneOrder } from './accounts-pane-order'
+import type { RoanPoolAccounts } from './roan/roan-pool-accounts'
 
 export type AccountsPanePaused = {
   isPaused: (provider: AutomaticAccountSwitchProvider, id: string) => boolean
@@ -115,6 +116,7 @@ export type ClaudeAccountActionRunner = (
 
 export type AccountsPaneSectionModel = {
   settings: GlobalSettings
+  roanPool?: RoanPoolAccounts
   accountOrder?: AccountsPaneOrder
   pausedAccounts?: AccountsPanePaused
   /** Host whose accounts the pane lists and mutates. */

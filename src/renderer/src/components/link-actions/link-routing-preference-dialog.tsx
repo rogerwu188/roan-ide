@@ -61,7 +61,7 @@ export function LinkRoutingPreferenceDialogProvider({
     void requestPreference({
       openLinksInAppDefault: previewDefault === 'roan',
       preview: true,
-      url: 'https://ide.roan.life/pull/1234'
+      url: 'https://agents.roan.life/v1/ide/downloads'
     })
   }, [requestPreference])
 

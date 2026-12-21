@@ -41,6 +41,8 @@ import {
   pluginFilterSize,
   type PluginListFilter
 } from './plugin-list-filter'
+import { OrcaPluginDetails } from '../page/OrcaPluginDetails'
+import { OFFICIAL_MARKETPLACE_GIT_SOURCE } from '../../../../../shared/plugins/catalog/plugin-marketplace'
 import { PluginDetailPage } from '../page/PluginDetailPage'
 import { useRoanVersion, type PluginPageNavigation } from '../state/use-plugin-page-navigation'
 import type { PluginLogsState } from '../state/use-plugin-logs'
@@ -102,7 +104,7 @@ export function PluginManager({
   const [linkedKey, setLinkedKey] = useState<string | null>(null)
   const installLink = usePluginInstallLink({
     sources: catalog.sources,
-    loading: catalog.loading,
+    loading: catalog.loading || !catalog.enabled,
     loadMarketplaceData: catalog.loadMarketplaceData,
     open: (pluginKey) => {
       setLinkedKey(pluginKey)
@@ -270,13 +272,13 @@ export function PluginManager({
         onUpdated={onInstalled}
       />
       <PluginMarketplaceSourceDialog
-        open={sourcesOpen}
+        open={catalog.enabled && sourcesOpen}
         sources={catalog.sources}
         onOpenChange={setSourcesOpen}
         onChanged={catalog.loadMarketplaceData}
       />
       <PluginCatalogLinkDialog
-        catalog={installLink.catalogToAdd}
+        catalog={catalog.enabled ? installLink.catalogToAdd : null}
         onCancel={installLink.cancelCatalog}
         onConfirm={installLink.confirmCatalog}
       />
@@ -289,6 +291,13 @@ export function PluginManager({
         {dialogs}
       </>
     )
+  }
+  if (
+    openedEntry &&
+    !openedEntry.installed &&
+    openedEntry.listing?.marketplaceUrl === OFFICIAL_MARKETPLACE_GIT_SOURCE.url
+  ) {
+    return <OrcaPluginDetails key={openedEntry.pluginKey} entry={openedEntry} onBack={back} />
   }
   if (openedEntry) {
     return (
@@ -336,17 +345,31 @@ export function PluginManager({
           <PluginCategoryChips entries={allEntries} filter={listFilter} onChange={setListFilter} />
         }
         toolbar={
-          <PluginListToolbar
-            updateCount={filter === 'updates' ? updates.length : 0}
-            onUpdateAll={() => updateDialog.open(updates)}
-            filter={listFilter}
-            sources={catalog.sources}
-            onFilterChange={setListFilter}
-            refreshBusy={catalog.refreshBusy}
-            onRefresh={() => void catalog.refresh()}
-          />
+          catalog.enabled ? (
+            <PluginListToolbar
+              updateCount={filter === 'updates' ? updates.length : 0}
+              onUpdateAll={() => updateDialog.open(updates)}
+              filter={listFilter}
+              sources={catalog.sources}
+              onFilterChange={setListFilter}
+              refreshBusy={catalog.refreshBusy}
+              onRefresh={() => void catalog.refresh()}
+            />
+          ) : null
         }
       >
+        {nothingMatches &&
+        browsing &&
+        catalog.enabled &&
+        !query &&
+        listFilter.categories.has('translations') &&
+        listFilter.categories.size === 1 &&
+        !listFilter.sourceIds.size &&
+        !catalog.sources.some((source) => source.error) ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            暂无匹配的翻译插件，仍可使用内置语言。
+          </p>
+        ) : null}
         {catalog.error && catalog.sources.length > 0 ? (
           <CatalogNotice
             tone="error"
@@ -389,7 +412,7 @@ export function PluginManager({
             ) : null}
             {/* Why the error and loading too: until installed plugins are read, Not installed can't tell what you have. */}
             {(filter === 'all' && !browse.onlyNew) || !installedReady ? installedGroup : null}
-            {filter === 'available' && !installedReady ? null : (
+            {!catalog.enabled || (filter === 'available' && !installedReady) ? null : (
               <PluginBrowseAll
                 browse={browse}
                 catalog={catalog}

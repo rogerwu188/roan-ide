@@ -14,8 +14,7 @@ export type GoogleConsoleStep = 'project' | 'apis' | 'branding' | 'links' | 'pub
 
 /** What a personal app's Branding page gets so Publish unlocks; Google doesn't check them before verification. */
 export const GOOGLE_PERSONAL_APP_LINKS = {
-  homePage: 'https://ide.roan.life',
-  privacyPolicy: 'https://ide.roan.life/privacy',
+  homePage: 'https://agents.roan.life',
   authorizedDomain: 'agents.roan.life'
 } as const
 

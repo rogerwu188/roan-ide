@@ -1,6 +1,6 @@
 // ROAN IDE 打包配置（macOS .dmg + .zip / Windows NSIS .exe）。
 // zip 与 latest-mac.yml / latest.yml 供 electron-updater 自动更新使用。
-// 不依赖上游原生 helper / 云端资源；签名与公证只在提供 secrets 时启用，缺失时照常出未签名包。
+// 本机开发包须明确选择 ROAN_MAC_DEV=1。
 const { existsSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 
@@ -10,8 +10,19 @@ const MAC_SIGN = process.env.ROAN_MAC_SIGN === '1'
 const MAC_NOTARIZE = process.env.ROAN_MAC_NOTARIZE === '1'
 // ROAN 自己的版本号（如 0.1.0），由打包流程从 ide-v* 标签传入；不传时沿用 package.json。
 const VERSION = process.env.ROAN_IDE_VERSION || pkg.version
-// 没有开发者证书时做 ad-hoc 签名：Apple 芯片拒绝运行完全未签名的程序，下载后会报「已损坏」。
-const MAC_IDENTITY = MAC_SIGN || process.env.CSC_LINK ? undefined : '-'
+const macHost = process.platform === 'darwin'
+const dev = process.env.ROAN_MAC_DEV === '1'
+const release = macHost && !dev
+if (macHost && dev && (process.env.CI || MAC_SIGN || MAC_NOTARIZE || process.env.ROAN_IDE_VERSION)) {
+  throw new Error('ROAN_MAC_DEV is local only')
+}
+if (release) {
+  if (!MAC_SIGN || !MAC_NOTARIZE) throw new Error('Require ROAN_MAC_SIGN=1 and ROAN_MAC_NOTARIZE=1')
+  for (const key of ['CSC_LINK', 'CSC_KEY_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID']) {
+    if (!(process.env[key] || '').trim()) throw new Error('Missing ' + key)
+  }
+  if (process.env.CSC_IDENTITY_AUTO_DISCOVERY === 'false') throw new Error('Signing discovery disabled')
+}
 
 const extraResources = []
 for (const [from, to] of [
@@ -57,7 +68,9 @@ module.exports = {
   nodeGypRebuild: false,
   electronLanguages: ['en-US', 'zh-CN'],
   extraMetadata: { version: VERSION },
+  forceCodeSigning: release,
   mac: {
+    artifactName: 'ROAN-IDE-${version}-mac-${arch}.${ext}',
     icon: 'resources/build/icon.icns',
     category: 'public.app-category.developer-tools',
     // dmg 给用户下载安装；zip 是 electron-updater 在 macOS 上实际下载的更新包。
@@ -65,12 +78,15 @@ module.exports = {
       { target: 'dmg', arch: ['x64', 'arm64'] },
       { target: 'zip', arch: ['x64', 'arm64'] }
     ],
-    identity: MAC_IDENTITY,
-    hardenedRuntime: MAC_SIGN,
+    type: 'distribution',
+    binaries: release ? ['Contents/MacOS/roan-provider-exec'] : undefined,
+    identity: dev && macHost ? '-' : undefined,
+    timestamp: release ? 'http://timestamp.apple.com/ts01' : undefined,
+    hardenedRuntime: release,
     gatekeeperAssess: false,
     entitlements: 'resources/build/entitlements.mac.plist',
     entitlementsInherit: 'resources/build/entitlements.mac.plist',
-    notarize: MAC_NOTARIZE,
+    notarize: release,
     extendInfo: {
       CFBundleName: 'ROAN IDE',
       CFBundleDisplayName: 'ROAN IDE',
@@ -80,10 +96,8 @@ module.exports = {
       NSHumanReadableCopyright: 'Copyright © 2026 ROAN'
     }
   },
-  zip: {
-    artifactName: 'ROAN-IDE-${version}-mac-${arch}.${ext}'
-  },
   dmg: {
+    sign: release,
     artifactName: 'ROAN-IDE-${version}-mac-${arch}.${ext}',
     format: 'ULFO'
   },
@@ -111,3 +125,6 @@ module.exports = {
     }
   ]
 }
+
+// roan-provider-exec：逐架构构建并放进 Contents/MacOS，缺失/架构不对/签名不一致/ZIP 与 DMG 里缺失都阻断出包。
+module.exports = require('./roan-provider-exec-packaging.cjs').withRoanProviderExec(module.exports)

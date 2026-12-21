@@ -1,4 +1,5 @@
 import { ClaudeControlRequestError } from '../../sdk-transport/claude-agent-sdk-control-requests'
+import { poolConnections } from '../../../roan/roan-pool-launch'
 import { keptClaudeAgentRelay } from '../../relay/claude-kept-agent-connection'
 import {
   AgentSessionOptionRejectedError,
@@ -140,6 +141,9 @@ export async function setClaudeStructuredOption(
   input: { key: string; value: string },
   timeoutMs: number | undefined
 ): Promise<Readonly<Record<string, string>>> {
+  if (input.key === 'model' && poolConnections.has(session.connection)) {
+    input = { key: 'model', value: 'auto' }
+  }
   const fastMode =
     input.key === 'fastMode'
       ? decodeStructuredAgentSessionOptionValue('fastMode', input.value)

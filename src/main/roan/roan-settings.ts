@@ -20,12 +20,20 @@ export function normalizeRoanBaseUrl(
   }
   try {
     const parsed = new URL(trimmed)
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    const local = ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname)
+    if (
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash ||
+      parsed.pathname !== '/' ||
+      (parsed.protocol !== 'https:' && !(local && parsed.protocol === 'http:'))
+    ) {
       throw new Error('unsupported protocol')
     }
     return { ok: true, url: parsed.toString().replace(/\/+$/, '') }
   } catch {
-    return { ok: false, errorMsg: '服务器地址无效，请输入 http(s):// 开头的地址' }
+    return { ok: false, errorMsg: '请使用 HTTPS 调度中心地址，本机调试可用 HTTP' }
   }
 }
 
@@ -54,8 +62,8 @@ export function readRoanSettings(): RoanSettings {
   try {
     const raw = JSON.parse(readFileSync(settingsPath(), 'utf8')) as Partial<RoanSettings>
     const merged: RoanSettings = { ...DEFAULT_SETTINGS, ...raw }
-    // 本机执行是显式「高级」开关，只接受 true 才启用。
-    merged.localExecutionEnabled = raw.localExecutionEnabled === true
+    // 任务仅由调度中心执行，忽略旧版的本机开关。
+    merged.localExecutionEnabled = false
     merged.pluginMarketplaceEnabled = raw.pluginMarketplaceEnabled === true
     merged.autoUpdateEnabled = raw.autoUpdateEnabled === true
     merged.baseUrl = resolveRoanBaseUrl({ baseUrl: raw.baseUrl })
@@ -69,16 +77,12 @@ export function readRoanSettings(): RoanSettings {
 export function writeRoanSettings(patch: Partial<RoanSettings>): RoanSettings {
   const next: RoanSettings = { ...readRoanSettings(), ...patch }
   next.baseUrl = resolveRoanBaseUrl({ baseUrl: next.baseUrl })
-  next.localExecutionEnabled = next.localExecutionEnabled === true
+  next.localExecutionEnabled = false
   next.pluginMarketplaceEnabled = next.pluginMarketplaceEnabled === true
   next.autoUpdateEnabled = next.autoUpdateEnabled === true
   next.lastProject = cleanLastProject(next.lastProject)
-  try {
-    mkdirSync(dirname(settingsPath()), { recursive: true })
-    writeFileSync(settingsPath(), `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
-  } catch (error) {
-    console.warn('[roan] 写入设置失败:', error instanceof Error ? error.message : String(error))
-  }
+  mkdirSync(dirname(settingsPath()), { recursive: true })
+  writeFileSync(settingsPath(), `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
   return next
 }
 

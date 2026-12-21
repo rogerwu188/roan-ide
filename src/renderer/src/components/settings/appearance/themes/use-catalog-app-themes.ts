@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import type { PluginHostListEntry } from '../../../../../../shared/plugins/plugin-list-entry'
 import type { PluginMarketplaceHostListing } from '../../../../../../preload/api/plugins/plugin-host-api'
 import type { PluginThemeRegistration } from '../../../../../../shared/plugins/artifacts/plugin-theme-artifact'
+import { OFFICIAL_MARKETPLACE_GIT_SOURCE } from '../../../../../../shared/plugins/catalog/plugin-marketplace'
 import { pluginHostVersion } from '../../../../../../shared/plugins/installation/plugin-host-version'
 import { buildPluginListEntries, needsNewerRoan } from '../../../plugins/list/plugin-list-entries'
 import { applyPluginAppThemeToSlot } from '../../../plugins/state/plugin-theme-apply'
@@ -38,6 +39,7 @@ export function catalogAppThemes(
       const release = listing?.release
       if (
         !listing ||
+        listing.marketplaceUrl === OFFICIAL_MARKETPLACE_GIT_SOURCE.url ||
         !release ||
         installedPluginKeys.has(entry.pluginKey) ||
         listing.blockedByKillList ||

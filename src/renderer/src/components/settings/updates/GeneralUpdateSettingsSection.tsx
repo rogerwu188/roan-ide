@@ -95,7 +95,7 @@ export function GeneralUpdateSettingsSection({
   }, [])
 
   const handleRestartToUpdate = (): void => {
-    void window.api.updater.quitAndInstall().catch((error: unknown) => {
+    void window.api.updater.quitAndInstall().catch(() => {
       setFailedRestartTarget(installTarget)
       // Read the status now, not when the click happened: macOS may have staged it meanwhile.
       if (!useAppStore.getState().updateStatus.installOnQuit) {
@@ -104,20 +104,20 @@ export function GeneralUpdateSettingsSection({
             'auto.components.UpdateCard.restartToInstallFailed',
             'Could not restart to install the update.'
           ),
-          { description: error instanceof Error ? error.message : String(error) }
+          { description: '请保存工作后重试。' }
         )
       }
     })
   }
 
   const handleDownload = (): void => {
-    void window.api.updater.download().catch((error) => {
+    void window.api.updater.download().catch(() => {
       toast.error(
         t(
           'auto.components.settings.GeneralUpdateSettingsSection.02dc082e70',
           'Could not start the update download.'
         ),
-        { description: String((error as Error)?.message ?? error) }
+        { description: '请重新检查更新后重试。' }
       )
     })
   }

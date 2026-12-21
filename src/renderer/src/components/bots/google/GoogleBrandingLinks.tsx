@@ -12,10 +12,6 @@ export function GoogleBrandingLinks(): React.JSX.Element {
       value: GOOGLE_PERSONAL_APP_LINKS.homePage
     },
     {
-      label: t('bots.google.links.privacyPolicy', 'Application privacy policy link'),
-      value: GOOGLE_PERSONAL_APP_LINKS.privacyPolicy
-    },
-    {
       label: t('bots.google.links.authorizedDomain', 'Authorized domain'),
       value: GOOGLE_PERSONAL_APP_LINKS.authorizedDomain
     }
@@ -36,6 +32,7 @@ export function GoogleBrandingLinks(): React.JSX.Element {
           </div>
         ))}
       </dl>
+      <p className="text-xs text-muted-foreground">请填写你自己的应用隐私政策链接。</p>
       <p className="text-xs text-muted-foreground">
         {t(
           'bots.google.links.owner',

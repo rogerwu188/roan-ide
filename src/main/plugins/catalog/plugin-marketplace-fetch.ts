@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os'
 import {
   PLUGIN_MARKETPLACE_FILENAME,
+  isOrcaCatalog,
   pluginMarketplaceSchema,
   type PluginMarketplace
 } from '../../../shared/plugins/catalog/plugin-marketplace'
@@ -19,6 +20,7 @@ import {
   type CatalogBlobReader,
   type CatalogBufferMemo
 } from './plugin-catalog-image-extraction'
+import { ORCA_INDEX, parseOrcaCatalog } from './orca-catalog'
 import { fillMonorepoReleaseImages } from './plugin-catalog-monorepo-images'
 import {
   CATALOG_BLOB_CACHE_MAX_BYTES,
@@ -108,6 +110,7 @@ export async function fetchPluginMarketplace(
         repository,
         commit,
         url,
+        isOrcaCatalog(source.source),
         blobFetcher,
         options.imageCache ?? null
       )
@@ -123,17 +126,24 @@ async function readMarketplaceAtCommit(
   repository: string,
   commit: string,
   catalogUrl: string,
+  orca: boolean,
   blobFetcher: PluginGitObjectFetcher | undefined,
   imageCache: PluginImageCache | null
 ): Promise<{ marketplace: PluginMarketplace; images: Buffer[] }> {
   const options = catalogGitOptions(repository)
-  const indexes = await listCatalogObjects(repository, commit, CATALOG_INDEX_FILENAMES)
-  const filename = indexes.get(PLUGIN_CATALOG_FILENAME)
-    ? PLUGIN_CATALOG_FILENAME
-    : PLUGIN_MARKETPLACE_FILENAME
+  const indexes = await listCatalogObjects(
+    repository,
+    commit,
+    orca ? [ORCA_INDEX] : CATALOG_INDEX_FILENAMES
+  )
+  const filename = orca
+    ? ORCA_INDEX
+    : indexes.get(PLUGIN_CATALOG_FILENAME)
+      ? PLUGIN_CATALOG_FILENAME
+      : PLUGIN_MARKETPLACE_FILENAME
   const object = indexes.get(filename)
   if (!object) {
-    throw new Error(`${PLUGIN_MARKETPLACE_FILENAME} not found`)
+    throw new Error(`${filename} not found`)
   }
   await blobFetcher?.fetchObjects([object])
   const bytes = await gitExecFileAsyncBuffer(['cat-file', 'blob', object], {
@@ -142,6 +152,12 @@ async function readMarketplaceAtCommit(
   }).catch((error: unknown) => {
     throw isMaxBufferOverflowError(error) ? new Error(`${filename} exceeds its size limit`) : error
   })
+  if (orca) {
+    return {
+      marketplace: parseOrcaCatalog(parseJsonWithoutByteOrderMark(bytes.stdout.toString('utf8'))),
+      images: []
+    }
+  }
   const index = parsePluginMarketplaceIndex(filename, bytes.stdout)
   const reusedImages = new Set<Buffer>()
   const loaded: CatalogLoadState = {

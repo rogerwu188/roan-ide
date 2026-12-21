@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { OfficialInstallerButton } from '../../maintenance/update-card/OfficialInstallerButton'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -52,15 +53,21 @@ export function FeedbackUpdatePromptDialog({
   }
 
   const primaryButton = !update ? null : update.state === 'available' ? (
-    <Button size="sm" onClick={() => void window.api.updater.download()}>
-      {t('auto.components.UpdateCard.ec8fe71cfc', 'Update')}
-    </Button>
+    update.manualMacUpdate ? (
+      <OfficialInstallerButton version={update.version} manualMac />
+    ) : (
+      <Button size="sm" onClick={() => void window.api.updater.download()}>
+        {t('auto.components.UpdateCard.ec8fe71cfc', 'Update')}
+      </Button>
+    )
   ) : update.state === 'downloading' ? (
     <Button size="sm" disabled>
       <span className="tabular-nums">
-        {t('auto.components.UpdateCard.downloadingPercent', 'Downloading... {{percent}}%', {
-          percent: Math.round(update.percent)
-        })}
+        {update.percent >= 100
+          ? '正在准备安装'
+          : t('auto.components.UpdateCard.downloadingPercent', 'Downloading... {{percent}}%', {
+              percent: Math.round(update.percent)
+            })}
       </span>
     </Button>
   ) : (

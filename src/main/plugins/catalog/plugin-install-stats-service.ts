@@ -155,6 +155,10 @@ export async function fetchPluginInstallStats(
   fetcher: typeof fetch = fetch,
   url = PLUGIN_INSTALL_STATS_URL
 ): Promise<PluginInstallStats> {
+  if (url === PLUGIN_INSTALL_STATS_URL) {
+    // ROAN: 不请求 Orca 的插件安装统计接口（ide.roan.life 不存在）。
+    return { generatedAt: null, installs: {} }
+  }
   const json = await fetchBoundedJson(fetcher, url, {
     label: 'plugin install-stats',
     maxBytes: PLUGIN_INSTALL_STATS_MAX_BYTES,

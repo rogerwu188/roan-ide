@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react'
+import { pollRoan } from './roan-poll'
 import { Button } from '@/components/ui/button'
 import type { RoanWorker } from '../../../../shared/roan/types'
+import { RoanExecutorBadges, RoanPoolSummary } from './RoanPoolSummary'
 
 /** 算力池：只读视图，读取 /v1/workers。 */
 export function RoanWorkersPanel({ compact = false }: { compact?: boolean }): React.JSX.Element {
@@ -22,18 +24,11 @@ export function RoanWorkersPanel({ compact = false }: { compact?: boolean }): Re
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setLoading(false)
     }
+    setLoading(false)
   }, [])
 
-  useEffect(() => {
-    void refresh()
-    const timer = window.setInterval(() => {
-      void refresh()
-    }, 10000)
-    return () => window.clearInterval(timer)
-  }, [refresh])
+  useEffect(() => pollRoan(refresh, 10000), [refresh])
 
   const online = workers.filter((w) => w.status === 'online').length
 
@@ -44,7 +39,7 @@ export function RoanWorkersPanel({ compact = false }: { compact?: boolean }): Re
           <div className="text-xs font-semibold text-foreground">
             算力池（只读）
             <span className="ml-2 font-normal text-muted-foreground">
-              在线 {online} / 共 {workers.length} 台
+              在线 {online} / 共 {workers.length} 个 worker
               {diskFreeMb != null ? ` · 调度中心磁盘剩余 ${Math.round(diskFreeMb)} MB` : ''}
             </span>
           </div>
@@ -52,12 +47,20 @@ export function RoanWorkersPanel({ compact = false }: { compact?: boolean }): Re
             数据来自调度中心 /v1/workers，本视图只读，不能修改机器状态。
           </div>
         </div>
-        <Button type="button" size="xs" variant="outline" disabled={loading} onClick={() => void refresh()}>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          disabled={loading}
+          onClick={() => void refresh()}
+        >
           {loading ? '刷新中…' : '刷新'}
         </Button>
       </div>
 
       {error ? <div className="text-xs text-destructive">{error}</div> : null}
+
+      {workers.length > 0 ? <RoanPoolSummary workers={workers} /> : null}
 
       {workers.length === 0 && !error ? (
         <div className="rounded-lg border border-border px-4 py-8 text-center text-xs text-muted-foreground">
@@ -77,7 +80,7 @@ export function RoanWorkersPanel({ compact = false }: { compact?: boolean }): Re
             const running = w.running ?? w.slot_running ?? 0
             const total = w.slot_total ?? w.slots?.reduce((n, s) => n + (s.slots ?? 0), 0) ?? 0
             return (
-              <div key={w.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
+              <div key={w.id} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-3">
                 <div className="flex items-center gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-xs font-semibold text-foreground">
@@ -87,7 +90,9 @@ export function RoanWorkersPanel({ compact = false }: { compact?: boolean }): Re
                       {w.host || w.id}
                     </div>
                   </div>
-                  <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${statusTone}`}>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${statusTone}`}
+                  >
                     {w.status === 'online' ? '在线' : w.status === 'revoked' ? '已吊销' : '离线'}
                   </span>
                 </div>
@@ -106,19 +111,28 @@ export function RoanWorkersPanel({ compact = false }: { compact?: boolean }): Re
                     </span>
                   ) : null}
                 </div>
+                <RoanExecutorBadges worker={w} />
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
                   <div>
-                    槽位：<span className="text-foreground">{running}/{total}</span>
+                    槽位：
+                    <span className="text-foreground">
+                      {running}/{total}
+                    </span>
                   </div>
                   <div>
-                    心跳：<span className="text-foreground">{w.heartbeat_age_s != null ? `${w.heartbeat_age_s}s 前` : '—'}</span>
+                    心跳：
+                    <span className="text-foreground">
+                      {w.heartbeat_age_s != null ? `${w.heartbeat_age_s}s 前` : '—'}
+                    </span>
                   </div>
                 </div>
                 {w.slots && w.slots.length > 0 ? (
                   <div className="space-y-1">
                     {w.slots.map((s) => (
                       <div key={s.adapter} className="flex items-center gap-2 text-[11px]">
-                        <span className="w-24 shrink-0 truncate text-muted-foreground">{s.adapter}</span>
+                        <span className="w-24 shrink-0 truncate text-muted-foreground">
+                          {s.adapter}
+                        </span>
                         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
                           <div
                             className="h-full rounded-full bg-primary"
@@ -127,7 +141,9 @@ export function RoanWorkersPanel({ compact = false }: { compact?: boolean }): Re
                             }}
                           />
                         </div>
-                        <span className="shrink-0 text-muted-foreground">{s.running}/{s.slots}</span>
+                        <span className="shrink-0 text-muted-foreground">
+                          {s.running}/{s.slots}
+                        </span>
                       </div>
                     ))}
                   </div>

@@ -63,12 +63,21 @@ export const KEYBINDING_DEFINITION_CORE_1: readonly KeybindingDefinition[] = [
     runsInChatPrompt: true
   },
   {
+    id: 'roan.newTask',
+    title: '新建任务',
+    group: 'Global',
+    scope: 'global',
+    searchKeywords: ['roan', 'task', '新建任务', '调度中心'],
+    defaultBindings: platformBindings(['Mod+N']),
+    conflictGroups: ['global', 'tabs', 'fileExplorer', 'settings', 'botItem'],
+    implicitDefaultYields: true
+  },
+  {
     id: 'workspace.create',
     title: 'Create worktree',
     group: 'Global',
     scope: 'global',
     searchKeywords: ['shortcut', 'global', 'worktree', 'create', 'new workspace'],
-    // ROAN IDE：Mod+N 由应用菜单绑定到 ROAN 新建任务，上游新建工作区改用 Mod+Shift+N。
     defaultBindings: platformBindings(['Mod+Shift+N'])
   },
   {

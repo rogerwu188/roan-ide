@@ -25,6 +25,9 @@ import {
   type ReloadContentOptions
 } from '../loading/editor-panel-content-types'
 import { CustomEditorExternalChangeBanner } from '../external-changes/CustomEditorExternalChangeBanner'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
+import { requestPluginBrowse } from '@/store/plugins/navigation/plugin-preview-request'
+import { Button } from '@/components/ui/button'
 import { PluginFileTypeSuggestion } from '../plugin-editors/PluginFileTypeSuggestion'
 import { BinaryFileDefaultAppButton } from '../document-media/BinaryFileDefaultAppButton'
 import type { useMarkdownDocuments } from '../markdown/documents/useMarkdownDocuments'
@@ -214,6 +217,11 @@ export function EditorEditFileSurface({
           {fileContent.byteSource && (
             <BinaryFileDefaultAppButton key={activeFile.id} source={fileContent.byteSource} />
           )}
+          {!isWebClientLocation() ? (
+            <Button size="sm" variant="outline" onClick={() => requestPluginBrowse('editors')}>
+              浏览文件插件
+            </Button>
+          ) : null}
         </div>
       </div>
     )

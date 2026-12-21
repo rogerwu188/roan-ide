@@ -31,8 +31,11 @@ import {
   useMobilePairingAddressPreference
 } from './use-mobile-pairing-address-preference'
 import { appStoreActions } from '@/store/actions'
+import { getInstallCopy } from './mobile-platform-copy'
+import { useTranslate } from '@/i18n/use-translate'
 
 export default function MobilePage(): React.JSX.Element {
+  const t = useTranslate()
   const [stepIdx, setStepIdx] = useState<StepIndex>(0)
 
   const [platform, setPlatform] = useState<Platform>('ios')
@@ -94,9 +97,9 @@ export default function MobilePage(): React.JSX.Element {
     showPairedDevices,
     stage
   } = useMobilePagePairedDevices({ stepIdx, setStepIdx })
-  const installQrUrl = useMobileInstallQr(stage, platform)
-  const { copyInstallUrl, openAndroidInstallGuide, openInstallUrl } =
-    useMobileInstallActions(platform)
+  const installCopy = getInstallCopy(platform, t)
+  const installQrUrl = useMobileInstallQr(stage, installCopy)
+  const { copyInstallUrl, openInstallUrl } = useMobileInstallActions(installCopy)
 
   const { generatePairing } = useMobilePairingGeneration({
     connectionMode,
@@ -366,10 +369,10 @@ export default function MobilePage(): React.JSX.Element {
       beforeCustomAddressChange={beforeCustomAddressChange}
       handleBack={handleBack}
       handleContinue={handleContinue}
+      installCopy={installCopy}
       installQrUrl={installQrUrl}
       loadNetworkInterfaces={() => void loadNetworkInterfaces()}
       networkInterfaces={networkInterfaces}
-      openAndroidInstallGuide={openAndroidInstallGuide}
       openInstallUrl={openInstallUrl}
       pairAnotherDevice={pairAnotherDevice}
       pairLoading={pairLoading || awaitingPairingAddress}

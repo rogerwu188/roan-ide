@@ -2615,6 +2615,22 @@ html.native-shell .app-layout {
   -webkit-app-region: no-drag;
 }
 
+/* Exclude the terminal strip beneath the workbench from Electron window dragging.
+   Only the header background should drag, even when controls are disabled. */
+[data-testid='roan-workbench'],
+[data-testid='roan-workbench'] > header :is(nav, button) {
+  -webkit-app-region: no-drag;
+}
+
+[data-testid='roan-workbench'] > header {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.app-layout[data-linux-tiling-window-mode] [data-testid='roan-workbench'] > header {
+  -webkit-app-region: no-drag;
+}
+
 /* Modal inline pointer styles must not turn noninteractive labels into hit targets. */
 [data-radix-popper-content-wrapper]:has(> [data-slot='tooltip-content'].pointer-events-none),
 [data-radix-popper-content-wrapper]:has(> [data-workspace-board-moved-hint]),

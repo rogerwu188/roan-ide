@@ -27,6 +27,13 @@ export function resolveWindowShortcutDispatch(
     return 'pass'
   }
 
+  if (action.type === 'openNewWorkspace') {
+    if (textInputOwnsComposition(input)) {
+      return 'pass'
+    }
+    return isAutoRepeat ? 'consume' : 'dispatch'
+  }
+
   const isIndexJump = action.type === 'jumpToWorktreeIndex' || action.type === 'jumpToTabIndex'
   // Renderer index handlers skip repeats; contain them here or raw keys leak to xterm/DOM.
   if (isIndexJump && isAutoRepeat) {

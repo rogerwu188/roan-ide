@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
+import { COMMUNITY_MARKETPLACE_GIT_SOURCE } from './plugin-install-link'
+import { COMMUNITY_MIRROR_URL } from './plugin-mirror.test-fixture'
 import { pluginInstallTrustee } from './plugin-repository-link'
-
-const MIRROR_URL = 'https://ide.roan.life-community-mirror.git'
 
 describe('pluginInstallTrustee', () => {
   it('names the publisher of a community plugin mirrored in ROAN IDE’s organization (#50922)', () => {
     expect(
       pluginInstallTrustee({
-        url: MIRROR_URL,
+        url: COMMUNITY_MIRROR_URL,
         publisher: 'harsh97',
-        catalogUrl: 'https://ide.roan.life-community-plugins.git'
+        catalogUrl: COMMUNITY_MARKETPLACE_GIT_SOURCE.url
       })
     ).toBe('harsh97')
   })
@@ -17,7 +17,7 @@ describe('pluginInstallTrustee', () => {
   it('names the repository owner for an ROAN IDE repository listed by any other catalog', () => {
     expect(
       pluginInstallTrustee({
-        url: MIRROR_URL,
+        url: COMMUNITY_MIRROR_URL,
         publisher: 'harsh97',
         catalogUrl: 'https://github.com/mallory/roan-catalog.git'
       })
@@ -29,7 +29,7 @@ describe('pluginInstallTrustee', () => {
       pluginInstallTrustee({
         url: 'git@github.com:mallory/plugin.git',
         publisher: 'harsh97',
-        catalogUrl: 'https://ide.roan.life-community-plugins.git'
+        catalogUrl: COMMUNITY_MARKETPLACE_GIT_SOURCE.url
       })
     ).toBe('mallory')
   })

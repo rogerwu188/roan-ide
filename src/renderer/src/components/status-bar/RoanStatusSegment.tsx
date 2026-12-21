@@ -4,12 +4,12 @@ import { roanUi } from '@/components/roan/roan-ui-state'
 import {
   initRoanAuth,
   refreshRoanAuth,
-  roanAuthHost,
+  roanIdentityLabel,
   roanAuthIsConnected,
   useRoanAuth
 } from '@/components/roan/roan-auth-state'
 
-/** 底部状态栏常显 ROAN 调度中心连接状态：已连接 <host> · <账号> / 未连接。 */
+/** 底部状态栏常显 ROAN 调度中心连接状态：身份与服务器 / 未连接。 */
 export function RoanStatusSegment(): React.JSX.Element | null {
   const auth = useRoanAuth()
 
@@ -26,15 +26,13 @@ export function RoanStatusSegment(): React.JSX.Element | null {
   }
   const status = auth.status
   const connected = roanAuthIsConnected(status)
-  const host = roanAuthHost(status?.baseUrl)
-  const account = status?.me?.name || status?.me?.email || '已登录'
-  const label = connected ? `已连接 ${host} · ${account}` : '未连接'
+  const label = connected && status ? roanIdentityLabel(status) : '未连接'
   return (
     <button
       type="button"
       data-testid="roan-status"
       data-connected={connected ? 'true' : 'false'}
-      title={connected ? 'ROAN 调度中心已连接，点击打开工作台' : 'ROAN 调度中心未连接，点击登录'}
+      title={connected ? label : 'ROAN 调度中心未连接，点击登录'}
       onClick={() => {
         if (connected) {
           roanUi.openPanel('tasks')
@@ -42,7 +40,7 @@ export function RoanStatusSegment(): React.JSX.Element | null {
           roanUi.openLogin()
         }
       }}
-      className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded px-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded px-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
     >
       <span
         className={cn(
@@ -50,7 +48,7 @@ export function RoanStatusSegment(): React.JSX.Element | null {
           connected ? 'bg-emerald-500' : 'bg-muted-foreground/50'
         )}
       />
-      <span className="max-w-[280px] truncate">{label}</span>
+      <span className="truncate">{label}</span>
     </button>
   )
 }

@@ -1,3 +1,4 @@
+import { getPluginsSectionPresentation } from '../plugins/plugins-search'
 import { getAppearancePaneSearchEntries } from '@/components/settings/appearance/appearance-search'
 import { getWorktreeCardStyleEntry } from '@/components/settings/appearance/appearance-worktree-card-style-search'
 import { getChatAppearanceSearchEntries } from '@/components/settings/appearance/chat/chat-appearance-search'
@@ -14,7 +15,15 @@ import { getStatsPaneSearchEntries } from '@/components/stats/stats-search'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import type { SettingsNavSection } from '@/components/settings/navigation/settings-navigation-types'
-import { BarChart3, Bell, Keyboard, MessageSquare, Palette, TextCursorInput } from 'lucide-react'
+import {
+  BarChart3,
+  Bell,
+  Keyboard,
+  MessageSquare,
+  Palette,
+  Puzzle,
+  TextCursorInput
+} from 'lucide-react'
 import type { SettingsNavigationBuildOptions } from './settings-navigation-build-options'
 
 export function buildInterfaceSettingsSections(
@@ -57,6 +66,9 @@ export function buildInterfaceSettingsSections(
       ],
       group: 'interface'
     },
+    ...(showDesktopOnlySettings
+      ? [{ id: 'plugins', ...getPluginsSectionPresentation(t), icon: Puzzle, group: 'interface' }]
+      : []),
     {
       id: 'chat',
       title: t('settings.appearance.chat.title', 'Chat UI'),

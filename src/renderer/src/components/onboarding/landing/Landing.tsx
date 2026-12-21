@@ -28,7 +28,7 @@ import {
 import { appStoreActions } from '@/store/actions'
 
 // Do not deep-link to /stargazers: GitHub 404s that page for users without repo write access.
-const ROAN_GITHUB_URL = 'https://ide.roan.life'
+const ROAN_GITHUB_URL = 'https://agents.roan.life/v1/ide/downloads'
 
 type StarButtonProps = {
   hasRepos: boolean

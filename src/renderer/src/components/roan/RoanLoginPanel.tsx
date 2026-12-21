@@ -7,7 +7,9 @@ import { roanAuthHost } from './roan-auth-state'
 const DEFAULT_BASE_URL = 'https://agents.roan.life'
 const WEB_AUTH_TTL_MS = 5 * 60 * 1000
 
-function normalizeServerInput(raw: string): { ok: true; url: string } | { ok: false; errorMsg: string } {
+function normalizeServerInput(
+  raw: string
+): { ok: true; url: string } | { ok: false; errorMsg: string } {
   const trimmed = raw.trim().replace(/\/+$/, '')
   if (!trimmed) {
     return { ok: false, errorMsg: '请填写调度中心地址' }
@@ -26,12 +28,6 @@ function normalizeServerInput(raw: string): { ok: true; url: string } | { ok: fa
 
 type WebAuthPending = { mode: 'app' | 'loopback' }
 
-/**
- * 登录：服务器地址可改。
- * - 网页授权（默认）：系统浏览器打开 /connect/ide，IDE 接收 roan://auth 回调或本机回环回调，自动完成登录。
- * - 个人接入密钥 / 粘贴授权码（eci_…，备用）：直接校验或换取密钥。
- * 密钥只进主进程钥匙串，不写日志。
- */
 export function RoanLoginPanel({
   auth,
   onAuth,
@@ -43,11 +39,7 @@ export function RoanLoginPanel({
 }): React.JSX.Element {
   const initialBaseUrl = auth?.baseUrl || DEFAULT_BASE_URL
   const [baseUrl, setBaseUrl] = useState(initialBaseUrl)
-  const [key, setKey] = useState('')
-  const [authCode, setAuthCode] = useState('')
-  const [busy, setBusy] = useState(false)
   const [webBusy, setWebBusy] = useState(false)
-  const [exchangeBusy, setExchangeBusy] = useState(false)
   const [webPending, setWebPending] = useState<WebAuthPending | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [hint, setHint] = useState<string | null>(null)
@@ -67,10 +59,31 @@ export function RoanLoginPanel({
         setWebPending(null)
         setError(null)
         setHint(null)
+        if (result.auth) {
+          onAuth(result.auth)
+        }
         return
       }
       setWebPending(null)
+      setHint(null)
       setError(result.errorMsg || result.errorCode || '网页授权失败')
+    })
+    return () => off?.()
+  }, [onAuth])
+
+  // 主进程发起的网页授权（roan://login?server= 深链或界面按钮）：同步服务器地址并显示待授权状态。
+  useEffect(() => {
+    const off = window.api.roan?.onWebAuthStarted?.((started) => {
+      baseUrlTouched.current = false
+      setBaseUrl(started.baseUrl)
+      setWebBusy(false)
+      setWebPending({ mode: started.mode })
+      setError(null)
+      setHint(
+        started.mode === 'loopback'
+          ? '已用本机回环方式打开授权页，请在网页里点击「授权」，完成后这里会自动登录。'
+          : '已在浏览器打开调度中心授权页，请在网页里点击「授权」，完成后这里会自动登录。'
+      )
     })
     return () => off?.()
   }, [])
@@ -104,40 +117,6 @@ export function RoanLoginPanel({
     return () => window.clearTimeout(timer)
   }, [webPending])
 
-  const submitKey = useCallback(async () => {
-    if (busy) {
-      return
-    }
-    const trimmed = key.trim()
-    if (!trimmed) {
-      setError('请输入个人接入密钥')
-      return
-    }
-    const server = normalizeServerInput(baseUrl)
-    if (!server.ok) {
-      setError(server.errorMsg)
-      return
-    }
-    setBusy(true)
-    setError(null)
-    setHint(null)
-    try {
-      const res = await window.api.roan.loginWithKey(trimmed, server.url)
-      if (!res.ok || !res.auth) {
-        setError(res.errorMsg || res.errorCode || '密钥校验失败')
-        return
-      }
-      setKey('')
-      setBaseUrl(res.auth.baseUrl)
-      baseUrlTouched.current = false
-      onAuth(res.auth)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setBusy(false)
-    }
-  }, [key, baseUrl, busy, onAuth])
-
   const startWebAuth = useCallback(
     async (loopback: boolean) => {
       if (webBusy) {
@@ -156,6 +135,7 @@ export function RoanLoginPanel({
           server.url,
           loopback ? { loopback: true } : undefined
         )
+        setWebBusy(false)
         if (!res.ok) {
           setWebPending(null)
           setError(res.errorMsg || res.errorCode || '无法打开授权页面')
@@ -167,58 +147,25 @@ export function RoanLoginPanel({
             ? '已用本机回环方式重新打开授权页，请在网页里点击「授权」，完成后这里会自动登录。'
             : '已在浏览器打开调度中心授权页，请在网页里点击「授权」，完成后这里会自动登录。'
         )
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err))
-      } finally {
+      } catch {
         setWebBusy(false)
+        setError('无法打开授权页面，请重试')
       }
     },
     [baseUrl, webBusy]
   )
 
   const cancelWebAuth = useCallback(async () => {
-    setWebPending(null)
-    setHint(null)
     try {
-      await window.api.roan.cancelWebAuth?.()
+      const result = await window.api.roan.cancelWebAuth()
+      if (result.ok) {
+        setWebPending(null)
+        setHint(null)
+      }
     } catch {
-      // 取消失败不影响界面。
+      setError('无法取消网页授权，请重试')
     }
   }, [])
-
-  const submitAuthCode = useCallback(async () => {
-    if (exchangeBusy) {
-      return
-    }
-    const trimmed = authCode.trim()
-    if (!trimmed) {
-      setError('请粘贴授权码')
-      return
-    }
-    const server = normalizeServerInput(baseUrl)
-    if (!server.ok) {
-      setError(server.errorMsg)
-      return
-    }
-    setExchangeBusy(true)
-    setError(null)
-    setHint(null)
-    try {
-      const res = await window.api.roan.exchangeCode(trimmed, server.url)
-      if (!res.ok || !res.auth) {
-        setError(res.errorMsg || res.errorCode || '授权码兑换失败')
-        return
-      }
-      setAuthCode('')
-      setBaseUrl(res.auth.baseUrl)
-      baseUrlTouched.current = false
-      onAuth(res.auth)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setExchangeBusy(false)
-    }
-  }, [authCode, baseUrl, exchangeBusy, onAuth])
 
   return (
     <div
@@ -228,8 +175,8 @@ export function RoanLoginPanel({
       <div className="space-y-1">
         <h2 className="text-base font-semibold text-foreground">登录 ROAN 调度中心</h2>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          推荐「网页授权」一键登录，也可粘贴个人接入密钥或授权码。密钥保存在系统钥匙串（macOS Keychain /
-          Windows 凭据管理器），不会写入项目目录或日志。
+          请在调度中心网页确认登录。密钥保存在系统钥匙串（macOS Keychain / Windows
+          凭据管理器），不会写入项目目录或日志。
         </p>
       </div>
       <div className="space-y-2">
@@ -248,9 +195,12 @@ export function RoanLoginPanel({
             baseUrlTouched.current = true
             setBaseUrl(e.target.value)
           }}
-          disabled={busy}
+          autoFocus={autoFocus}
+          disabled={webBusy || Boolean(webPending)}
         />
-        <div className="text-[11px] text-muted-foreground">默认 {DEFAULT_BASE_URL}，可改为自建或本地调度中心地址。</div>
+        <div className="text-[11px] text-muted-foreground">
+          默认 {DEFAULT_BASE_URL}，可改为自建或本地调度中心地址。
+        </div>
       </div>
 
       <div className="space-y-2 rounded-lg border border-border/70 p-3">
@@ -308,70 +258,6 @@ export function RoanLoginPanel({
             )}
           </div>
         ) : null}
-      </div>
-
-      <div className="space-y-2">
-        <label className="text-xs font-medium text-foreground" htmlFor="roan-personal-key">
-          个人接入密钥
-        </label>
-        <div className="flex items-center gap-2">
-          <Input
-            id="roan-personal-key"
-            data-testid="roan-personal-key"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            autoFocus={autoFocus}
-            placeholder="粘贴个人接入密钥"
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                void submitKey()
-              }
-            }}
-            disabled={busy}
-          />
-          <Button type="button" data-testid="roan-connect" disabled={busy} onClick={() => void submitKey()}>
-            {busy ? '连接中…' : '连接'}
-          </Button>
-        </div>
-      </div>
-
-      <div className="space-y-2">
-        <label className="text-xs font-medium text-foreground" htmlFor="roan-auth-code">
-          粘贴授权码（备用）
-        </label>
-        <div className="flex items-center gap-2">
-          <Input
-            id="roan-auth-code"
-            data-testid="roan-auth-code"
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="eci_…"
-            value={authCode}
-            onChange={(e) => setAuthCode(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                void submitAuthCode()
-              }
-            }}
-            disabled={exchangeBusy}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            data-testid="roan-exchange-code"
-            disabled={exchangeBusy}
-            onClick={() => void submitAuthCode()}
-          >
-            {exchangeBusy ? '兑换中…' : '授权码登录'}
-          </Button>
-        </div>
-        <div className="text-[11px] text-muted-foreground">
-          授权页上的「复制授权码」可粘贴到这里；一次性使用，5 分钟内有效。
-        </div>
       </div>
 
       {error ? (

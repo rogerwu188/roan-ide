@@ -18,16 +18,33 @@ import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { MobileRelayBetaNotice } from '../../mobile/pairing/MobileRelayBetaNotice'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import { appStoreActions } from '@/store/actions'
-
-const ROAN_IOS_APP_STORE_URL = 'https://apps.apple.com/app/roan-ide/id6766130217'
-const ROAN_ANDROID_APK_URL = 'https://ide.roan.life/download/android'
+import { MobileInstallUnavailableNotice } from '../../mobile/MobileInstallUnavailableNotice'
+import { getInstallCopy } from '../../mobile/mobile-platform-copy'
+import type { Platform } from '../../mobile/MobileHero'
+import {
+  ROAN_VERIFIED_MOBILE_RELEASES,
+  type VerifiedRoanMobileRelease
+} from '../../../../../shared/mobile-app/roan-mobile-app-distribution'
 
 export function MobileSettingsPane({
-  hostScope = LOCAL_SETTINGS_HOST_SCOPE
+  hostScope = LOCAL_SETTINGS_HOST_SCOPE,
+  installReleases = ROAN_VERIFIED_MOBILE_RELEASES
 }: {
   hostScope?: SettingsHostScope
+  /** Test seam: defaults to the single trusted mobile release list. */
+  installReleases?: readonly VerifiedRoanMobileRelease[]
 }): React.JSX.Element {
   const t = useTranslate()
+  const iosInstall = getInstallCopy('ios', t, installReleases)
+  const androidInstall = getInstallCopy('android', t, installReleases)
+  const anyInstallAvailable = iosInstall.available || androidInstall.available
+  const unavailablePlatforms: Platform[] = []
+  if (!iosInstall.available) {
+    unavailablePlatforms.push('ios')
+  }
+  if (!androidInstall.available) {
+    unavailablePlatforms.push('android')
+  }
   const showMobileButton = useAppStoreKey(
     'settings',
     (settings) => settings?.showMobileButton === true
@@ -51,29 +68,37 @@ export function MobileSettingsPane({
           className="py-3"
         >
           <div className="space-y-2 text-xs text-muted-foreground">
-            <p>
-              {t(
-                'auto.components.settings.MobileSettingsPane.installIntro',
-                'Install ROAN IDE Mobile from the'
-              )}{' '}
-              <button
-                type="button"
-                onClick={(event) => openAppHttpLink(ROAN_IOS_APP_STORE_URL, { event })}
-                className="cursor-pointer underline underline-offset-2 hover:text-foreground"
-              >
-                {t('auto.components.settings.MobileSettingsPane.b5a2ed83ff', 'App Store')}
-              </button>
-              {' · '}
-              <button
-                type="button"
-                // Link the pinned release APK until Android distribution moves to Google Play.
-                onClick={(event) => openAppHttpLink(ROAN_ANDROID_APK_URL, { event })}
-                className="cursor-pointer underline underline-offset-2 hover:text-foreground"
-              >
-                {t('auto.components.settings.MobileSettingsPane.androidApkLabel', 'Android APK')}
-              </button>
-              {t('auto.components.settings.MobileSettingsPane.installOutro', ', then pair below.')}
-            </p>
+            {anyInstallAvailable ? (
+              <p>
+                {t(
+                  'auto.components.settings.MobileSettingsPane.installIntro',
+                  'Install ROAN IDE Mobile from the'
+                )}{' '}
+                {iosInstall.available ? (
+                  <button
+                    type="button"
+                    onClick={(event) => openAppHttpLink(iosInstall.url, { event })}
+                    className="cursor-pointer underline underline-offset-2 hover:text-foreground"
+                  >
+                    {iosInstall.sourceLabel}
+                  </button>
+                ) : null}
+                {iosInstall.available && androidInstall.available ? ' · ' : null}
+                {androidInstall.available ? (
+                  <button
+                    type="button"
+                    onClick={(event) => openAppHttpLink(androidInstall.url, { event })}
+                    className="cursor-pointer underline underline-offset-2 hover:text-foreground"
+                  >
+                    {androidInstall.sourceLabel}
+                  </button>
+                ) : null}
+                {t('auto.components.settings.MobileSettingsPane.installOutro', ', then pair below.')}
+              </p>
+            ) : null}
+            {unavailablePlatforms.length > 0 ? (
+              <MobileInstallUnavailableNotice platforms={unavailablePlatforms} />
+            ) : null}
             <MobileRelayBetaNotice />
           </div>
         </SearchableSetting>

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import type { ThemeLook } from './onboarding-theme-looks'
 import { ThemeLookCardPreview } from './ThemeLookPreview'
 
-export const THEME_PLUGINS_URL = 'https://ide.roan.life/plugins?kind=themes'
+export const THEME_PLUGINS_URL = 'https://agents.roan.life/v1/ide/downloads'
 
 export function openThemePluginDirectory(): void {
   // Why the system browser: onboarding has no workspace browser to host the directory.

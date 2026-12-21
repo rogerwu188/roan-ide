@@ -211,6 +211,12 @@ export function MobileHeroPairingStep({
             components={{ strong: <strong /> }}
           />
         </p>
+        <p className="mp-disclosure-hint">
+          {t(
+            'auto.components.mobile.MobileHero.pairingCompatibleClientOnly',
+            'This pairing code only works with an already-installed compatible ROAN IDE Mobile client. Other apps can’t pair with it.'
+          )}
+        </p>
         <MachineNameField id="mobile-hero-machine-name" className="mp-pairing-machine" />
       </div>
       <div className="mp-pairing-relay">

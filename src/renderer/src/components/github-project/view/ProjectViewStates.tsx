@@ -14,7 +14,7 @@ import {
 import type { GitHubProjectViewError } from '../../../../../shared/github/projects/project-result-types'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 
-const ROAN_FEATURE_REQUEST_URL = 'https://ide.roan.life/issues/new'
+const ROAN_FEATURE_REQUEST_URL = 'https://agents.roan.life/v1/ide/downloads'
 
 export function ProjectViewTabStrip({
   views,

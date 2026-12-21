@@ -3,7 +3,7 @@ import { BookOpen, CalendarClock, EyeOff, Files, Search, Smartphone } from 'luci
 import { useAppStore } from '@/store/index'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { cn } from '@/lib/class-names'
-import { useShortcutKeyComboDetails } from '@/lib/keyboard/useShortcutLabel'
+import { useOptionalShortcutLabel, useShortcutKeyComboDetails } from '@/lib/keyboard/useShortcutLabel'
 import { ShortcutKeyCombo } from '@/components/ui/ShortcutKeyCombo'
 import { useMobileSidebarOnboardingBadge } from './mobile-sidebar-onboarding-badge'
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
@@ -80,6 +80,7 @@ const SidebarNav = React.memo(function SidebarNav({
     }
     return findProjectWindowRepo(repos, projectClaim)?.displayName ?? projectClaim.repoId
   }, [projectClaim, projectScoped, repos])
+  const newTaskShortcut = useOptionalShortcutLabel('roan.newTask')
   const worktreePaletteShortcutCombos = useShortcutKeyComboDetails('worktree.palette')
   const openAutomationsPage = appStoreActions.openAutomationsPage
   const openMobilePage = appStoreActions.openMobilePage
@@ -194,7 +195,7 @@ const SidebarNav = React.memo(function SidebarNav({
             type="button"
             onClick={() => openRoanNewTask()}
             className="flex w-full items-center gap-2 rounded-md bg-primary/10 px-2 py-1.5 text-left text-[13px] font-medium tracking-tight text-primary transition-colors hover:bg-primary/15"
-            title="新建任务（⌘N / Ctrl+N）"
+            title={newTaskShortcut ? `新建任务（${newTaskShortcut}）` : '新建任务'}
           >
             <Plus className="size-4 shrink-0" strokeWidth={2} />
             <span className="min-w-0 flex-1 truncate">新建任务</span>

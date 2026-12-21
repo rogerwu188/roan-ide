@@ -25,25 +25,26 @@ describe('ROAN IDE cloud auth config read from the installed app environment', (
     expect(allowsPlaintextRoanCloudSession(DEV_OVERRIDES)).toBe(false)
     expect(getRoanCloudAuthConfig(DEV_OVERRIDES)).toEqual({
       configured: false,
-      setupMessage: 'ROAN IDE Cloud sign-in is not configured for this build.'
+      setupMessage: 'ROAN IDE 请使用调度中心登录。'
     })
     expect(getRoanPushGatewayUrl({ ROAN_PUSH_GATEWAY_URL: 'http://127.0.0.1:9000' })).toBe(
       'https://agents.roan.life'
     )
-    expect(getRoanCloudAuthConfig({})).toMatchObject({
-      configured: true,
-      config: { apiBaseUrl: 'https://agents.roan.life', clientId: 'roan-desktop' }
+    // ROAN: Orca 云端账号接口不存在，打包后也保持未配置（登录只走调度中心网页授权）。
+    expect(getRoanCloudAuthConfig({})).toEqual({
+      configured: false,
+      setupMessage: 'ROAN IDE 请使用调度中心登录。'
     })
   })
 
   it('allows the dev overrides in an unpackaged host', () => {
     installFakeAppEnvironment({ isPackaged: () => false })
 
-    expect(isRoanCloudDevAuthEnabled(DEV_OVERRIDES)).toBe(true)
+    expect(isRoanCloudDevAuthEnabled(DEV_OVERRIDES)).toBe(false)
     expect(allowsPlaintextRoanCloudSession(DEV_OVERRIDES)).toBe(true)
-    expect(getRoanCloudAuthConfig(DEV_OVERRIDES)).toMatchObject({
-      configured: true,
-      config: { apiBaseUrl: 'http://127.0.0.1:8787', clientId: 'local-client' }
+    expect(getRoanCloudAuthConfig(DEV_OVERRIDES)).toEqual({
+      configured: false,
+      setupMessage: 'ROAN IDE 请使用调度中心登录。'
     })
     expect(getRoanCloudAuthConfig({})).toMatchObject({ configured: false })
   })
@@ -60,13 +61,9 @@ describe('ROAN IDE cloud auth config read from the installed app environment', (
         true,
         true
       )
-    ).toMatchObject({
-      configured: true,
-      config: {
-        apiBaseUrl: 'https://agents.roan.life',
-        authorizeEndpoint: 'https://agents.roan.life/v1/desktop/auth/authorize',
-        clientId: 'roan-desktop'
-      }
+    ).toEqual({
+      configured: false,
+      setupMessage: 'ROAN IDE 请使用调度中心登录。'
     })
   })
 
@@ -75,7 +72,7 @@ describe('ROAN IDE cloud auth config read from the installed app environment', (
     Reflect.deleteProperty(globalThis, Symbol.for('roan.host.appEnvironment'))
     expect(hasAppEnvironment()).toBe(false)
 
-    expect(isRoanCloudDevAuthEnabled(DEV_OVERRIDES)).toBe(true)
+    expect(isRoanCloudDevAuthEnabled(DEV_OVERRIDES)).toBe(false)
     expect(getRoanCloudAuthConfig({})).toMatchObject({ configured: false })
   })
 })

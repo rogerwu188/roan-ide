@@ -224,10 +224,18 @@ export type PluginMarketplaceEntry = z.infer<typeof pluginMarketplaceListingEntr
 export type PluginMarketplaceGitSource = z.infer<typeof pluginMarketplaceGitSourceSchema>
 export type PluginCatalogGitSource = z.infer<typeof catalogV2GitSourceSchema>
 
+// Orca's official index is a third-party, browse-only source in ROAN. It grants no publisher trust.
 export const OFFICIAL_MARKETPLACE_GIT_SOURCE: PluginMarketplaceGitSource = {
   kind: 'git',
-  url: 'https://ide.roan.life-plugins.git',
+  url: 'https://github.com/stablyai/orca-plugins.git',
   ref: 'main'
+}
+
+export function isOrcaCatalog(source: Pick<PluginMarketplaceGitSource, 'url' | 'ref'>): boolean {
+  return (
+    source.url === OFFICIAL_MARKETPLACE_GIT_SOURCE.url &&
+    source.ref === OFFICIAL_MARKETPLACE_GIT_SOURCE.ref
+  )
 }
 
 export function splitQualifiedPluginKey(pluginKey: string): {

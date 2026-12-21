@@ -12,6 +12,8 @@ import {
 import { openAppHttpLinkFromAnchor } from '@/lib/browser/navigation/app-http-link-open'
 import { cn } from '@/lib/class-names'
 import { getReleaseNotesUrlForVersion } from '../../../../../shared/updater/release-channel'
+import { ROAN_STAGING_TEXT } from '../../../../../shared/updater/roan-update'
+import { OfficialInstallerButton } from '../../maintenance/update-card/OfficialInstallerButton'
 import type { UpdateStatus } from '../../../../../shared/updater/update-status-types'
 import { formatUpdateDelayDate } from './update-delay-copy'
 import type { UpdateStatusLine, UpdateStatusRowModel } from './update-status-row-model'
@@ -44,7 +46,11 @@ function lineCopy(line: UpdateStatusLine, t: Translate, intlLocale: string): Lin
     case 'checking':
       return { full: t('settings.about.status.checking', 'Checking…') }
     case 'up-to-date':
-      return { full: t('settings.about.status.upToDate', 'Up to date') }
+      // ROAN: 检查完成且没有新版本 → 灰色「已是最新版本」。
+      return { full: '已是最新版本' }
+    case 'check-failed':
+      // ROAN: 检查失败（断网/404/超时）→ 灰色「暂时无法检查更新」，不弹错误框。
+      return { full: '暂时无法检查更新' }
     case 'release-not-ready':
       return { full: t('updates.releaseNotReady.title', 'No update yet') }
     case 'held':
@@ -62,14 +68,14 @@ function lineCopy(line: UpdateStatusLine, t: Translate, intlLocale: string): Lin
       }
     case 'held-ready':
     case 'available':
-      return {
-        full: t('settings.about.status.available', '{{version}} available', {
-          version: line.version
-        })
-      }
+      // ROAN: 只有确实有新版本才提示。
+      return { full: `有新版本 ${line.version}` }
     case 'unsupported-system':
       return { full: t('settings.about.status.latestForMac', 'Latest for this Mac') }
     case 'downloading':
+      if (line.percent >= 100) {
+        return { full: ROAN_STAGING_TEXT, narrow: '下载完成，准备安装中' }
+      }
       return {
         full: t('settings.about.status.downloadingPercent', 'Downloading {{percent}}', {
           percent: percent(line.percent)
@@ -136,6 +142,12 @@ export function UpdateStatusRow({
   const copy = lineCopy(model.line, t, intlLocale)
   const details = detailsText(model, status, t)
   const showDetails = detailsOpen && details !== null
+  const manualVersion =
+    model.line.kind === 'available' || model.line.kind === 'held-ready'
+      ? model.line.version
+      : status.state === 'error'
+        ? status.version
+        : undefined
   const version = splitVersion(appVersion)
   const hasAction =
     model.secondaryCheck || (model.action.kind !== 'none' && model.action.kind !== 'progress')
@@ -161,7 +173,9 @@ export function UpdateStatusRow({
           )}
         >
           <span className="shrink-0">
-            {t('settings.general.about.version', 'ROAN IDE {{version}}', { version: version.semver })}
+            {t('settings.general.about.version', 'ROAN IDE {{version}}', {
+              version: version.semver
+            })}
           </span>
           {version.suffix ? <span className="min-w-0 truncate">{version.suffix}</span> : null}
         </div>
@@ -194,7 +208,9 @@ export function UpdateStatusRow({
             </span>
             {copy || details ? (
               <>
-                {model.notesVersion ? (
+                {model.notesVersion &&
+                model.line.kind !== 'available' &&
+                model.line.kind !== 'held-ready' ? (
                   <span className="shrink-0">
                     <span aria-hidden className="px-1.5">
                       ·
@@ -275,6 +291,18 @@ export function UpdateStatusRow({
           </div>
         ) : null}
       </div>
+      {(model.line.kind === 'available' ||
+        model.line.kind === 'held-ready' ||
+        (model.line.kind === 'failed' && model.line.phase === 'update')) &&
+        !status.source && (
+          <div className="mt-2">
+            <OfficialInstallerButton
+              key={manualVersion}
+              version={manualVersion}
+              manualMac={status.state === 'available' && status.manualMacUpdate}
+            />
+          </div>
+        )}
       {showDetails ? (
         <UpdateStatusDetails
           text={details}
@@ -367,7 +395,7 @@ function UpdateStatusAction({
     case 'download':
       return (
         <Button type="button" size="sm" onClick={onDownload}>
-          {t('settings.about.action.update', 'Update')}
+          下载
         </Button>
       )
     case 'restart':

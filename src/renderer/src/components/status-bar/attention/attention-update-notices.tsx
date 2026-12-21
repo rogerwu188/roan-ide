@@ -1,4 +1,5 @@
 import type React from 'react'
+import { ROAN_STAGING_TEXT } from '../../../../../shared/updater/roan-update'
 import { AlertCircle, CheckCircle2, Clock3, Download, Loader2, RefreshCw } from 'lucide-react'
 import type { Translate } from '@/i18n/use-translate'
 import type { AppState } from '@/store/types'
@@ -43,12 +44,15 @@ export function appUpdateNotice(
       id: 'app',
       name,
       icon: <Download className={`${ICON} text-muted-foreground`} />,
-      status: `${pct}%`,
-      tooltip: t(
-        'auto.components.status.bar.UpdateStatusSegment.248ee5d8ef',
-        'ROAN IDE v{{value0}} downloading… {{value1}}%',
-        { value0: status.version, value1: pct }
-      ),
+      status: pct >= 100 ? '准备安装中' : `${pct}%`,
+      tooltip:
+        pct >= 100
+          ? ROAN_STAGING_TEXT
+          : t(
+              'auto.components.status.bar.UpdateStatusSegment.248ee5d8ef',
+              'ROAN IDE v{{value0}} downloading… {{value1}}%',
+              { value0: status.version, value1: pct }
+            ),
       attention: false,
       count: 1
     }

@@ -66,6 +66,8 @@ export const getAccountsCodexSearchEntries = createLocalizedCatalog(() => [
       'Optional account switching for Codex and live rate limit fetching.'
     ),
     keywords: [
+      'ROAN 算力池',
+      '首字延迟',
       ...translateSearchKeyword('auto.components.settings.accounts.search.70d1b8def5', 'codex'),
       ...translateSearchKeyword('auto.components.settings.accounts.search.06662af91e', 'account'),
       ...translateSearchKeyword(

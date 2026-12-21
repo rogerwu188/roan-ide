@@ -14,7 +14,7 @@ import type {
   SettingsSearchableSelectOption
 } from '../form-controls/SettingsSearchableSelect'
 
-const COMMUNITY_TRANSLATIONS_URL = 'https://ide.roan.life/plugins?kind=translations'
+const COMMUNITY_TRANSLATIONS_URL = 'https://agents.roan.life/v1/ide/downloads'
 
 /** Prefix for a catalog pack's dropdown value: choosing it installs, not switches. */
 export const INSTALL_LANGUAGE_VALUE_PREFIX = 'install-language:'

@@ -39,7 +39,7 @@ export function AgentLaunchChoiceEditor({
   save: (patch: AgentChoicePatch | undefined, userArgs: string) => Promise<void>
 }): React.JSX.Element {
   const t = useTranslate()
-  const { catalog: liveCatalog, usesSeedModels } = useAgentSettingsModelCatalog(
+  const { catalog: liveCatalog, usesSeedModels, refreshModels, refreshing } = useAgentSettingsModelCatalog(
     agent,
     catalogTarget,
     choices?.model
@@ -117,6 +117,17 @@ export function AgentLaunchChoiceEditor({
           optionIds={['effort']}
           onSelect={(patch) => commit(patch)}
         />
+        {agent === 'codex' && catalogTarget ? (
+          <button
+            type="button"
+            className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-60"
+            disabled={pending || refreshing}
+            aria-busy={refreshing}
+            onClick={refreshModels}
+          >
+            {t('agentPicker.refreshModels', 'Refresh models')}{refreshing ? '…' : ''}
+          </button>
+        ) : null}
         {permission ? (
           <div ref={permissionControlRef}>
             <AgentPermissionMenu

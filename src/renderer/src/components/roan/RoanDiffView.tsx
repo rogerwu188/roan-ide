@@ -1,155 +1,132 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import { useActiveWorktree } from '@/store/workspaces/selection/use-selected-worktree'
 import type {
   RoanDiffFile,
-  RoanDiffLine,
   RoanDiffResponse,
-  RoanLineComment
+  RoanLineComment,
+  RoanMergeInput,
+  RoanReviewScope
 } from '../../../../shared/roan/types'
-import { roanUi } from './roan-ui-state'
+import { roanUi, type RoanDiffTarget } from './roan-ui-state'
+import { useRoanAuth } from './roan-auth-state'
+import { DiffLineRow } from './DiffLineRow'
+import { useRoanReviewComments } from './use-roan-review-comments'
+
+const COMMIT_SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i
 
 function commentKey(file: string, side: 'new' | 'old', line: number): string {
   return `${file}::${side}::${line}`
 }
 
-/** Diff 预览：本地拉取任务分支/提交，逐行评论，一键作为继续任务发回，或本地合并到当前分支（不自动 push）。 */
-export function RoanDiffView({
-  taskId,
-  refName,
+export function RoanDiffView({ target }: { target: RoanDiffTarget }): React.JSX.Element {
+  const cwd = useActiveWorktree()?.path ?? ''
+  const { status } = useRoanAuth()
+  const owner = status?.reviewOwner ?? ''
+  const { taskId, project, repo, ref, label } = target
+  const scope = useMemo(
+    () => ({ owner, taskId, project, repo, ref }),
+    [owner, taskId, project, repo, ref]
+  )
+  return <TaskReview key={JSON.stringify([cwd, scope])} scope={scope} cwd={cwd} label={label} />
+}
+
+function TaskReview({
+  scope,
+  cwd,
   label
 }: {
-  taskId: string
-  refName: string
+  scope: RoanReviewScope
+  cwd: string
   label?: string
 }): React.JSX.Element {
-  const activeWorktree = useActiveWorktree()
-  const cwd = activeWorktree?.path ?? null
+  const { ref: refName, repo } = scope
   const [diff, setDiff] = useState<RoanDiffResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [refresh, setRefresh] = useState(0)
   const [activeFile, setActiveFile] = useState<string | null>(null)
-  const [comments, setComments] = useState<RoanLineComment[]>([])
-  const [draft, setDraft] = useState<{ file: string; side: 'new' | 'old'; line: number; text: string } | null>(null)
   const [mergeBusy, setMergeBusy] = useState(false)
   const [mergeMessage, setMergeMessage] = useState<string | null>(null)
-  const commentsRef = useRef<RoanLineComment[]>([])
+  const review = useRoanReviewComments(scope)
+  const { comments, draft, setDraft, saveDraft, removeComment } = review
+  const loading = Boolean(cwd && !diff)
+  const error = !cwd
+    ? '请先打开一个本地 Git 工作区，再查看 Diff'
+    : diff && (!diff.ok || !diff.fetched)
+      ? diff.error || '拉取任务分支失败，请刷新'
+      : null
 
-  const loadDiff = useCallback(async () => {
+  useEffect(() => {
     if (!cwd) {
-      setLoading(false)
-      setError('请先打开一个本地 Git 工作区，再查看 Diff')
       return
     }
-    setLoading(true)
-    setError(null)
-    try {
-      const res = await window.api.roan.getDiff({ cwd, ref: refName, fetch: true })
-      setDiff(res)
-      if (!res.ok) {
-        setError(res.error || res.errorCode || '读取 Diff 失败')
-      } else if (res.files && res.files.length > 0) {
-        setActiveFile((prev) => prev ?? res.files![0].path)
+    let active = true
+    void window.api.roan.getDiff({ cwd, ref: refName, repo, fetch: true }).then(
+      (result) => {
+        if (active) {
+          setDiff(result)
+        }
+      },
+      () => {
+        if (active) {
+          setDiff({ ok: false, error: '读取 Diff 失败，请刷新' })
+        }
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    } finally {
-      setLoading(false)
-    }
-  }, [cwd, refName])
-
-  useEffect(() => {
-    void loadDiff()
-  }, [loadDiff])
-
-  useEffect(() => {
-    let alive = true
-    void window.api.roan.getComments().then((list) => {
-      if (alive) {
-        commentsRef.current = list
-        setComments(list)
-      }
-    })
+    )
     return () => {
-      alive = false
+      active = false
     }
-  }, [])
+  }, [cwd, refName, repo, refresh])
 
-  const persist = useCallback(async (next: RoanLineComment[]) => {
-    commentsRef.current = next
-    setComments(next)
-    const res = await window.api.roan.setComments(next)
-    if (!res.ok) {
-      toast.error(res.errorMsg || '保存评论失败')
-    }
-  }, [])
+  const preview: RoanMergeInput | null =
+    diff?.ok &&
+    diff.fetched &&
+    diff.targetSha &&
+    diff.headSha &&
+    COMMIT_SHA.test(diff.targetSha) &&
+    COMMIT_SHA.test(diff.headSha) &&
+    repo &&
+    diff.currentBranch &&
+    diff.files?.length &&
+    cwd
+      ? {
+          cwd,
+          ref: refName,
+          repo,
+          targetSha: diff.targetSha,
+          headSha: diff.headSha,
+          currentBranch: diff.currentBranch
+        }
+      : null
 
-  const saveDraft = useCallback(() => {
-    if (!draft || !draft.text.trim()) return
-    const next = [
-      ...commentsRef.current,
-      {
-        id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        file: draft.file,
-        line: draft.line,
-        side: draft.side,
-        text: draft.text.trim(),
-        createdAt: new Date().toISOString()
-      }
-    ]
-    void persist(next)
-    setDraft(null)
-  }, [draft, persist])
+  function reload(): void {
+    setDiff(null)
+    setRefresh((count) => count + 1)
+  }
 
-  const removeComment = useCallback(
-    (id: string) => {
-      void persist(commentsRef.current.filter((c) => c.id !== id))
-    },
-    [persist]
-  )
-
-  const sendCommentsAsContinueTask = useCallback(() => {
-    const relevant = comments
-    if (relevant.length === 0) {
+  async function mergeToCurrent(): Promise<void> {
+    if (!preview || mergeBusy) {
       return
     }
-    const lines = relevant.map((c) => `- ${c.file}:${c.line}（${c.side === 'old' ? '删除行' : '新增行'}）：${c.text}`)
-    const prompt = ['请根据以下逐行评审意见继续修改：', ...lines].join('\n')
-    roanUi.closeDiff()
-    roanUi.openNewTask({
-      continueFrom: taskId,
-      title: `继续：处理 ${relevant.length} 条评审意见`,
-      prompt
-    })
-  }, [comments, taskId])
-
-  const mergeToCurrent = useCallback(async () => {
-    if (!cwd || mergeBusy) return
     setMergeBusy(true)
     setMergeMessage(null)
     try {
-      const res = await window.api.roan.mergeRef({ cwd, ref: refName })
-      if (res.ok) {
-        setMergeMessage(`已合并 ${refName} 到当前分支（未 push）`)
-        toast.success('已合并到当前分支', { description: '未自动 push，请按需手动推送' })
-      } else if (res.conflict) {
-        setMergeMessage(`合并冲突：${res.error || '请手动解决冲突后继续'}`)
-        toast.error('合并冲突', { description: res.error || '请手动解决冲突' })
-      } else {
-        setMergeMessage(res.error || '合并失败')
-        toast.error('合并失败', { description: res.error || '' })
-      }
-    } catch (err) {
-      setMergeMessage(err instanceof Error ? err.message : String(err))
-    } finally {
-      setMergeBusy(false)
+      const result = await window.api.roan.mergeRef(preview)
+      setMergeMessage(
+        result.ok
+          ? `已合并 ${refName} 到 ${preview.currentBranch}（未推送）`
+          : result.error || (result.conflict ? '合并冲突，请手动解决' : '合并失败，请检查工作区')
+      )
+    } catch {
+      setMergeMessage('无法确认合并结果，请检查工作区')
     }
-  }, [cwd, refName, mergeBusy])
+    setMergeBusy(false)
+    reload()
+  }
 
   const currentFile: RoanDiffFile | null = useMemo(() => {
-    if (!diff?.files) return null
+    if (!diff?.files) {
+      return null
+    }
     return diff.files.find((f) => f.path === activeFile) ?? diff.files[0] ?? null
   }, [diff, activeFile])
 
@@ -169,27 +146,44 @@ export function RoanDiffView({
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
           <div className="text-xs font-semibold text-foreground">
-            Diff 预览 <span className="font-mono text-[11px] text-muted-foreground">{label || refName}</span>
+            Diff 预览{' '}
+            <span className="font-mono text-[11px] text-muted-foreground">{label || refName}</span>
           </div>
           <div className="text-[11px] text-muted-foreground">
             {diff?.currentBranch ? `当前分支 ${diff.currentBranch}` : '当前分支未知'}
             {diff?.mergeBase ? ` · merge-base ${diff.mergeBase.slice(0, 8)}` : ''}
-            {diff?.fetched === false && diff.fetchError ? ` · 拉取失败：${diff.fetchError}` : ''}
+            {diff?.targetSha ? ` · 结果提交 ${diff.targetSha.slice(0, 8)}` : ''}
           </div>
         </div>
-        <Button type="button" size="xs" variant="outline" disabled={loading} onClick={() => void loadDiff()}>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          disabled={loading || mergeBusy || review.saving || !!draft || !cwd}
+          onClick={() => {
+            setMergeMessage(null)
+            reload()
+          }}
+        >
           {loading ? '拉取中…' : '刷新'}
         </Button>
         <Button
           type="button"
           size="xs"
           variant="outline"
-          disabled={comments.length === 0}
-          onClick={sendCommentsAsContinueTask}
+          disabled={
+            !diff?.ok || !diff.fetched || mergeBusy || review.saving || !!draft || !comments.length
+          }
+          onClick={review.sendComments}
         >
           评论发回继续任务{comments.length > 0 ? ` (${comments.length})` : ''}
         </Button>
-        <Button type="button" size="xs" disabled={mergeBusy || !cwd} onClick={() => void mergeToCurrent()}>
+        <Button
+          type="button"
+          size="xs"
+          disabled={mergeBusy || review.saving || !!draft || !preview}
+          onClick={() => void mergeToCurrent()}
+        >
           {mergeBusy ? '合并中…' : '合并到当前分支'}
         </Button>
         <Button type="button" size="xs" variant="ghost" onClick={() => roanUi.closeDiff()}>
@@ -197,6 +191,21 @@ export function RoanDiffView({
         </Button>
       </div>
 
+      {!repo && diff?.ok ? (
+        <div className="text-xs text-muted-foreground">
+          任务缺少仓库信息，无法核对远端，仅允许预览。
+        </div>
+      ) : null}
+      {review.error ? (
+        <div className="text-xs text-destructive">
+          {review.error}
+          {review.retryLoad ? (
+            <Button type="button" variant="ghost" size="xs" onClick={review.retryLoad}>
+              重新读取
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {mergeMessage ? (
         <div className="rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-foreground">
           {mergeMessage}
@@ -204,13 +213,13 @@ export function RoanDiffView({
       ) : null}
       {error ? <div className="text-xs text-destructive">{error}</div> : null}
 
-      {diff?.ok && diff.files && diff.files.length === 0 ? (
+      {diff?.ok && diff.fetched && diff.files && diff.files.length === 0 ? (
         <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
           当前分支与 {refName} 没有差异
         </div>
       ) : null}
 
-      {diff?.ok && diff.files && diff.files.length > 0 ? (
+      {diff?.ok && diff.fetched && diff.files && diff.files.length > 0 ? (
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(200px,260px)_minmax(0,1fr)] gap-3 overflow-hidden">
           <div className="min-h-0 overflow-auto rounded-lg border border-border">
             {diff.files.map((f) => (
@@ -223,7 +232,7 @@ export function RoanDiffView({
                 }`}
               >
                 <span className="min-w-0 flex-1 truncate font-mono text-foreground">{f.path}</span>
-                <span className="shrink-0 text-emerald-600 dark:text-emerald-400">+{f.additions}</span>
+                <span className="shrink-0 text-status-success">+{f.additions}</span>
                 <span className="shrink-0 text-destructive">-{f.deletions}</span>
               </button>
             ))}
@@ -233,17 +242,23 @@ export function RoanDiffView({
             {currentFile ? (
               <div className="font-mono text-[11px] leading-5">
                 <div className="sticky top-0 z-10 border-b border-border bg-background px-3 py-1.5 font-sans text-xs font-medium text-foreground">
-                  {currentFile.path} <span className="text-muted-foreground">({currentFile.status})</span>
+                  {currentFile.path}{' '}
+                  <span className="text-muted-foreground">({currentFile.status})</span>
                 </div>
                 {currentFile.binary ? (
-                  <div className="px-3 py-4 text-muted-foreground">二进制文件，无法显示逐行差异</div>
+                  <div className="px-3 py-4 text-muted-foreground">
+                    二进制文件，无法显示逐行差异
+                  </div>
                 ) : (
                   currentFile.hunks.map((hunk, hi) => (
                     <div key={hi}>
-                      <div className="bg-muted/70 px-3 py-0.5 text-muted-foreground">{hunk.header}</div>
+                      <div className="bg-muted/70 px-3 py-0.5 text-muted-foreground">
+                        {hunk.header}
+                      </div>
                       {hunk.lines.map((line, li) => (
                         <DiffLineRow
                           key={li}
+                          disabled={!review.ready || review.saving || mergeBusy}
                           file={currentFile.path}
                           line={line}
                           comments={commentsByKey.get(
@@ -261,7 +276,9 @@ export function RoanDiffView({
                               ? draft
                               : null
                           }
-                          onStartDraft={(side, ln) => setDraft({ file: currentFile.path, side, line: ln, text: '' })}
+                          onStartDraft={(side, ln) =>
+                            !draft && setDraft({ file: currentFile.path, side, line: ln, text: '' })
+                          }
                           onDraftChange={(text) => setDraft((d) => (d ? { ...d, text } : d))}
                           onDraftSave={saveDraft}
                           onDraftCancel={() => setDraft(null)}
@@ -273,97 +290,6 @@ export function RoanDiffView({
                 )}
               </div>
             ) : null}
-          </div>
-        </div>
-      ) : null}
-    </div>
-  )
-}
-
-function DiffLineRow({
-  file,
-  line,
-  comments,
-  draft,
-  onStartDraft,
-  onDraftChange,
-  onDraftSave,
-  onDraftCancel,
-  onRemoveComment
-}: {
-  file: string
-  line: RoanDiffLine
-  comments: RoanLineComment[] | undefined
-  draft: { file: string; side: 'new' | 'old'; line: number; text: string } | null
-  onStartDraft: (side: 'new' | 'old', line: number) => void
-  onDraftChange: (text: string) => void
-  onDraftSave: () => void
-  onDraftCancel: () => void
-  onRemoveComment: (id: string) => void
-}): React.JSX.Element {
-  const side: 'new' | 'old' = line.type === 'del' ? 'old' : 'new'
-  const lineNo = (side === 'old' ? line.oldLine : line.newLine) ?? 0
-  const bg =
-    line.type === 'add'
-      ? 'bg-emerald-500/10'
-      : line.type === 'del'
-        ? 'bg-destructive/10'
-        : ''
-  const prefix = line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' '
-  return (
-    <div className="group">
-      <div className={`flex items-start ${bg}`}>
-        <span className="w-10 shrink-0 select-none px-1 text-right text-muted-foreground/60">
-          {line.oldLine ?? ''}
-        </span>
-        <span className="w-10 shrink-0 select-none px-1 text-right text-muted-foreground/60">
-          {line.newLine ?? ''}
-        </span>
-        <span className="w-4 shrink-0 select-none text-muted-foreground">{prefix}</span>
-        <span className="min-w-0 flex-1 whitespace-pre-wrap break-all text-foreground">{line.text}</span>
-        {lineNo > 0 ? (
-          <button
-            type="button"
-            className="mr-2 shrink-0 rounded px-1 text-[10px] text-muted-foreground opacity-0 hover:bg-accent group-hover:opacity-100"
-            title={`在 ${file}:${lineNo} 添加评论`}
-            onClick={() => onStartDraft(side, lineNo)}
-          >
-            ＋评论
-          </button>
-        ) : null}
-      </div>
-      {comments?.map((c) => (
-        <div
-          key={c.id}
-          className="mx-2 my-1 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 font-sans text-[11px] text-foreground"
-        >
-          <span className="mr-1 font-semibold text-primary">评论</span>
-          <span className="break-all">{c.text}</span>
-          <button
-            type="button"
-            className="ml-2 text-[10px] text-muted-foreground hover:text-destructive"
-            onClick={() => onRemoveComment(c.id)}
-          >
-            删除
-          </button>
-        </div>
-      ))}
-      {draft ? (
-        <div className="mx-2 my-1 space-y-1 rounded-md border border-border bg-background p-2 font-sans">
-          <Textarea
-            autoFocus
-            rows={2}
-            placeholder={`对 ${file}:${draft.line} 的评审意见`}
-            value={draft.text}
-            onChange={(e) => onDraftChange(e.target.value)}
-          />
-          <div className="flex justify-end gap-1">
-            <Button type="button" size="xs" variant="ghost" onClick={onDraftCancel}>
-              取消
-            </Button>
-            <Button type="button" size="xs" disabled={!draft.text.trim()} onClick={onDraftSave}>
-              保存评论
-            </Button>
           </div>
         </div>
       ) : null}

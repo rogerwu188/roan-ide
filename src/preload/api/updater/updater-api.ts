@@ -13,6 +13,8 @@ export type UpdaterApi = {
   getStatus: () => Promise<UpdateStatus>
   check: (options?: UpdateCheckOptions) => Promise<void>
   download: () => Promise<void>
+  /** Desktop only. The main process selects and validates the official installer. */
+  openOfficialInstaller?: (version?: string) => Promise<boolean>
   quitAndInstall: () => Promise<QuitAndInstallAdmission>
   /** Desktop-only. Read-only preview of a manual restart for `expectedVersion`. */
   getInstallReadiness: (expectedVersion?: string) => Promise<InstallReadiness>

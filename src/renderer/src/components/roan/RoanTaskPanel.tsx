@@ -1,158 +1,179 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChatDraft, chatHeads } from './project-chat'
+import { ChatComposer, Transcript } from './RoanProjectChat'
+import { useRoanAuth } from './roan-auth-state'
+import { pollRoan } from './roan-poll'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { taskResultBranch } from '../../../../shared/roan/task-repository'
 import type {
   RoanReceiptEvent,
   RoanTask,
   RoanTaskDetail,
   RoanTaskEvent
 } from '../../../../shared/roan/types'
+import { RoanTaskDetails, formatTime } from './RoanTaskDetails'
 import { RoanProjectPicker } from './RoanProjectSelect'
-import { useRoanProjects } from './roan-project-state'
-import { roanUi, useRoanUi } from './roan-ui-state'
+import { getRoanProjectState, projectOptionValue, refreshRoanProjects, selectRoanProject, useRoanProjects } from './roan-project-state'
+import { getRoanUiState, roanUi, useRoanUi } from './roan-ui-state'
+import { RoanTaskList, roanStatusLabel, roanStatusTone, TASK_LIST_LIMIT } from './RoanTaskList'
 
-const STATUS_LABEL: Record<string, string> = {
-  queued: '排队中',
-  leased: '已领取',
-  running: '执行中',
-  succeeded: '成功',
-  failed: '失败',
-  cancelled: '已取消'
-}
-
-export function roanStatusLabel(status?: string | null): string {
-  if (!status) return '未知'
-  return STATUS_LABEL[status] ?? status
-}
-
-export function roanStatusTone(status?: string | null): string {
-  switch (status) {
-    case 'succeeded':
-      return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-    case 'failed':
-      return 'bg-destructive/15 text-destructive'
-    case 'running':
-    case 'leased':
-      return 'bg-primary/15 text-primary'
-    case 'cancelled':
-      return 'bg-muted text-muted-foreground'
-    default:
-      return 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
-  }
-}
-
-function formatTime(value?: string | null): string {
-  if (!value) return ''
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return value
-  return d.toLocaleString()
-}
+export { roanStatusLabel, roanStatusTone }
 
 export function findTaskBranch(detail: RoanTaskDetail | null | undefined): string | null {
-  if (!detail) return null
-  const receipts = detail.receipts ?? []
-  for (let i = receipts.length - 1; i >= 0; i -= 1) {
-    const r = receipts[i] as Record<string, unknown>
-    if (typeof r.branch === 'string' && r.branch) {
-      return r.branch
-    }
-  }
-  const result = detail.result as Record<string, unknown> | null | undefined
-  if (result && typeof result === 'object') {
-    if (typeof result.branch === 'string' && result.branch) return result.branch
-    const push = result.push as Record<string, unknown> | undefined
-    if (push && typeof push.branch === 'string' && push.branch) return push.branch
-  }
-  return typeof detail.branch === 'string' && detail.branch ? detail.branch : null
+  return taskResultBranch(detail)?.name ?? null
 }
 
-export function RoanTaskPanel(): React.JSX.Element {
-  const [tasks, setTasks] = useState<RoanTask[]>([])
+export function RoanTaskPanel({ drafts }: { drafts: Map<string, ChatDraft> }): React.JSX.Element {
+  const { current: project } = useRoanProjects()
+  return <ProjectPanel key={project} project={project} drafts={drafts} />
+}
+
+function ProjectPanel({ project, drafts }: {
+  project: string
+  drafts: Map<string, ChatDraft>
+}): React.JSX.Element {
+  const [allTasks, setAllTasks] = useState(false)
+  const history = Boolean(project) && !allTasks
+  const { status } = useRoanAuth()
+  const { projects, loaded, error } = useRoanProjects()
+  const expectedOwner = status?.reviewOwner ?? ''
+  const scope = useMemo(() => ({ project, expectedOwner }), [project, expectedOwner])
+  const allowed = Boolean(project && expectedOwner && status?.configured && status.me && loaded &&
+    !error && projects.some(p => projectOptionValue(p) === project))
+  const [list, setList] = useState<{
+    project: string
+    tasks?: RoanTask[]
+    error: string | null
+  } | null>(null)
   const [events, setEvents] = useState<RoanReceiptEvent[]>([])
-  const [listError, setListError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [detail, setDetail] = useState<RoanTaskDetail | null>(null)
+  const { selectedTaskId: selectedId } = useRoanUi()
+  const [loadedDetail, setDetail] = useState<RoanTaskDetail | null>(null)
+  const detail = loadedDetail?.id === selectedId ? loadedDetail : null
   const [taskEvents, setTaskEvents] = useState<RoanTaskEvent[]>([])
   const [detailError, setDetailError] = useState<string | null>(null)
   const [cancelBusy, setCancelBusy] = useState(false)
-  const selectedRef = useRef<string | null>(null)
-  selectedRef.current = selectedId
-  const { current: project } = useRoanProjects()
-  const ui = useRoanUi()
+  const composerDrafts = useMemo(() => {
+    function forMode(mode: string) {
+      const key = JSON.stringify([scope.expectedOwner, scope.project, selectedId, mode])
+      let value = drafts.get(key)
+      if (!value) {
+        value = new ChatDraft(scope, selectedId)
+        drafts.set(key, value)
+      }
+      return value
+    }
+    return { pool: forMode('pool'), local: forMode('local'), ssh: forMode('ssh') }
+  }, [drafts, scope, selectedId])
 
+  const currentList = list?.project === project ? list : null
+  const listGeneration = useRef(0)
   const refreshList = useCallback(async () => {
+    if (getRoanProjectState().current !== project) {
+      return
+    }
+    const generation = ++listGeneration.current
+    const showError = (error: string): void => {
+      setList((previous) => ({
+        project,
+        tasks: previous?.project === project ? previous.tasks : undefined,
+        error
+      }))
+    }
     setLoading(true)
     try {
-      const res = await window.api.roan.listTasks({ limit: 50, project: project || undefined })
-      if (res.ok) {
-        setTasks(res.tasks ?? [])
-        setListError(null)
+      const res = await window.api.roan.listTasks({
+        limit: TASK_LIST_LIMIT,
+        project: project || undefined
+      })
+      if (listGeneration.current !== generation) {
+        return
+      }
+      if (res.ok && Array.isArray(res.tasks)) {
+        setList({ project, tasks: res.tasks.filter(t => !project || t.project === project), error: null })
       } else {
-        setListError(res.errorMsg || res.errorCode || '读取任务列表失败')
+        showError(res.errorMsg || res.errorCode || '读取任务列表失败')
       }
       const ev = await window.api.roan.listEvents({ limit: 30 })
-      if (ev.ok) {
-        setEvents((ev.events ?? []).slice().reverse())
+      if (ev.ok && generation === listGeneration.current) {
+        setEvents((ev.events ?? []).toReversed())
       }
-    } catch (err) {
-      setListError(err instanceof Error ? err.message : String(err))
-    } finally {
+    } catch {
+      if (generation !== listGeneration.current) {
+        return
+      }
+      showError('任务或回执读取失败，请刷新重试。')
+    }
+    if (generation === listGeneration.current) {
       setLoading(false)
     }
   }, [project])
 
+  const detailGeneration = useRef(0)
   const refreshDetail = useCallback(async (taskId: string) => {
+    if (getRoanProjectState().current !== project || getRoanUiState().selectedTaskId !== taskId) {
+      return
+    }
+    const generation = ++detailGeneration.current
+    const isCurrent = (): boolean =>
+      getRoanProjectState().current === project && detailGeneration.current === generation && getRoanUiState().selectedTaskId === taskId
     try {
       const res = await window.api.roan.getTask(taskId)
-      if (selectedRef.current !== taskId) return
-      if (res.ok && res.task) {
+      if (!isCurrent()) {
+        return
+      }
+      if (res.ok && res.task?.id === taskId && (!project || res.task.project === project)) {
         setDetail(res.task)
         setDetailError(null)
       } else {
-        setDetailError(res.errorMsg || res.errorCode || '读取任务详情失败')
+        setDetail(null)
+        setDetailError('无法读取本项目任务，请检查权限后重试。')
+        return
       }
       const ev = await window.api.roan.getTaskEvents(taskId)
-      if (selectedRef.current === taskId && ev.ok) {
+      if (isCurrent() && ev.ok) {
         setTaskEvents(ev.events ?? [])
       }
-    } catch (err) {
-      setDetailError(err instanceof Error ? err.message : String(err))
+    } catch {
+      if (isCurrent()) {
+        setDetailError('读取进度失败，正在自动重试。')
+      }
     }
-  }, [])
+  }, [project])
 
   useEffect(() => {
-    if (ui.selectedTaskId && ui.selectedTaskId !== selectedRef.current) {
-      setSelectedId(ui.selectedTaskId)
+    const stop = pollRoan(refreshList, 5000)
+    return () => {
+      ++listGeneration.current
+      stop()
     }
-  }, [ui.selectedTaskId])
+  }, [refreshList, selectedId])
 
   useEffect(() => {
-    void refreshList()
-    const timer = window.setInterval(() => {
-      void refreshList()
-    }, 5000)
-    return () => window.clearInterval(timer)
-  }, [refreshList, ui.selectedTaskId])
-
-  useEffect(() => {
+    setDetailError(null)
+    setTaskEvents([])
     if (!selectedId) {
       setDetail(null)
-      setTaskEvents([])
       return
     }
-    void refreshDetail(selectedId)
-    const timer = window.setInterval(() => {
-      void refreshDetail(selectedId)
-    }, 3000)
-    return () => window.clearInterval(timer)
+    const stop = pollRoan(() => refreshDetail(selectedId), 3000)
+    return () => {
+      ++detailGeneration.current
+      stop()
+    }
   }, [selectedId, refreshDetail])
 
-  const branch = useMemo(() => findTaskBranch(detail), [detail])
+  const chat = allowed && (!selectedId || detail?.kind === 'run')
+  const tasks = currentList?.tasks
+  const heads = history && tasks ? chatHeads(tasks, project) : tasks
+  const branch = taskResultBranch(detail)
   const active = detail && !['succeeded', 'failed', 'cancelled'].includes(detail.status)
 
   const cancelTask = useCallback(async () => {
-    if (!selectedId || cancelBusy) return
+    if (!selectedId || cancelBusy) {
+      return
+    }
     setCancelBusy(true)
     try {
       const res = await window.api.roan.cancelTask(selectedId)
@@ -163,14 +184,15 @@ export function RoanTaskPanel(): React.JSX.Element {
       } else {
         toast.error(res.errorMsg || res.errorCode || '取消失败')
       }
-    } finally {
-      setCancelBusy(false)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '取消失败')
     }
+    setCancelBusy(false)
   }, [selectedId, cancelBusy, refreshDetail, refreshList])
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,360px)_minmax(0,1fr)] gap-4 overflow-hidden">
-      <div className="flex min-h-0 flex-col rounded-lg border border-border">
+    <div className="grid min-h-0 flex-1 grid-cols-[min(35%,320px)_minmax(0,1fr)] gap-2 overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-col overflow-auto rounded-lg border border-border">
         <div className="border-b border-border px-3 py-2" data-testid="roan-task-project-bar">
           <RoanProjectPicker
             id="roan-task-project"
@@ -179,53 +201,26 @@ export function RoanTaskPanel(): React.JSX.Element {
             testId="roan-task-project-select"
           />
         </div>
-        <div className="flex items-center justify-between border-b border-border px-3 py-2">
-          <div className="text-xs font-semibold text-foreground">
-            任务列表 <span className="text-muted-foreground">({tasks.length})</span>
+        {project && (
+          <div className="flex flex-wrap gap-1 border-b px-3 py-2">
+            <Button size="xs" disabled={!allowed} onClick={() => roanUi.selectTask(null)}>＋ 新对话</Button>
+            <Button size="xs" variant="outline" onClick={() => setAllTasks(value => !value)}>
+              {history ? '全部任务' : '历史会话'}
+            </Button>
           </div>
-          <Button type="button" size="xs" variant="ghost" disabled={loading} onClick={() => void refreshList()}>
-            {loading ? '刷新中…' : '刷新'}
-          </Button>
-        </div>
-        {listError ? <div className="px-3 py-2 text-xs text-destructive">{listError}</div> : null}
-        <div className="min-h-0 flex-1 overflow-auto">
-          {tasks.length === 0 && !listError ? (
-            <div className="px-3 py-8 text-center text-xs text-muted-foreground">
-              还没有任务。点击「新建任务」派一单到算力池。
-            </div>
-          ) : null}
-          {tasks.map((task) => (
-            <button
-              key={task.id}
-              type="button"
-              onClick={() => {
-                roanUi.selectTask(task.id)
-                setSelectedId(task.id)
-              }}
-              className={`flex w-full flex-col gap-1 border-b border-border/60 px-3 py-2 text-left transition-colors hover:bg-accent ${
-                selectedId === task.id ? 'bg-accent' : ''
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <span
-                  className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${roanStatusTone(task.status)}`}
-                >
-                  {roanStatusLabel(task.status)}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                  {task.title || task.prompt || task.id}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <span className="truncate">{task.display_name || task.project || '—'}</span>
-                <span className="truncate">{task.worker_label || task.worker_id || ''}</span>
-                <span className="ml-auto shrink-0">{formatTime(task.created_at)}</span>
-              </div>
-            </button>
-          ))}
-        </div>
+        )}
+        <RoanTaskList
+          history={history}
+          tasks={heads}
+          error={currentList?.error ?? null}
+          loading={loading || !currentList}
+          selectedId={selectedId}
+          onRefresh={() => void refreshList()}
+        />
         <div className="max-h-40 overflow-auto border-t border-border px-3 py-2">
-          <div className="mb-1 text-[11px] font-semibold text-muted-foreground">最新回执</div>
+          <div className="mb-1 text-[11px] font-semibold text-muted-foreground">
+            最新回执（全部项目）
+          </div>
           {events.length === 0 ? (
             <div className="text-[11px] text-muted-foreground">暂无回执</div>
           ) : (
@@ -235,6 +230,18 @@ export function RoanTaskPanel(): React.JSX.Element {
                   <span className="mr-1 text-foreground">{ev.type}</span>
                   {ev.title || ev.task_id}
                   <span className="ml-1">{formatTime(ev.ts)}</span>
+                  {ev.branch ? (
+                    <button
+                      type="button"
+                      className="block max-w-full truncate text-primary hover:underline"
+                      onClick={() => {
+                        if (project && ev.project !== project) selectRoanProject('')
+                        roanUi.selectTask(ev.task_id)
+                      }}
+                    >
+                      结果分支 {ev.branch}
+                    </button>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -245,16 +252,18 @@ export function RoanTaskPanel(): React.JSX.Element {
       <div className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border">
         {!selectedId ? (
           <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
-            选择左侧任务查看进度、回执与结果
+            {allowed ? '新对话 · 从一条项目消息开始' : '请选择有权访问的项目，或查看左侧任务'}
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-semibold text-foreground">
                   {detail?.title || detail?.prompt || selectedId}
                 </div>
-                <div className="truncate font-mono text-[11px] text-muted-foreground">{selectedId}</div>
+                <div className="truncate font-mono text-[11px] text-muted-foreground">
+                  {selectedId}
+                </div>
               </div>
               {detail ? (
                 <span
@@ -263,12 +272,20 @@ export function RoanTaskPanel(): React.JSX.Element {
                   {roanStatusLabel(detail.status)}
                 </span>
               ) : null}
-              {branch ? (
+              {branch && !branch.unpublished ? (
                 <Button
                   type="button"
                   size="xs"
                   variant="outline"
-                  onClick={() => roanUi.openDiff({ taskId: selectedId, ref: branch, label: branch })}
+                  onClick={() =>
+                    roanUi.openDiff({
+                      taskId: selectedId,
+                      ref: branch.name,
+                      label: branch.name,
+                      repo: detail?.repo ?? undefined,
+                      project: detail?.project ?? undefined
+                    })
+                  }
                 >
                   查看 Diff
                 </Button>
@@ -277,9 +294,12 @@ export function RoanTaskPanel(): React.JSX.Element {
                 type="button"
                 size="xs"
                 variant="outline"
+                disabled={(!allowed && Boolean(project)) || !detail?.project || detail.kind !== 'run' || Boolean(detailError)}
+                title={detail?.project ? undefined : '等待确认原任务所属项目'}
                 onClick={() =>
                   roanUi.openNewTask({
                     continueFrom: selectedId,
+                    project: detail?.project ?? undefined,
                     prompt: detail?.prompt ? `继续：${detail.prompt}` : ''
                   })
                 }
@@ -298,108 +318,42 @@ export function RoanTaskPanel(): React.JSX.Element {
                 </Button>
               ) : null}
             </div>
-            {detailError ? <div className="px-4 py-2 text-xs text-destructive">{detailError}</div> : null}
-            <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-3">
-              {detail ? (
-                <>
-                  <section className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-3">
-                    <Meta label="项目" value={detail.display_name || detail.project || '—'} />
-                    <Meta label="执行机器" value={detail.worker_label || detail.worker_id || '待分配'} />
-                    <Meta label="适配器" value={detail.adapter || '—'} />
-                    <Meta label="创建时间" value={formatTime(detail.created_at)} />
-                    <Meta label="开始时间" value={formatTime(detail.started_at)} />
-                    <Meta label="结束时间" value={formatTime(detail.finished_at)} />
-                    {detail.error_code ? <Meta label="错误码" value={detail.error_code} /> : null}
-                    {detail.error_msg ? <Meta label="错误信息" value={detail.error_msg} /> : null}
-                  </section>
-
-                  {detail.prompt ? (
-                    <section>
-                      <SectionTitle>任务说明</SectionTitle>
-                      <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted/50 p-2.5 text-xs text-foreground">
-                        {detail.prompt}
-                      </pre>
-                    </section>
-                  ) : null}
-
-                  {detail.result ? (
-                    <section>
-                      <SectionTitle>结果</SectionTitle>
-                      <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded-md bg-muted/50 p-2.5 font-mono text-[11px] text-foreground">
-                        {typeof detail.result === 'string'
-                          ? detail.result
-                          : JSON.stringify(detail.result, null, 2)}
-                      </pre>
-                    </section>
-                  ) : null}
-
-                  <section>
-                    <SectionTitle>回执</SectionTitle>
-                    {detail.receipts && detail.receipts.length > 0 ? (
-                      <ul className="mt-1 space-y-1">
-                        {detail.receipts.map((r) => (
-                          <li key={r.seq} className="flex gap-2 text-[11px] text-muted-foreground">
-                            <span className="shrink-0 font-mono">{formatTime(r.ts)}</span>
-                            <span className="shrink-0 font-medium text-foreground">{r.type}</span>
-                            <span className="min-w-0 break-all">
-                              {typeof (r as Record<string, unknown>).status === 'string'
-                                ? String((r as Record<string, unknown>).status)
-                                : ''}{' '}
-                              {typeof (r as Record<string, unknown>).error_code === 'string'
-                                ? String((r as Record<string, unknown>).error_code)
-                                : ''}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <div className="mt-1 text-[11px] text-muted-foreground">暂无回执</div>
-                    )}
-                  </section>
-
-                  <section>
-                    <SectionTitle>事件</SectionTitle>
-                    {taskEvents.length > 0 ? (
-                      <ul className="mt-1 space-y-1">
-                        {taskEvents.map((ev, idx) => (
-                          <li key={String(ev.id ?? idx)} className="text-[11px] text-muted-foreground">
-                            <span className="mr-1 font-medium text-foreground">{ev.kind || 'event'}</span>
-                            <span>{typeof ev.ts === 'number' ? formatTime(new Date(ev.ts).toISOString()) : formatTime(ev.ts as string | undefined)}</span>
-                            <span className="ml-2 break-all">
-                              {typeof ev.payload === 'string'
-                                ? ev.payload.slice(0, 300)
-                                : ev.payload
-                                  ? JSON.stringify(ev.payload).slice(0, 300)
-                                  : ''}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <div className="mt-1 text-[11px] text-muted-foreground">暂无事件</div>
-                    )}
-                  </section>
-                </>
-              ) : (
-                <div className="text-xs text-muted-foreground">加载中…</div>
-              )}
-            </div>
+            {detailError ? (
+              <div className="px-4 py-2 text-xs text-destructive">
+                {detailError}
+                <Button size="xs" variant="ghost" onClick={() => void refreshDetail(selectedId)}>重试</Button>
+              </div>
+            ) : null}
+            {detail && chat ? (
+              <Transcript key={selectedId} task={detail} scope={scope} events={taskEvents}
+                details={<RoanTaskDetails detail={detail} branch={branch} taskEvents={taskEvents} />} />
+            ) : (
+              <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-3">
+                {detail ? <RoanTaskDetails detail={detail} branch={branch} taskEvents={taskEvents} />
+                  : !detailError && <div className="text-xs text-muted-foreground">加载中…</div>}
+              </div>
+            )}
           </div>
         )}
+        {project && !expectedOwner && <div className="p-2 text-xs text-destructive">
+          无法确认当前账号，请重新登录后聊天。
+        </div>}
+        {error && <Button size="xs" variant="outline" onClick={() => void refreshRoanProjects()}>
+          项目权限读取失败，重试
+        </Button>}
+        {chat && <ChatComposer drafts={composerDrafts} task={detail} enabled={!detailError} accepted={task => {
+          ++listGeneration.current
+          ++detailGeneration.current
+          setDetail(task)
+          setDetailError(null)
+          setTaskEvents([])
+          setList(previous => ({
+            project, error: null,
+            tasks: [task, ...(previous?.tasks ?? []).filter(t => t.id !== task.id)]
+          }))
+          roanUi.selectTask(task.id)
+        }} />}
       </div>
-    </div>
-  )
-}
-
-function SectionTitle({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{children}</h3>
-}
-
-function Meta({ label, value }: { label: string; value: string }): React.JSX.Element {
-  return (
-    <div className="min-w-0">
-      <span className="text-muted-foreground">{label}：</span>
-      <span className="break-all text-foreground">{value}</span>
     </div>
   )
 }

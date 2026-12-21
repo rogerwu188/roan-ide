@@ -204,7 +204,7 @@ export function TerminalWindowsAdministratorSection(): React.JSX.Element {
                   variant="link-muted"
                   size="inline"
                   onClick={(event) =>
-                    openAppHttpLink('https://ide.roan.life/docs/terminal#windows-administrator-mode', {
+                    openAppHttpLink('https://agents.roan.life/v1/ide/downloads', {
                       event
                     })
                   }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { COMMUNITY_MIRROR_URL } from '../../../../../shared/plugins/catalog/plugin-mirror.test-fixture'
 import type { PluginMarketplaceHostListing } from '../../../../../preload/api/plugins/plugin-host-api'
 import type { PluginHostListEntry } from '../../../../../shared/plugins/plugin-list-entry'
 import {
@@ -8,7 +9,6 @@ import {
 } from '../list/plugin-list-entries'
 import { pluginSourceReadmeUrl } from './plugin-source-links'
 
-const MIRROR = 'https://ide.roan.life-community-mirror.git'
 const COMMIT = '87d2b2227e4aeb3816864d8d96b03ae276342da2'
 
 function catalogEntry(
@@ -66,7 +66,7 @@ describe('pluginSourceReadmeUrl', () => {
   it('links a mirrored plugin to its author repository, since the mirror has no branches', () => {
     const entry = catalogEntry(
       '0xskars.todo-kanso',
-      { url: MIRROR },
+      { url: COMMUNITY_MIRROR_URL },
       { repository: 'https://github.com/0xskars/todo-kanso' }
     )
     expect(pluginSourceReadmeUrl(entry)).toBe(
@@ -77,7 +77,7 @@ describe('pluginSourceReadmeUrl', () => {
   it('keeps the fetched path when switching to the author repository', () => {
     const entry = catalogEntry(
       'acme.x',
-      { url: MIRROR, path: 'plugins/x' },
+      { url: COMMUNITY_MIRROR_URL, path: 'plugins/x' },
       { repository: 'https://github.com/acme/x' }
     )
     expect(pluginSourceReadmeUrl(entry)).toBe(
@@ -87,24 +87,44 @@ describe('pluginSourceReadmeUrl', () => {
 
   it('keeps the fetched repository and path when there is no author repository', () => {
     const entry = catalogEntry(
-      'roan.midnight-theme',
-      { url: 'https://ide.roan.life-plugins.git', path: 'plugins/midnight-theme' },
+      'stablyai.orca-midnight-theme',
+      { url: 'https://github.com/stablyai/orca-plugins.git', path: 'plugins/midnight-theme' },
       {}
     )
     expect(pluginSourceReadmeUrl(entry)).toBe(
-      `https://ide.roan.life-plugins/tree/${COMMIT}/plugins/midnight-theme#readme`
+      `https://github.com/stablyai/orca-plugins/tree/${COMMIT}/plugins/midnight-theme#readme`
     )
   })
 
   it('falls back to the fetched source when the author repository is unavailable', () => {
     const entry = catalogEntry(
       '0xskars.todo-kanso',
-      { url: MIRROR },
+      { url: COMMUNITY_MIRROR_URL },
       { repository: 'https://github.com/0xskars/todo-kanso', sourceUnavailable: true }
     )
     expect(pluginSourceReadmeUrl(entry)).toBe(
-      `https://ide.roan.life-community-mirror/tree/${COMMIT}#readme`
+      `https://github.com/roan/roan-community-mirror/tree/${COMMIT}#readme`
     )
+  })
+
+  it('keeps the pinned mirror path when the claimed author repository has another owner', () => {
+    const entry = catalogEntry(
+      'acme.demo',
+      { url: COMMUNITY_MIRROR_URL, path: 'plugins/demo' },
+      { repository: 'https://github.com/mallory/demo' }
+    )
+    expect(pluginSourceReadmeUrl(entry)).toBe(
+      `https://github.com/roan/roan-community-mirror/tree/${COMMIT}/plugins/demo#readme`
+    )
+  })
+
+  it('does not turn an unsupported mirror host into a README link', () => {
+    const entry = catalogEntry(
+      'acme.demo',
+      { url: 'https://mirror.example.org/roan/plugins.git' },
+      { repository: 'https://github.com/acme/demo', sourceUnavailable: true }
+    )
+    expect(pluginSourceReadmeUrl(entry)).toBeNull()
   })
 
   it('links an installed marketplace plugin to its author repository with the path', () => {
@@ -112,7 +132,7 @@ describe('pluginSourceReadmeUrl', () => {
       kind: 'marketplace',
       reference: 'roan/roan-community-mirror',
       marketplace: { reference: 'community', resolvedCommit: 'c1' },
-      url: MIRROR,
+      url: COMMUNITY_MIRROR_URL,
       path: 'plugins/demo',
       authorRepository: 'https://github.com/acme/demo'
     })

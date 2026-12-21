@@ -1,3 +1,7 @@
+import {
+  OFFICIAL_MARKETPLACE_GIT_SOURCE,
+  isOrcaCatalog
+} from '../../../../../shared/plugins/catalog/plugin-marketplace'
 import { pluginBlockCopy } from '../presentation/plugin-block-copy'
 import { AlertTriangle, CircleAlert } from 'lucide-react'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
@@ -112,8 +116,14 @@ export function CatalogCard({
     </Badge>
   ) : null
   const onOpen = (): void => handlers.openEntry(entry.pluginKey)
-  const onIntent = listing && !entry.installed ? () => handlers.prefetch.intend(listing) : undefined
-  const action = (
+  const readOnly = !installed && listing?.marketplaceUrl === OFFICIAL_MARKETPLACE_GIT_SOURCE.url
+  const onIntent =
+    listing && !installed && !readOnly ? () => handlers.prefetch.intend(listing) : undefined
+  const action = readOnly ? (
+    <Button size="xs" variant="outline" onClick={onOpen}>
+      仅浏览
+    </Button>
+  ) : (
     <PluginCardAction
       entry={entry}
       phase={phase}
@@ -231,17 +241,22 @@ export function PluginCatalogSourceNotices({
   const t = useTranslate()
   const listedSources = new Set(catalog.listings.map((listing) => listing.marketplaceSourceId))
   const notices = catalog.sources.flatMap((source) => {
-    const name = source.marketplace?.name ?? source.source.url
+    const orca = isOrcaCatalog(source.source)
+    const name = source.marketplace?.name ?? (orca ? 'Orca（第三方）' : source.source.url)
     if (source.error && !listedSources.has(source.id)) {
       return [
         <CatalogNotice
           key={source.id}
           tone="error"
-          title={t(
-            'auto.components.settings.PluginManager.namedSourceFailedTitle',
-            'Couldn’t load {{value0}}.',
-            { value0: name }
-          )}
+          title={
+            orca
+              ? 'Orca 第三方目录加载失败。'
+              : t(
+                  'auto.components.settings.PluginManager.namedSourceFailedTitle',
+                  'Couldn’t load {{value0}}.',
+                  { value0: name }
+                )
+          }
           body={t(
             'auto.components.settings.PluginManager.sourceFailedBody',
             'Your installed plugins keep working.'
@@ -264,11 +279,15 @@ export function PluginCatalogSourceNotices({
         <CatalogNotice
           key={source.id}
           tone="warning"
-          title={t(
-            'auto.components.settings.PluginManager.namedSourceStaleTitle',
-            'Couldn’t refresh {{value0}}.',
-            { value0: name }
-          )}
+          title={
+            orca
+              ? 'Orca 目录刷新失败，正在显示缓存。'
+              : t(
+                  'auto.components.settings.PluginManager.namedSourceStaleTitle',
+                  'Couldn’t refresh {{value0}}.',
+                  { value0: name }
+                )
+          }
           body={
             source.marketplace
               ? t(

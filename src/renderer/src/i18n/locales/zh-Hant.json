@@ -11313,7 +11313,8 @@
           "174f4a3c6d": "透過手機控制終端機和代理程式。",
           "682293cadf": "在左側邊欄頂部顯示 ROAN IDE Mobile 按鈕。",
           "d4f2b65f30": "在側邊欄中顯示 ROAN IDE Mobile 按鈕。",
-          "49089c92b3": "顯示 ROAN IDE Mobile 按鈕"
+          "49089c92b3": "顯示 ROAN IDE Mobile 按鈕",
+          "googlePlayLabel": "Google Play"
         },
         "NotificationsPane": {
           "2772d2f257": "當觸發工作樹已經可見時跳過通知。",
@@ -18770,9 +18771,14 @@
           "directAddressDisclosure": "本機連線",
           "directAddressHint": "可選。選擇手機在附近（同一 Wi‑Fi 或 Tailscale）時使用的位址，通常比 Relay 更快。外出時仍走 Relay。",
           "androidHelp": {
-            "guide": "安裝指南"
+            "guide": "安裝指南",
+            "unavailableTitle": "暫未提供 Android 版手機應用程式",
+            "unavailableBody": "目前沒有官方 ROAN IDE Mobile 的 Android APK 可下載，請勿從其他來源安裝名稱相似的應用程式。如已安裝相容用戶端，可繼續配對。"
           },
-          "openAppAndScan": "開啟 ROAN IDE Mobile，點選 <strong>配對電腦</strong>，然後掃描 QR 碼。"
+          "openAppAndScan": "開啟 ROAN IDE Mobile，點選 <strong>配對電腦</strong>，然後掃描 QR 碼。",
+          "downloadUnavailableHeading": "暫未提供官方手機安裝包",
+          "downloadUnavailableLead": "請勿用其他應用程式掃碼。已有相容用戶端可繼續配對。",
+          "pairingCompatibleClientOnly": "此配對碼僅適用於已安裝的相容 ROAN IDE Mobile 用戶端，其他應用程式無法配對。"
         },
         "MobilePage": {
           "e17393c6a3": "手機預覽",
@@ -18803,8 +18809,20 @@
           "platform": {
             "copy": {
               "downloadApk": "下載 APK",
-              "openAppStore": "開啟 App Store"
+              "openAppStore": "開啟 App Store",
+              "openPlayStore": "開啟 Google Play"
             }
+          },
+          "installUnavailable": {
+            "platformBoth": "iOS 或 Android",
+            "singlePlatformTitle": "暫未提供 {{platform}} 版官方手機安裝包",
+            "allPlatformsTitle": "暫未提供 iOS 或 Android 版官方手機安裝包",
+            "body": "請勿用其他應用程式掃碼。已有相容用戶端可繼續配對。",
+            "alternativesTitle": "其他使用方式",
+            "alternativeDesktop": "在電腦上繼續使用 ROAN IDE 桌面端（macOS 與 Windows）。",
+            "alternativeWorkbench": "在手機瀏覽器中開啟 ROAN OS 工作台：僅支援網頁端任務派發和檢視狀態，無法遠端控制電腦。",
+            "alternativeWebClient": "如需使用官方 ROAN IDE Web 用戶端，請開啟「設定 → 遠端 ROAN IDE 伺服器」，在「此電腦」右側選擇「分享」（已有分享連結時為「管理」），選擇「其他裝置」，點選「建立連結」，再在瀏覽器中開啟「瀏覽器連結」。部分版本沒有「瀏覽器連結」（對話框會提示「瀏覽器連結在此版本中不可用」），「存取連結」和手機配對碼都不能代替。僅對本人使用的可信裝置建立連結，請勿分享存取連結。",
+            "alternativeExistingClient": "如已安裝 ROAN IDE Mobile 或其他相容用戶端，可繼續進入配對步驟或使用下方配對區；配對、已配對裝置管理與撤銷仍可正常使用。"
           }
         },
         "slides": {

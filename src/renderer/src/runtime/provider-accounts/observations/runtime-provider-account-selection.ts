@@ -1,3 +1,4 @@
+import { afterLocalAccountSelection } from './desktop-pool-selection'
 import type {
   ClaudeAccountSelectResult,
   CodexRateLimitAccountsState
@@ -38,7 +39,9 @@ export async function selectClaudeProviderAccount(
       { timeoutMs: REMOTE_ACCOUNT_MUTATION_TIMEOUT_MS }
     )
   }
-  return window.api.claudeAccounts.select(selection)
+  const next = await window.api.claudeAccounts.select(selection)
+  await afterLocalAccountSelection('claude', selection.runtime)
+  return next
 }
 
 export async function selectCodexProviderAccount(
@@ -67,5 +70,7 @@ export async function selectCodexProviderAccount(
       { timeoutMs: REMOTE_ACCOUNT_MUTATION_TIMEOUT_MS }
     )
   }
-  return window.api.codexAccounts.select(selection)
+  const next = await window.api.codexAccounts.select(selection)
+  await afterLocalAccountSelection('codex', selection.runtime)
+  return next
 }

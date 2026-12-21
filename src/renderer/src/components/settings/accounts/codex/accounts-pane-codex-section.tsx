@@ -9,6 +9,7 @@ import { renderCodexAccountRow } from './accounts-pane-codex-account-row'
 import { AccountProvider, useAccountFilter } from '../account-provider'
 import { AccountRosterStatus } from '../account-roster-status'
 import { managedProviderSummary } from '../managed-provider-summary'
+import { ROAN_POOL_NAME, RoanPoolAccount } from '../roan/roan-pool-accounts'
 import { getProviderAccountRuntime } from '../../../provider-accounts/provider-account-visibility'
 import { getCodexAccountRuntimeLabel } from '../scope/accounts-pane-runtime'
 import { getObservedCodexAccountPlan } from '@/lib/provider-accounts/observed-account-plans'
@@ -35,6 +36,7 @@ function CodexAccounts({
   const name = 'Codex'
   const { query, match } = useAccountFilter(name)
   const summary = managedProviderSummary(model, 'codex', t)
+  const showPool = model.roanPool && match(ROAN_POOL_NAME, model.roanPool.host, 'auto 首字延迟')
   const searchText = (account: AccountsPaneSectionModel['visibleCodexAccounts'][number]) => {
     const plan = getObservedCodexAccountPlan(
       model.codexAccountUsage,
@@ -80,10 +82,11 @@ function CodexAccounts({
       count={summary.count}
       current={summary.current}
       limits={summary.limits}
-      matches={showSystem}
+      matches={showSystem || showPool}
       matchedCount={
         query
-          ? visibleCodexAccounts.filter((account) => match(searchText(account))).length
+          ? visibleCodexAccounts.filter((account) => match(searchText(account))).length +
+            Number(!!showPool)
           : undefined
       }
       title={
@@ -100,7 +103,10 @@ function CodexAccounts({
         )}
         className="@container"
       >
-        {activeCodexAuthWarning ? (
+        {showPool && model.roanPool && (
+          <RoanPoolAccount pool={model.roanPool} provider="codex" busy={codexAction !== 'idle'} />
+        )}
+        {!model.roanPool?.codex && activeCodexAuthWarning ? (
           <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
             <span>
@@ -123,7 +129,7 @@ function CodexAccounts({
             </span>
           </div>
         ) : null}
-        {codexConfigSyncWarning ? (
+        {!model.roanPool?.codex && codexConfigSyncWarning ? (
           <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
             <span>
@@ -168,19 +174,21 @@ function CodexAccounts({
               t={t}
               getSearchText={searchText}
               emptyState={
-                <AccountCardPlaceholder>
-                  {isRemoteAccountScope
-                    ? t(
-                        'auto.components.settings.AccountsPane.remoteEmptyCodexAccounts',
-                        'No managed Codex accounts on {{value0}}. It uses its system default Codex login; add accounts on that server.',
-                        { value0: accountRuntimeSentenceLabel }
-                      )
-                    : t(
-                        'auto.components.settings.AccountsPane.b4c9450319',
-                        "No managed Codex accounts for {{value0}}. ROAN IDE will use that environment's system default Codex login until you add one here.",
-                        { value0: accountRuntimeSentenceLabel }
-                      )}
-                </AccountCardPlaceholder>
+                !model.roanPool && (
+                  <AccountCardPlaceholder>
+                    {isRemoteAccountScope
+                      ? t(
+                          'auto.components.settings.AccountsPane.remoteEmptyCodexAccounts',
+                          'No managed Codex accounts on {{value0}}. It uses its system default Codex login; add accounts on that server.',
+                          { value0: accountRuntimeSentenceLabel }
+                        )
+                      : t(
+                          'auto.components.settings.AccountsPane.b4c9450319',
+                          "No managed Codex accounts for {{value0}}. ROAN IDE will use that environment's system default Codex login until you add one here.",
+                          { value0: accountRuntimeSentenceLabel }
+                        )}
+                  </AccountCardPlaceholder>
+                )
               }
               renderAccount={(account, handle) =>
                 renderCodexAccountRow(account, model, t, intlLocale, handle)

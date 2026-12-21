@@ -7,6 +7,7 @@ import type {
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 import { usePluginPreviewRequestStore } from '@/store/plugins/navigation/plugin-preview-request'
+import { useMarketplacePreference } from '../list/MarketplaceAccess'
 import { PluginPreviewCache } from './plugin-preview-cache'
 import { requestPluginInstallCounts } from '@/store/plugins/installation/plugin-install-counts'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
@@ -54,6 +55,7 @@ export function usePluginCatalog({
   onOpenRequested?: (pluginKey: string) => void
 }) {
   const t = useTranslate()
+  const enabled = useMarketplacePreference((state) => state.enabled === true)
   const [sources, setSources] = useState<PluginMarketplaceHostSourceState[]>([])
   const [listings, setListings] = useState<PluginMarketplaceHostListing[]>([])
   const [loading, setLoading] = useState(true)
@@ -89,6 +91,17 @@ export function usePluginCatalog({
   const readMarketplaceData = useCallback(
     (waitForRefresh: boolean): Promise<PluginMarketplaceHostListing[] | null> => {
       const requestId = ++requestRef.current
+      if (!enabled) {
+        setSources([])
+        setListings([])
+        setError(null)
+        // Keep external preview requests pending until the first enabled read settles.
+        setLoading(true)
+        pendingLatestReadRef.current = null
+        latestReadRef.current = null
+        previewCache.retainListed([])
+        return Promise.resolve([])
+      }
       requestPluginInstallCounts()
       const args = waitForRefresh ? { waitForRefresh: true as const } : {}
       const read = (async (): Promise<PluginMarketplaceHostListing[] | null> => {
@@ -101,7 +114,7 @@ export function usePluginCatalog({
             setSources(nextSources)
             setListings(nextListings)
             previewCache.retainListed(nextListings)
-            setError(null)
+            setError(nextSources.length === 0 ? '暂无可用目录，请检查网络或团队设置。' : null)
           }
           return nextListings
         } catch (cause) {
@@ -135,7 +148,7 @@ export function usePluginCatalog({
       pendingLatestReadRef.current = settled
       return settled
     },
-    [previewCache]
+    [previewCache, enabled]
   )
   const loadMarketplaceData = useCallback(async (): Promise<void> => {
     await readMarketplaceData(true)
@@ -158,6 +171,9 @@ export function usePluginCatalog({
   }, [loadMarketplaceData, catalogPolicy])
 
   const refresh = async (): Promise<void> => {
+    if (!enabled) {
+      return
+    }
     setRefreshBusy(true)
     setError(null)
     try {
@@ -189,7 +205,7 @@ export function usePluginCatalog({
   })
   // Why the page: a suggestion leads to the same one-action install as the catalog, not a dialog.
   useEffect(() => {
-    if (!previewRequest || loading) {
+    if (!previewRequest || loading || !enabled) {
       return
     }
     // Why clear even without a match: a request that can't be served must not pop open later.
@@ -202,7 +218,7 @@ export function usePluginCatalog({
     if (listing) {
       openRequestedRef.current?.(listing.pluginKey)
     }
-  }, [previewRequest, listings, loading])
+  }, [previewRequest, listings, loading, enabled])
 
   const fetchPreview = useCallback(
     (listing: PluginMarketplaceHostListing) => previewCache.fetch(listing),
@@ -210,10 +226,11 @@ export function usePluginCatalog({
   )
 
   return {
+    enabled,
     fetchPreview,
-    sources,
-    listings,
-    loading,
+    sources: enabled ? sources : [],
+    listings: enabled ? listings : [],
+    loading: enabled && loading,
     refreshBusy,
     error,
     loadMarketplaceData,

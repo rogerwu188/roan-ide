@@ -19,7 +19,7 @@ import { useTranslate } from '@/i18n/use-translate'
 
 const MACOS_UPDATE_GUIDE_URL = 'https://support.apple.com/en-us/108382'
 const VENTURA_COMPATIBILITY_URL = 'https://support.apple.com/en-us/102861'
-const MACOS_SUPPORT_DISCUSSION_URL = 'https://ide.roan.life/discussions/38765'
+const MACOS_SUPPORT_DISCUSSION_URL = 'https://agents.roan.life/v1/ide/downloads'
 
 export function MacosUpdateRequirementDialog({
   open,

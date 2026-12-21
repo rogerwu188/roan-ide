@@ -2,7 +2,10 @@ import { DeveloperPermissionsPane } from '../developer-permissions/DeveloperPerm
 import { PrivacyPane } from '../privacy/PrivacyPane'
 import { RuntimeEnvironmentsPane } from '../runtime-environments/catalog/RuntimeEnvironmentsPane'
 import { RuntimeServersPageProvider } from '../runtime-environments/runtime-servers-page-context'
+import { SshPane } from '../ssh/SshPane'
+import { SshHostsHeaderSlot, SshHostsHeaderSlotProvider } from '../ssh/ssh-hosts-header-slot'
 import { RoanWorkersPanel } from '@/components/roan/RoanWorkersPanel'
+import { ROAN_WORKERS_SETTINGS_SECTION_ID } from '../navigation/roan-workers-settings-section'
 import { SettingsSection } from '../section-layout/SettingsSection'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
@@ -51,17 +54,43 @@ export function renderSshSettingsSection(
   const { model, navigation, view } = context
   const mounted = view.isSectionMounted('ssh')
   return model.showDesktopOnlySettings ? (
+    <SshHostsHeaderSlotProvider>
+      <SettingsSection
+        id="ssh"
+        title={t('auto.components.settings.Settings.045db77e21', 'SSH hosts')}
+        description={t(
+          'auto.components.settings.Settings.c2ee313198',
+          'Use existing machines over SSH for files, terminals, Git, and workspaces.'
+        )}
+        searchEntries={navigation.getSectionSearchEntries('ssh')}
+        headerAction={mounted ? <SshHostsHeaderSlot /> : undefined}
+      >
+        {mounted ? <SshPane addTargetIntentSignal={model.sshHostAddIntentSignal} /> : null}
+      </SettingsSection>
+    </SshHostsHeaderSlotProvider>
+  ) : null
+}
+
+/** ROAN 算力池：独立只读分节，与 SSH 主机、远程服务器并列。 */
+export function renderRoanWorkersSettingsSection(
+  context: SettingsRenderContext,
+  t: Translate = translate
+): React.JSX.Element | null {
+  const { model, navigation, view } = context
+  const mounted = view.isSectionMounted(ROAN_WORKERS_SETTINGS_SECTION_ID)
+  return model.showDesktopOnlySettings ? (
     <SettingsSection
-      id="ssh"
-      title={t('auto.components.settings.Settings.045db77e21', '算力池')}
+      id={ROAN_WORKERS_SETTINGS_SECTION_ID}
+      title={t('auto.components.settings.roanWorkers.title', '算力池')}
       description={t(
-        'auto.components.settings.Settings.c2ee313198',
-        '只读查看 ROAN 算力池中的机器与槽位（/v1/workers）。'
+        'auto.components.settings.roanWorkers.description',
+        '只读查看调度中心的机器与槽位。'
       )}
-      searchEntries={navigation.getSectionSearchEntries('ssh')}
+      searchEntries={navigation.getSectionSearchEntries(ROAN_WORKERS_SETTINGS_SECTION_ID)}
+      fullWidthDescriptionOnNarrow
     >
       {mounted ? (
-        <div className="flex min-h-[50vh] flex-col">
+        <div className="flex min-h-[50vh] min-w-0 flex-col">
           <RoanWorkersPanel compact />
         </div>
       ) : null}

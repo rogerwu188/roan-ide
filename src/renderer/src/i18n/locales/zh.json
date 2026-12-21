@@ -10197,7 +10197,8 @@
           "installIntro": "从",
           "installOutro": " 安装 ROAN IDE Mobile，然后在下方配对",
           "androidApkLabel": "Android APK",
-          "49089c92b3": "显示 ROAN IDE 手机端按钮"
+          "49089c92b3": "显示 ROAN IDE 手机端按钮",
+          "googlePlayLabel": "Google Play"
         },
         "NotificationsPane": {
           "2772d2f257": "当触发工作树已经可见时跳过通知",
@@ -17708,9 +17709,14 @@
           "pairThisPc": "配对此 PC",
           "pairThisComputer": "配对此电脑",
           "androidHelp": {
-            "guide": "安装指南"
+            "guide": "安装指南",
+            "unavailableTitle": "暂未提供 Android 版手机应用",
+            "unavailableBody": "目前没有官方 ROAN IDE Mobile 的 Android APK 可下载，请勿从其他来源安装名称相似的应用。如已安装兼容客户端，可继续配对。"
           },
-          "openAppAndScan": "打开 ROAN IDE Mobile，点按 <strong>配对桌面</strong>，然后扫描二维码"
+          "openAppAndScan": "打开 ROAN IDE Mobile，点按 <strong>配对桌面</strong>，然后扫描二维码",
+          "downloadUnavailableHeading": "暂未提供官方手机安装包",
+          "downloadUnavailableLead": "请勿用其他应用扫码。已有兼容客户端可继续配对。",
+          "pairingCompatibleClientOnly": "此配对码仅适用于已安装的兼容 ROAN IDE Mobile 客户端，其他应用无法配对。"
         },
         "MobilePage": {
           "e17393c6a3": "手机预览",
@@ -17741,8 +17747,20 @@
           "platform": {
             "copy": {
               "downloadApk": "下载 APK",
-              "openAppStore": "打开 App Store"
+              "openAppStore": "打开 App Store",
+              "openPlayStore": "打开 Google Play"
             }
+          },
+          "installUnavailable": {
+            "platformBoth": "iOS 或 Android",
+            "singlePlatformTitle": "暂未提供 {{platform}} 版官方手机安装包",
+            "allPlatformsTitle": "暂未提供 iOS 或 Android 版官方手机安装包",
+            "body": "请勿用其他应用扫码。已有兼容客户端可继续配对。",
+            "alternativesTitle": "其他使用方式",
+            "alternativeDesktop": "在电脑上继续使用 ROAN IDE 桌面端（macOS 和 Windows）。",
+            "alternativeWorkbench": "在手机浏览器中打开 ROAN OS 工作台：仅支持网页端任务派发和查看状态，不能远程控制电脑。",
+            "alternativeWebClient": "如需使用官方 ROAN IDE Web 客户端，请打开“设置 → 远程 ROAN IDE 服务器”，在“此电脑”右侧选择“共享”（已有共享链接时为“管理”），选择“其他设备”，点击“创建链接”，再在浏览器中打开“浏览器链接”。部分版本没有“浏览器链接”（对话框会提示“浏览器链接在此版本中不可用”），“访问链接”和手机配对码都不能代替。仅对本人使用的可信设备创建链接，请勿分享访问链接。",
+            "alternativeExistingClient": "如已安装 ROAN IDE Mobile 或其他兼容客户端，可继续进入配对步骤或使用下方配对区；配对、已配对设备管理和撤销仍可正常使用。"
           }
         },
         "slides": {

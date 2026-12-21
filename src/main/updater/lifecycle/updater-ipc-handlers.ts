@@ -16,6 +16,7 @@ const UPDATER_IPC_CHANNELS = [
   'updater:getVersion',
   'updater:check',
   'updater:download',
+  'updater:openOfficialInstaller',
   'updater:quitAndInstall',
   'updater:getInstallReadiness',
   'updater:dismissNudge',
@@ -38,6 +39,18 @@ export function registerUpdaterHandlers(): void {
     return (await loadUpdaterService()).checkForUpdatesFromMenu(options)
   })
   ipcMain.handle('updater:download', async () => (await loadUpdaterService()).downloadUpdate())
+  ipcMain.handle('updater:openOfficialInstaller', async (event, version?: unknown) => {
+    assertTrustedUpdaterRecoverySender(event)
+    if (version !== undefined && typeof version !== 'string') {
+      return false
+    }
+    try {
+      const { openOfficialInstaller } = await import('../roan-manual-download')
+      return await openOfficialInstaller(version)
+    } catch {
+      return false
+    }
+  })
   ipcMain.handle('updater:quitAndInstall', async () =>
     (await loadUpdaterService()).quitAndInstall()
   )

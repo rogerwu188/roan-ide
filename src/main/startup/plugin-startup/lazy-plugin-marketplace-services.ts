@@ -1,3 +1,4 @@
+import { readRoanSettings } from '../../roan/roan-settings'
 import type { DesktopCore } from '../../core-desktop/desktop-core'
 import type { Store } from '../../persistence/loading-store/store'
 import type { PluginImageCache } from '../../plugins/media/plugin-image-cache'
@@ -42,6 +43,9 @@ export function createLazyPluginMarketplaceServicesLoader(deps: {
             { revokePluginConsent }
           ]) => {
             const marketplace = new PluginMarketplaceService({
+              canBrowse: () =>
+                deps.store.getSettings().pluginSystemEnabled === true &&
+                readRoanSettings().pluginMarketplaceEnabled === true,
               imageCache: deps.imageCache,
               pluginsDataDir: deps.pluginsDataDir,
               getKillListEntry: deps.getPluginBlock,

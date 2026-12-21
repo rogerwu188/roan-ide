@@ -1,9 +1,8 @@
-import React from 'react'
-import { Loader2, LogIn, LogOut, Settings } from 'lucide-react'
+import React, { useState } from 'react'
+import { Loader2, LogIn, LogOut, Server, Settings } from 'lucide-react'
+import { toast } from 'sonner'
 import { useAppStore } from '@/store/index'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { cn } from '@/lib/class-names'
-import { useTranslate } from '@/i18n/use-translate'
 import { useOptionalShortcutLabel } from '@/lib/keyboard/useShortcutLabel'
 import {
   DropdownMenuContent,
@@ -11,57 +10,66 @@ import {
   DropdownMenuSeparator,
   DropdownMenuShortcut
 } from '@/components/ui/dropdown-menu'
-import {
-  MilestonesMenuItem,
-  type HelpMenuController,
-  type SetupMilestones
-} from '@/components/sidebar/chrome/help-menu-controller'
+import type { HelpMenuController } from '@/components/sidebar/chrome/help-menu-controller'
+import { roanUi } from '@/components/roan/roan-ui-state'
 import { refocusTriggerIfFocusLost } from './app-rail-menu-focus'
 import type { AppRailAccount } from './AppRailAccountMenu'
 
 export type AppRailAccountMenuContentProps = {
+  connected: boolean
+  serverLabel: string
   account: AppRailAccount | null
+  baseUrl: string | null
   help: HelpMenuController
-  milestones: SetupMilestones | null
   settingsActive: boolean
   settingsLabel: string
   onOpenSettings: () => void
-  onRequestSignOut: () => void
+  onSignOut: () => void
   triggerRef: React.RefObject<HTMLButtonElement | null>
   viewAtOpenRef: React.RefObject<string | null>
 }
 
 export function AppRailAccountMenuContent({
+  connected,
+  serverLabel,
   account,
+  baseUrl,
   help,
-  milestones,
   settingsActive,
   settingsLabel,
   onOpenSettings,
-  onRequestSignOut,
+  onSignOut,
   triggerRef,
   viewAtOpenRef
 }: AppRailAccountMenuContentProps): React.JSX.Element {
-  const t = useTranslate()
-  const canSignIn = useAppStoreKey(
-    'roanProfileAuthStatus',
-    (roanProfileAuthStatus) => roanProfileAuthStatus?.configured === true
-  )
-  const reconnect = useAppStoreKey(
-    'roanProfileAuthStatus',
-    (roanProfileAuthStatus) => roanProfileAuthStatus?.state === 'reconnect-required'
-  )
-  const signingIn = useAppStoreKey('roanProfileSignInProgress', (roanProfileSignInProgress) =>
-    Boolean(roanProfileSignInProgress)
-  )
+  const [startingWebAuth, setStartingWebAuth] = useState(false)
   const settingsShortcut = useOptionalShortcutLabel('app.settings')
+
+  // ROAN IDE 只有一种登录：调度中心网页授权（/admin/connect/ide）。直接调用现有网页授权流程。
+  const handleSignIn = async (): Promise<void> => {
+    if (startingWebAuth) {
+      return
+    }
+    setStartingWebAuth(true)
+    try {
+      const res = await window.api.roan.startWebAuth(baseUrl ?? undefined)
+      if (!res.ok) {
+        toast.error('无法开始网页授权', { description: res.errorMsg || res.errorCode })
+      }
+    } catch (error) {
+      toast.error('无法开始网页授权', {
+        description: error instanceof Error ? error.message : String(error)
+      })
+    }
+    setStartingWebAuth(false)
+  }
 
   return (
     <DropdownMenuContent
       side="right"
       align="end"
       sideOffset={8}
-      className="w-52"
+      className="w-64"
       onCloseAutoFocus={(event) => {
         // Why: Settings and Keyboard Shortcuts open the settings page, which focuses its search (or the deep-linked
         // pane). Radix refocuses the trigger in a timeout after closing, which could land after the page's own
@@ -77,46 +85,57 @@ export function AppRailAccountMenuContent({
         refocusTriggerIfFocusLost(triggerRef.current)
       }}
     >
-      {account ? (
-        <div className="flex min-w-0 items-center gap-2 px-1.5 py-1.5">
-          <span
-            aria-hidden
-            className={cn(
-              'flex shrink-0 items-center justify-center rounded-full bg-foreground/15 font-semibold text-foreground size-5 text-[10px]'
-            )}
+      {connected && account ? (
+        <>
+          <div
+            className="flex min-w-0 items-center gap-2 px-1.5 py-1.5"
+            data-testid="roan-account-connected"
           >
-            {account.initial}
-          </span>
-          <div className="min-w-0">
-            <div className="truncate text-[13px] font-medium" title={account.name}>
-              {account.name}
-            </div>
-            {account.email && account.email !== account.name ? (
-              <div className="truncate text-[11px] text-muted-foreground" title={account.email}>
-                {account.email}
+            <span
+              aria-hidden
+              className={cn(
+                'flex shrink-0 items-center justify-center rounded-full bg-foreground/15 font-semibold text-foreground size-5 text-[10px]'
+              )}
+            >
+              {account.initial}
+            </span>
+            <div className="min-w-0">
+              <div
+                className="truncate text-[13px] font-medium"
+                title={`已连接 ${serverLabel} · ${account.name}`}
+              >
+                {`已连接 ${serverLabel} · ${account.name}`}
               </div>
-            ) : null}
+            </div>
           </div>
-        </div>
-      ) : canSignIn ? (
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            data-testid="roan-account-switch-server"
+            onSelect={() => roanUi.openLogin()}
+          >
+            <Server className="size-3.5" />
+            切换服务器
+          </DropdownMenuItem>
+          <DropdownMenuItem data-testid="roan-account-sign-out" onSelect={onSignOut}>
+            <LogOut className="size-3.5" />
+            退出登录
+          </DropdownMenuItem>
+        </>
+      ) : (
         <DropdownMenuItem
-          disabled={signingIn}
-          onSelect={() => void useAppStore.getState().connectCurrentRoanProfile()}
+          data-testid="roan-account-sign-in"
+          disabled={startingWebAuth}
+          onSelect={() => void handleSignIn()}
         >
-          {signingIn ? (
+          {startingWebAuth ? (
             <Loader2 className="size-3.5 animate-spin" />
           ) : (
             <LogIn className="size-3.5" />
           )}
-          {signingIn
-            ? t('auto.components.RoanSignInProgress.signingIn', 'Signing in…')
-            : reconnect
-              ? t('auto.components.settings.roanAccount.signInAgain', 'Sign in again')
-              : t('appRail.signIn', 'Sign in')}
+          {startingWebAuth ? '正在打开浏览器…' : '登录'}
         </DropdownMenuItem>
-      ) : null}
-      {account || canSignIn ? <DropdownMenuSeparator /> : null}
-      {milestones ? <MilestonesMenuItem milestones={milestones} progress="badge" /> : null}
+      )}
+      <DropdownMenuSeparator />
       <DropdownMenuItem
         onSelect={onOpenSettings}
         aria-current={settingsActive ? 'page' : undefined}
@@ -127,15 +146,6 @@ export function AppRailAccountMenuContent({
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       {help.items}
-      {account ? (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={onRequestSignOut}>
-            <LogOut className="size-3.5" />
-            {t('auto.components.settings.roanAccount.signOut', 'Sign out')}
-          </DropdownMenuItem>
-        </>
-      ) : null}
     </DropdownMenuContent>
   )
 }

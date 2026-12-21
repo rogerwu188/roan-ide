@@ -16,6 +16,7 @@ import {
 } from './accounts-search'
 import { SettingsSearchScope } from '../section-layout/settings-section-search-context'
 import { AccountDirectory } from './account-directory'
+import { useRoanPoolAccounts } from './roan/roan-pool-accounts'
 import { matchesSettingsSearch } from '../search/settings-search'
 import { providerAccountMatchesView } from '../../provider-accounts/provider-account-visibility'
 import { GrokAccountsSection } from './providers/GrokAccountsSection'
@@ -89,6 +90,10 @@ export function AccountsPane({
   // Route all account actions to the Settings-selected owner, independent of focused host (#7973).
   const accountOwner = hostScope.target
   const isRemoteAccountScope = accountOwner.kind === 'environment'
+  const roanPool = useRoanPoolAccounts(
+    !isRemoteAccountScope && localAccountRuntime.runtime === 'host',
+    settings.agentCmdOverrides
+  )
   const scopeEnvironmentId = runtimeTargetEnvironmentId(hostScope.target)
   // Late select/remove results belong to their original owner, not the newly shown host.
   const accountOwnerKey = getProviderAccountsOwnerKey(accountOwner)
@@ -177,6 +182,10 @@ export function AccountsPane({
     providerAccountMatchesView(account, accountRuntime, accountVisibilityOptions)
   const visibleClaudeAccounts = claudeAccounts.accounts.filter(matchesView)
   const visibleCodexAccounts = codexAccounts.accounts.filter(matchesView)
+  const systemActive = (
+    state: Parameters<typeof isSystemDefaultActive>[0],
+    visible: Parameters<typeof isSystemDefaultActive>[1]
+  ) => isSystemDefaultActive(state, visible, accountRuntime, accountVisibilityOptions)
   const codexStatus = useAccountsPaneCodexStatus({
     codexAccounts,
     accountRuntime,
@@ -230,6 +239,7 @@ export function AccountsPane({
     })
   const baseModel: AccountsPaneSectionModel = {
     settings,
+    roanPool,
     accountOrder: accountOrder && {
       ...accountOrder,
       save: automaticSwitching?.enabled ? accountOrder.save : undefined
@@ -257,13 +267,11 @@ export function AccountsPane({
     claudeAction,
     visibleClaudeAccounts,
     systemClaudeActive:
+      !roanPool?.loading &&
+      !roanPool?.failed &&
+      !roanPool?.claude &&
       roster.claudeAccountsLoaded &&
-      isSystemDefaultActive(
-        claudeAccounts,
-        visibleClaudeAccounts,
-        accountRuntime,
-        accountVisibilityOptions
-      ),
+      systemActive(claudeAccounts, visibleClaudeAccounts),
     setRemoveClaudeTarget,
     renameTarget,
     setRenameTarget,
@@ -274,13 +282,11 @@ export function AccountsPane({
     codexAction,
     visibleCodexAccounts,
     systemCodexActive:
+      !roanPool?.loading &&
+      !roanPool?.failed &&
+      !roanPool?.codex &&
       roster.codexAccountsLoaded &&
-      isSystemDefaultActive(
-        codexAccounts,
-        visibleCodexAccounts,
-        accountRuntime,
-        accountVisibilityOptions
-      ),
+      systemActive(codexAccounts, visibleCodexAccounts),
     ...codexStatus,
     codexAccountsLoaded: roster.codexAccountsLoaded,
     claudeAccountsLoaded: roster.claudeAccountsLoaded,

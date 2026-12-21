@@ -17,7 +17,7 @@ type FeatureWallTileBase = {
   title: string
   caption: string
   owner: string
-  docsUrl: string
+  helpText: string
 }
 
 export type FeatureWallTile =
@@ -65,7 +65,7 @@ export const FEATURE_WALL_TILES: readonly FeatureWallTile[] = [
     posterPath: 'tile-01.poster.jpg',
     recordedAtPath: 'tile-01.recorded-at.json',
     owner: 'worktree-orchestration',
-    docsUrl: 'https://ide.roan.life/docs/model/worktrees'
+    helpText: '在左栏点「＋」新建工作区，选择项目和分支。并行改动可分别放在不同的工作区。'
   },
   {
     id: 'tile-02',
@@ -77,7 +77,7 @@ export const FEATURE_WALL_TILES: readonly FeatureWallTile[] = [
     posterPath: 'tile-02.poster.jpg',
     recordedAtPath: 'tile-02.recorded-at.json',
     owner: 'terminal',
-    docsUrl: 'https://ide.roan.life/docs/terminal'
+    helpText: '打开终端标签，使用分屏同时查看命令和日志。要查找之前的输出，可用终端搜索。'
   },
   {
     id: 'tile-03',
@@ -89,7 +89,7 @@ export const FEATURE_WALL_TILES: readonly FeatureWallTile[] = [
     posterPath: 'tile-03.poster.jpg',
     recordedAtPath: 'tile-03.recorded-at.json',
     owner: 'task-integrations',
-    docsUrl: 'https://ide.roan.life/docs/review/linear'
+    helpText: '从「任务」打开已关联的 GitHub 或 Linear 条目。新建工作区时可沿用条目信息。'
   },
   {
     id: 'tile-04',
@@ -101,7 +101,7 @@ export const FEATURE_WALL_TILES: readonly FeatureWallTile[] = [
     posterPath: 'tile-04.poster.jpg',
     recordedAtPath: 'tile-04.recorded-at.json',
     owner: 'agent-integrations',
-    docsUrl: 'https://ide.roan.life/docs/agents/supported'
+    helpText: '在工作区里选择已配置的助手。需要用算力池时，从左栏点「新建任务」。'
   },
   {
     id: 'tile-05',
@@ -113,7 +113,7 @@ export const FEATURE_WALL_TILES: readonly FeatureWallTile[] = [
     posterPath: 'tile-05.poster.jpg',
     recordedAtPath: 'tile-05.recorded-at.json',
     owner: 'browser-experience',
-    docsUrl: 'https://ide.roan.life/docs/browser/design-mode'
+    helpText: '在内置浏览器打开页面，进入设计模式并选取元素。发送前先检查截图和页面内容。'
   },
   {
     id: 'tile-06',
@@ -125,7 +125,7 @@ export const FEATURE_WALL_TILES: readonly FeatureWallTile[] = [
     posterPath: 'tile-06.poster.jpg',
     recordedAtPath: 'tile-06.recorded-at.json',
     owner: 'ssh-workspaces',
-    docsUrl: 'https://ide.roan.life/docs/ssh'
+    helpText: '选择已配置的远程项目。运行命令前，先在终端确认所在主机和目录。'
   },
   {
     id: 'tile-07',
@@ -138,7 +138,7 @@ export const FEATURE_WALL_TILES: readonly FeatureWallTile[] = [
     posterPath: 'tile-07.poster.jpg',
     recordedAtPath: 'tile-07.recorded-at.json',
     owner: 'editor',
-    docsUrl: 'https://ide.roan.life/docs/editing/file-explorer'
+    helpText: '在文件树中点文件进行编辑。可将需要参考的文件拖到助手输入框。'
   },
   {
     id: 'tile-08',
@@ -150,7 +150,7 @@ export const FEATURE_WALL_TILES: readonly FeatureWallTile[] = [
     posterPath: 'tile-08.poster.jpg',
     recordedAtPath: 'tile-08.recorded-at.json',
     owner: 'diff-review',
-    docsUrl: 'https://ide.roan.life/docs/review/annotate-ai-diff'
+    helpText: '打开文件差异，点改动行添加评论。核对文件、行号和建议后再发送。'
   },
   {
     id: 'tile-09',
@@ -161,7 +161,7 @@ export const FEATURE_WALL_TILES: readonly FeatureWallTile[] = [
     posterPath: 'tile-09.poster.jpg',
     recordedAtPath: 'tile-09.recorded-at.json',
     owner: 'roan-cli',
-    docsUrl: 'https://ide.roan.life/docs/cli/overview'
+    helpText: '在已配置命令行工具的终端中，用 roan --help 查看可用命令。'
   },
   {
     id: 'tile-10',
@@ -173,7 +173,7 @@ export const FEATURE_WALL_TILES: readonly FeatureWallTile[] = [
     posterPath: 'tile-10.poster.jpg',
     recordedAtPath: 'tile-10.recorded-at.json',
     owner: 'keyboard-ux',
-    docsUrl: 'https://ide.roan.life/docs/model/quick-open'
+    helpText: '在「设置 → 快捷键」查找并调整打开文件、搜索或新建工作区的按键。'
   },
   {
     id: 'tile-11',
@@ -185,7 +185,7 @@ export const FEATURE_WALL_TILES: readonly FeatureWallTile[] = [
     posterPath: 'tile-11.poster.jpg',
     recordedAtPath: 'tile-11.recorded-at.json',
     owner: 'usage-rate-limits',
-    docsUrl: 'https://ide.roan.life/docs/agents/usage-tracking'
+    helpText: '在用量面板核对当前账号、剩余额度和重置时间。不同账号的额度分开显示。'
   },
   {
     id: 'tile-12',
@@ -197,6 +197,6 @@ export const FEATURE_WALL_TILES: readonly FeatureWallTile[] = [
     posterPath: 'tile-12.poster.jpg',
     recordedAtPath: 'tile-12.recorded-at.json',
     owner: 'file-preview',
-    docsUrl: 'https://ide.roan.life/docs/editing/viewers'
+    helpText: '在文件树中选择图片、PDF、CSV 或 Markdown 文件，查看对应的预览。'
   }
 ] as const

@@ -44,7 +44,9 @@ import type { FloatingWorkspacePanelState } from '../../components/floating-term
 import { addAppKeyListener, removeAppKeyListener } from '@/lib/keyboard/app-keyboard-router'
 import { selectFloatingWorkspaceShortcutsActive } from '@/store/slices/keybindings/floating-workspace-shortcuts-selector'
 import { isAgentTerminalPreviewTarget } from '../../components/dashboard/terminal-preview/agent-terminal-preview-target'
-import { isModalBackdropShown } from '@/lib/overlay-interaction/visible-overlay'
+import { hasVisibleOverlay, isModalBackdropShown } from '@/lib/overlay-interaction/visible-overlay'
+import { roanUi } from '@/components/roan/roan-ui-state'
+import { matchesNewTaskShortcut } from './new-task-shortcut'
 
 /** Register window listeners once; each key event reads the latest committed shortcut state through a ref. */
 export function useGlobalKeybindings(args: {
@@ -254,6 +256,18 @@ export function useGlobalKeybindings(args: {
         }
       }
 
+      if (
+        window.api?.roan &&
+        matchesNewTaskShortcut(input, shortcutPlatform, keybindings, matchOptions) &&
+        !targetYields('roan.newTask') &&
+        useAppStore.getState().activeModal === 'none' &&
+        !hasVisibleOverlay()
+      ) {
+        input.preventDefault()
+        roanUi.openNewTask()
+        return
+      }
+
       const deferredActions =
         input.key !== 'Dead' ? DEFERRED_APP_ACTIONS_WITH_PLUGINS : DEFERRED_APP_ACTIONS_NO_PLUGINS
       if (
@@ -277,7 +291,7 @@ export function useGlobalKeybindings(args: {
       routeSecondaryWindowShortcut?.(e, doubleTapReader.readKeyDown(e), shortcutStateRef.current)
     const onKeyDown = (e: KeyboardEvent & { doubleTapModifier?: PhysicalModifierToken }): void => {
       const detected = doubleTapReader.readKeyDown(e)
-      if (e.repeat) {
+      if (e.repeat || e.keyCode === 229) {
         return
       }
       if (detected || e.doubleTapModifier) {

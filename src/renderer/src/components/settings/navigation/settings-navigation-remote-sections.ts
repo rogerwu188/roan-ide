@@ -3,11 +3,14 @@ import { getRepositoryGitHooksSearchEntries } from '@/components/settings/reposi
 import { getAdvancedPaneSearchEntries } from '@/components/settings/advanced/advanced-search'
 import { getDeveloperPermissionsPaneSearchEntries } from '@/components/settings/developer-permissions/developer-permissions-search'
 import { getExperimentalPaneSearchEntries } from '@/components/settings/advanced/experimental-search'
+import { getWslHostsSearchEntries } from '@/components/settings/wsl/hosts/wsl-hosts-search'
 import { getPrivacyPaneSearchEntries } from '@/components/settings/privacy/privacy-search'
 import { getRepositoryPaneSearchEntries } from '@/components/settings/repository/repository-search'
 import { buildSettingsProjectList } from '@/components/settings/navigation/settings-project-list'
 import { getSettingsGroupSectionId } from '@/components/settings/navigation/settings-project-tree'
 import { groupSettingsCheckoutsByHost } from './settings-checkout-list'
+import { getSshPaneSearchEntries } from '@/components/settings/ssh/ssh-search'
+import { ROAN_WORKERS_SETTINGS_SECTION_ID } from './roan-workers-settings-section'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import {
@@ -19,9 +22,11 @@ import type { Repo } from '../../../../../shared/repository/repo-types'
 import {
   Bug,
   Cable,
+  Cpu,
   FlaskConical,
   Folders,
   Lock,
+  Server,
   ShieldCheck,
   SlidersHorizontal,
   Wrench
@@ -36,7 +41,7 @@ export function buildRemoteSettingsSections(
     optInOnlyExperiments,
     accountSelfDeleteAvailable = false
   }: SettingsNavigationBuildOptions,
-  _runtimeEnvironmentsSearchEntry: SettingsNavSection['searchEntries'][number],
+  runtimeEnvironmentsSearchEntry: SettingsNavSection['searchEntries'][number],
   t: Translate = translate
 ): SettingsNavSection[] {
   const showDesktopOnlySettings = !isWebClient
@@ -45,13 +50,51 @@ export function buildRemoteSettingsSections(
       ? [
           {
             id: 'ssh',
-            title: t('auto.hooks.useSettingsNavigationMetadata.94a5afe910', '算力池'),
+            title: t('auto.hooks.useSettingsNavigationMetadata.94a5afe910', 'SSH Hosts'),
             description: t(
               'auto.hooks.useSettingsNavigationMetadata.31e57d1c70',
-              '只读查看 ROAN 算力池中的机器与槽位（/v1/workers）。'
+              'Use existing machines over SSH for files, terminals, Git, and workspaces.'
             ),
             icon: Cable,
-            searchEntries: [],
+            searchEntries: getSshPaneSearchEntries(),
+            group: 'remote'
+          }
+        ]
+      : []),
+    {
+      id: 'servers',
+      title: t('auto.hooks.useSettingsNavigationMetadata.de0c2907a1', 'Remote ROAN IDE Servers'),
+      description: isWebClient
+        ? t('auto.components.settings.Settings.7686cb5c36', 'Connect to a saved ROAN IDE server.')
+        : t(
+            'auto.components.settings.Settings.remoteServersDescription',
+            'Work on another machine from here.'
+          ),
+      icon: Server,
+      searchEntries: [runtimeEnvironmentsSearchEntry, ...getWslHostsSearchEntries()],
+      group: 'remote'
+    },
+    // ROAN 算力池：独立只读入口，不占用 SSH 主机的 id，避免 pane:ssh 落到这里。
+    ...(showDesktopOnlySettings
+      ? [
+          {
+            id: ROAN_WORKERS_SETTINGS_SECTION_ID,
+            title: t('auto.components.settings.roanWorkers.title', '算力池'),
+            description: t(
+              'auto.components.settings.roanWorkers.description',
+              '只读查看调度中心的机器与槽位。'
+            ),
+            icon: Cpu,
+            searchEntries: [
+              {
+                title: t('auto.components.settings.roanWorkers.title', '算力池'),
+                description: t(
+                  'auto.components.settings.roanWorkers.description',
+                  '只读查看调度中心的机器与槽位。'
+                ),
+                keywords: ['算力池', 'ROAN', 'workers', '机器', '槽位']
+              }
+            ],
             group: 'remote'
           }
         ]

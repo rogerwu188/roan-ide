@@ -11,6 +11,7 @@ import {
   X
 } from 'lucide-react'
 import type { UpdateInstallBlocker } from '../../../../../shared/updater/update-status-types'
+import { OfficialInstallerButton } from './OfficialInstallerButton'
 import { Button } from '../../ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 
@@ -80,10 +81,11 @@ export function UpdateErrorCardContent({
   detail,
   releaseUrl,
   manualLabel,
+  version,
   primaryAction,
   footnote,
   onClose
-}: UpdateErrorCardModel & { onClose: () => void }) {
+}: UpdateErrorCardModel & { version?: string; onClose: () => void }) {
   const t = useTranslate()
   // Lead with the summary; raw diagnostics stay collapsed.
   const [showDetails, setShowDetails] = useState(false)
@@ -196,7 +198,11 @@ export function UpdateErrorCardContent({
       ) : null}
 
       <div className="flex flex-col gap-2">
-        <div className={compactActions ? 'flex justify-end gap-2 *:flex-none' : 'flex gap-2'}>
+        <div
+          className={
+            compactActions ? 'flex flex-wrap justify-end gap-2 *:flex-none' : 'flex flex-wrap gap-2'
+          }
+        >
           {compactActions && deferButton}
           {primaryAction && (
             <ActionButton
@@ -206,7 +212,8 @@ export function UpdateErrorCardContent({
             />
           )}
           {!compactActions && deferButton}
-          {releaseUrl && (
+          {releaseUrl && !manualLabel && <OfficialInstallerButton key={version} version={version} />}
+          {releaseUrl && manualLabel && (
             <Button
               variant="outline"
               size="sm"
@@ -217,7 +224,7 @@ export function UpdateErrorCardContent({
               }}
               className="flex-1"
             >
-              {manualLabel ?? t('auto.components.UpdateCard.47126bcf57', 'Download Manually')}
+              {manualLabel}
             </Button>
           )}
         </div>

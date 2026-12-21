@@ -1,5 +1,14 @@
 import React, { useCallback, useRef, useState } from 'react'
-import { FolderPlus, Plus } from 'lucide-react'
+import { ChevronDown, FolderPlus, Plus } from 'lucide-react'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger
+} from '@/components/ui/dialog'
+import { RoanProjectCreate } from '@/components/roan/RoanProjectSelect'
+import { roanUi } from '@/components/roan/roan-ui-state'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
@@ -24,9 +33,8 @@ function AddProjectButton({
   preserveWorkspaceBoardOpen: boolean
   onMenuOpenChange?: (open: boolean) => void
 }): React.JSX.Element {
-  const t = useTranslate()
   const openModal = appStoreActions.openModal
-  const label = t('auto.components.sidebar.SidebarHeader.addProject', 'Add project')
+  const label = '本地项目菜单'
   const handleOpenEntryRequest = useCallback(
     (entryRequest: AddRepoDialogEntryRequest) => {
       openModal('add-repo', { entryRequest })
@@ -52,9 +60,41 @@ function AddProjectButton({
         aria-label={label}
         data-workspace-board-preserve-open={preserveWorkspaceBoardOpen ? '' : undefined}
       >
-        <FolderPlus className="size-3.5" strokeWidth={2.25} />
+        <ChevronDown className="size-3.5" strokeWidth={2.25} />
       </Button>
     </AddProjectMenu>
+  )
+}
+
+function NewRoanProjectButton(): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          title="新建调度中心项目"
+          aria-label="新建调度中心项目"
+          className="text-muted-foreground"
+        >
+          <FolderPlus className="size-3.5" strokeWidth={2.25} />
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogTitle>新建调度中心项目</DialogTitle>
+        <DialogDescription>在工作台归集任务，不创建本地目录。</DialogDescription>
+        <RoanProjectCreate
+          onCancel={() => setOpen(false)}
+          onCreated={() => {
+            setOpen(false)
+            roanUi.selectTask(null)
+            roanUi.openPanel('tasks')
+          }}
+        />
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -74,6 +114,7 @@ function NewWorkspaceButton({
   const label = t('auto.components.sidebar.SidebarHeader.92154beb7e', 'New workspace')
 
   const handleCreateWorkspace = useCallback(() => {
+    roanUi.closePanel()
     if (projectScoped && openProjectWindowCreateComposer('sidebar')) {
       return
     }
@@ -147,7 +188,7 @@ export function SidebarHeaderActions({
   )
 
   return (
-    <div className="flex shrink-0 items-center gap-1" data-sidebar-header-actions="">
+    <div className="flex shrink-0 items-center gap-0.5" data-sidebar-header-actions="">
       <div
         ref={activityOptionsTarget}
         // The inbox adds Mark all read beside its options, so its slot grows with them.
@@ -187,6 +228,7 @@ export function SidebarHeaderActions({
             </div>
           )}
           {activityBell}
+          {hideAddProject || agentsViewActive ? null : <NewRoanProjectButton />}
           <NewWorkspaceButton
             preserveWorkspaceBoardOpen
             projectScoped={projectScoped}

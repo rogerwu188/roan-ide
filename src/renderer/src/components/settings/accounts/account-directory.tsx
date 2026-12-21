@@ -17,6 +17,7 @@ import { appStoreActions } from '@/store/actions'
 import { HostAccountSignInPrompt } from './sign-in/HostAccountSignInPrompt'
 import { CodexLoginLinkNotice } from './codex/CodexLoginLinkNotice'
 import type { AccountsPaneSectionModel } from './accounts-pane-types'
+import { RoanPoolOverview } from './roan/roan-pool-accounts'
 
 function revealHeader(group: HTMLElement | null, focus: boolean) {
   requestAnimationFrame(() => {
@@ -159,6 +160,12 @@ export function AccountDirectory({
           </span>
         )}
       </div>
+      {model.roanPool && <RoanPoolOverview pool={model.roanPool} />}
+      {model.isRemoteAccountScope && (
+        <p className="py-2 text-settings-detail text-muted-foreground">
+          SSH 工作区使用远端账户和模型。不会注入本机凭据或本机算力池设置。
+        </p>
+      )}
       {location}
       <AccountSwitchingBehavior model={model} automaticSwitching={automaticSwitching} />
       {model.isRemoteAccountScope ? (
@@ -219,7 +226,9 @@ export function AccountDirectory({
         </div>
       )}
       <AccountQuery value={filter}>
-        <ProviderDirectory value={{ expanded, reveal, all, searchingSettings, controls }}>
+        <ProviderDirectory
+          value={{ expanded, reveal, all, searchingSettings, controls, pool: !!model.roanPool }}
+        >
           <SettingsGroup bodyRef={body} className="not-has-[[data-provider-result]]:hidden">
             {children}
             {!filter && !searchingSettings && (

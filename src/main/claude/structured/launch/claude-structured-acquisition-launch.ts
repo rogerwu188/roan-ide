@@ -1,4 +1,11 @@
 import type { ClaudeNamingGeneration } from '../../conversation-naming/claude-naming-generation'
+import { claudeChatConnectionOpener } from '../../relay/claude-kept-agent-connection'
+import {
+  openClaudeStreamJsonConnection,
+  type ClaudeStreamJsonConnectionHandlers
+} from '../../claude-stream-json-connection'
+import { claudePoolEnv, desktopPoolAccount, poolConnections } from '../../../roan/roan-pool-launch'
+import { withClaudeConfigDirEnv } from './claude-config-dir-pin'
 import { claudeProviderHandle } from '../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle-encoding'
 import { AgentSessionAcquisitionExitUnprovenError } from '../../../native-chat/agent-session-wire/acquisition/structured-agent-session-acquisition-errors'
 import {
@@ -40,6 +47,45 @@ import {
 
 export type ClaudeAcquisitionLaunch = ClaudeStructuredLaunch & {
   savedOptions: Omit<ClaudeStructuredSpawnOptions, 'sdkOptions'>
+}
+
+export async function prepareClaudeConnection(
+  input: StructuredAgentSessionAcquireInput,
+  deps: ClaudeStructuredSessionAdapterDeps,
+  launch: ClaudeAcquisitionLaunch
+) {
+  const pool = await desktopPoolAccount('claude', input, Boolean(launch.configuredProgram))
+  if (pool) {
+    const { model: _model, ...extraArgs } = launch.options.extraArgs ?? {}
+    launch.options = { ...launch.options, model: 'auto', extraArgs }
+    launch.savedOptions.options.set('model', 'auto')
+    launch.env = { ...launch.env, ANTHROPIC_BASE_URL: `${pool.baseUrl}/v1/anthropic` }
+  }
+  // Credentialed connections must never be shared or kept by the daemon.
+  const open = pool
+    ? (deps.openConnection ?? openClaudeStreamJsonConnection)
+    : claudeChatConnectionOpener(input.identity.sessionId, deps.openConnection, launch)
+  return async (handlers: ClaudeStreamJsonConnectionHandlers) => {
+    const childEnv = {
+      env: withClaudeConfigDirEnv(launch.env, launch.claudeConfigDir),
+      ...(launch.envToDelete ? { envToDelete: launch.envToDelete } : {})
+    }
+    const connection = await open(
+      {
+        pathToClaudeCodeExecutable: launch.pathToClaudeCodeExecutable,
+        prefixArgs: launch.prefixArgs,
+        options: launch.options,
+        cwd: launch.cwd,
+        ...(launch.beforeSpawn ? { beforeSpawn: launch.beforeSpawn } : {}),
+        ...(pool ? claudePoolEnv(childEnv, pool) : childEnv)
+      },
+      handlers
+    )
+    if (pool) {
+      poolConnections.add(connection)
+    }
+    return connection
+  }
 }
 
 export async function resolveClaudeAcquisitionLaunch(args: {

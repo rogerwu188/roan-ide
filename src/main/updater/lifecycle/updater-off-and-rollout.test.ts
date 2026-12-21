@@ -68,15 +68,7 @@ describe('updater off/team-disable cancellation and rollout-flags polling', () =
     vi.useRealTimers()
   })
 
-  it('cancels an in-flight preflight check when automatic updates are turned off', async () => {
-    let resolvePreflight!: (value: { state: 'ready'; tags: string[] }) => void
-    fetchNewerReleaseTagsWithReadiness.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolvePreflight = resolve
-        })
-    )
-
+  it('cancels an in-flight check when automatic updates are turned off', async () => {
     let mode: AutomaticUpdateMode = 'notify'
     const updater = new UpdaterSetup()
     updater.setupAutoUpdater(null, {
@@ -84,25 +76,16 @@ describe('updater off/team-disable cancellation and rollout-flags polling', () =
       getLastUpdateCheckAt: Date.now
     })
 
+    // ROAN: 更新源固定为自有 generic feed，没有异步 preflight；取消发生在发起 checkForUpdates 之前。
     updater.checkForUpdates()
     mode = 'off'
     updater.applyAutomaticUpdatesSetting()
-
-    resolvePreflight({ state: 'ready', tags: ['v1.1.0'] })
     await vi.advanceTimersByTimeAsync(0)
 
     expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled()
   })
 
-  it('cancels an in-flight preflight check when team policy disables updates', async () => {
-    let resolvePreflight!: (value: { state: 'ready'; tags: string[] }) => void
-    fetchNewerReleaseTagsWithReadiness.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolvePreflight = resolve
-        })
-    )
-
+  it('cancels an in-flight check when team policy disables updates', async () => {
     let policy: TeamUpdatePolicy | undefined
     let onPolicyChanged: (() => void) | undefined
     const updater = new UpdaterSetup()
@@ -118,8 +101,6 @@ describe('updater off/team-disable cancellation and rollout-flags polling', () =
     updater.checkForUpdates()
     policy = { orgIds: ['org-1'], disableUpdates: true }
     onPolicyChanged?.()
-
-    resolvePreflight({ state: 'ready', tags: ['v1.1.0'] })
     await vi.advanceTimersByTimeAsync(0)
 
     expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled()

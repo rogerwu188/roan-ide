@@ -83,10 +83,17 @@ export function registerPluginMarketplaceHandlers(
   approveConsent: PluginApproveConsent,
   ipc: IpcHandleRegistrar = ipcMain
 ): void {
+  const canBrowse = (): boolean =>
+    getSettings().pluginSystemEnabled === true && services.marketplace.canBrowse()
+  const requireMarketplace = (): void => {
+    if (!canBrowse()) {
+      throw new Error('插件市场未开启')
+    }
+  }
   // Why cached only: this runs on every file open, which must never wait on a catalog fetch.
   ipc.handle('plugins:suggestForFileType', async (_event, fileType: unknown, purpose: unknown) => {
     const parsed = pluginFileTypeSchema.safeParse(fileType)
-    if (!parsed.success) {
+    if (!parsed.success || !canBrowse()) {
       return null
     }
     return findPluginFileTypeSuggestion({
@@ -100,11 +107,10 @@ export function registerPluginMarketplaceHandlers(
   const refreshStaleCatalogs = createStaleMarketplaceRefresh(services.marketplace)
   // Startup defers the official seed; a marketplace view must not wait for that timer.
   const ensureOfficialSeed = async (waitForRefresh: boolean): Promise<void> => {
-    if (getSettings().pluginSystemEnabled !== true) {
+    if (!canBrowse()) {
       return
     }
     void services.marketplace.seedOfficialSource().catch(() => undefined)
-    void services.marketplace.seedCommunitySource().catch(() => undefined)
     // Why: browsing a catalog is what keeps it current when nothing is installed from one.
     const refresh = refreshStaleCatalogs(PLUGIN_AUTO_UPDATE_INTERVAL_MS).catch(() => undefined)
     // Why: theme and language reads must not wait on a refresh of some other stale source.
@@ -126,18 +132,21 @@ export function registerPluginMarketplaceHandlers(
   }
   ipc.handle('plugins:listMarketplaces', async (_event, args: unknown) => {
     await ensureOfficialSeed(listMarketplaceSchema.parse(args).waitForRefresh === true)
-    return services.marketplace.listSources()
+    return canBrowse() ? services.marketplace.listSources() : []
   })
   ipc.handle('plugins:addMarketplace', async (_event, args: unknown) => {
+    requireMarketplace()
     const source = pluginMarketplaceGitSourceSchema.parse(args)
     return services.marketplace.addSource(source)
   })
   ipc.handle('plugins:removeMarketplace', async (_event, args: unknown) => {
+    requireMarketplace()
     const { sourceId } = removeMarketplaceSchema.parse(args)
     await services.marketplace.removeSource(sourceId)
     return services.marketplace.listSources()
   })
   ipc.handle('plugins:refreshMarketplaces', async (_event, args: unknown) => {
+    requireMarketplace()
     const { sourceId } = refreshMarketplaceSchema.parse(args ?? {})
     return sourceId
       ? [await services.marketplace.refreshSource(sourceId)]
@@ -145,13 +154,15 @@ export function registerPluginMarketplaceHandlers(
   })
   ipc.handle('plugins:listMarketplacePlugins', async (_event, args: unknown) => {
     await ensureOfficialSeed(listMarketplaceSchema.parse(args).waitForRefresh === true)
-    return (await services.marketplace.listPlugins()).map(pluginViewListing)
+    return canBrowse() ? (await services.marketplace.listPlugins(true)).map(pluginViewListing) : []
   })
   ipc.handle('plugins:previewMarketplacePlugin', async (_event, args: unknown) => {
+    requireMarketplace()
     const parsed = marketplacePluginSchema.parse(args)
     return services.installer.preview(parsed.marketplaceSourceId, parsed.pluginKey)
   })
   ipc.handle('plugins:installMarketplacePlugin', async (_event, args: unknown) => {
+    requireMarketplace()
     const { enableIfData, expectedFingerprint, fromInstallLink, ...identity } =
       installMarketplacePluginSchema.parse(args)
     return installCatalogReleaseWithApproval({
@@ -187,10 +198,8 @@ export function registerPluginMarketplaceHandlers(
     (): Promise<PluginUpdateReviewNotice[]> => services.reviewNotices?.take() ?? Promise.resolve([])
   )
   // Why never rejects: counts are decoration; a failure just hides them.
-  ipc.handle(
-    'plugins:getInstallCounts',
-    (): Promise<Record<string, number>> =>
-      services.installStats?.getInstallCounts().catch(() => ({})) ?? Promise.resolve({})
+  ipc.handle('plugins:getInstallCounts', async (): Promise<Record<string, number>> =>
+    canBrowse() ? (services.installStats?.getInstallCounts().catch(() => ({})) ?? {}) : {}
   )
   ipc.handle('plugins:getRollbackVersion', (_event, args: unknown) => {
     const { pluginKey } = installedPluginSchema.parse(args)

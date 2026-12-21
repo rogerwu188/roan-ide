@@ -5,6 +5,7 @@ export type UpdateStatusLine =
   | { kind: 'none' }
   | { kind: 'checking' }
   | { kind: 'up-to-date' }
+  | { kind: 'check-failed' }
   | { kind: 'release-not-ready' }
   | { kind: 'held'; version: string; availableAt: number }
   | { kind: 'held-ready'; version: string }
@@ -129,6 +130,15 @@ function getPrimaryModel(
         notesVersion: null
       }
     case 'not-available': {
+      // ROAN: 断网/404/超时的检查失败被静默成「暂时无法检查更新」灰字。
+      if (status.checkFailed) {
+        return {
+          line: { kind: 'check-failed' },
+          action: act('check'),
+          details: null,
+          notesVersion: null
+        }
+      }
       if (status.unsupportedSystemUpdate) {
         return {
           line: { kind: 'unsupported-system' },
@@ -165,7 +175,7 @@ function getPrimaryModel(
       return {
         line: { kind: 'available', version: status.version },
         // A package manager owns this install, so the only useful action is another check.
-        action: act(status.externallyManaged ? 'check' : 'download'),
+        action: act(status.externallyManaged || status.manualMacUpdate ? 'check' : 'download'),
         details: status.externallyManaged ? 'externally-managed' : null,
         notesVersion: notesFor(status, status.version)
       }

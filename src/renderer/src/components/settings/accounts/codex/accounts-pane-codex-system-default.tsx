@@ -92,7 +92,10 @@ export function renderCodexSystemDefaultButton(
         )
       }
       selectDisabled={
-        model.codexAccountsLoaded === false || codexAction !== 'idle' || accountRuntimeUnavailable
+        model.roanPool?.selectionLocked ||
+        model.codexAccountsLoaded === false ||
+        codexAction !== 'idle' ||
+        accountRuntimeUnavailable
       }
     />
   )

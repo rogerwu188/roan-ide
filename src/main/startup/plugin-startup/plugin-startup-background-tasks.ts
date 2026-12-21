@@ -20,6 +20,7 @@ export function createOfficialMarketplaceSeedRequester(input: {
     void ensureMarketplaceServices()
       .then(({ marketplace }) => {
         if (
+          !marketplace.canBrowse() ||
           !isPluginSystemEffectivelyEnabled(store.getSettings()) ||
           core.ensurePluginMarketplaceServices !== ensureMarketplaceServices
         ) {

@@ -1,4 +1,5 @@
 import '../../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
+import { poolConnections } from '../../../roan/roan-pool-launch'
 import { AgentSessionAcquisitionRefusal } from '../../../native-chat/agent-session-wire/providers/structured-agent-session-adapter-errors'
 import {
   providerDiagnostic,
@@ -113,6 +114,7 @@ export async function openCodexThread(
   const threadSettings = {
     cwd: launch.cwd,
     ...launch.permissionPolicy,
+    ...(poolConnections.has(connection) ? { model: 'auto', modelProvider: 'roan' } : {}),
     ...(Object.keys(config).length > 0 ? { config } : {})
   }
   const startThread = (): Promise<unknown> => {

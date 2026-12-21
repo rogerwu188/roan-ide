@@ -1,15 +1,6 @@
-import { toast } from 'sonner'
-import { translate } from '@/i18n/i18n'
 import type { UpdateCheckOptions } from '../../../../../shared/updater/update-status-types'
 
-/** Starts an updater check from About; a rejected request is reported instead of being dropped. */
+/** ROAN: 检查更新失败（断网/404/超时）一律静默，绝不弹错误框；状态在设置页「关于」里以灰字显示。 */
 export function runUpdateCheck(options?: UpdateCheckOptions): void {
-  void window.api.updater.check(options).catch((error: unknown) => {
-    toast.error(
-      translate('auto.components.UpdateCard.checkFailed', 'Could not check for updates.'),
-      {
-        description: error instanceof Error ? error.message : String(error)
-      }
-    )
-  })
+  void window.api.updater.check(options).catch(() => {})
 }

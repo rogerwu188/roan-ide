@@ -29,7 +29,7 @@ const ACTION_ITEMS: readonly {
   {
     action: 'browse',
     Icon: FolderOpen,
-    label: (t) => t('auto.components.sidebar.AddProjectMenu.browseFolder', 'Browse folder…'),
+    label: () => '打开本地文件夹…',
     showShortcut: true
   },
   {
@@ -40,8 +40,7 @@ const ACTION_ITEMS: readonly {
   {
     action: 'create',
     Icon: Plus,
-    label: (t) =>
-      t('auto.components.sidebar.AddProjectMenu.createNewProject', 'Create new project…')
+    label: () => '新建本地文件夹…'
   }
 ]
 
@@ -142,7 +141,7 @@ export function AddProjectMenuOpenContent({
         )}
       >
         <span className="shrink-0 text-2xs font-semibold text-muted-foreground select-none">
-          {t('auto.components.sidebar.SidebarHeader.addProject', 'Add project')}
+          工作区文件夹
         </span>
         <AddProjectHostSubmenu
           hostSelection={hostSelection}

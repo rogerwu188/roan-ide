@@ -98,6 +98,8 @@ export type UpdateStatus = (
       /** Linux only: a package manager owns this install, so ROAN IDE cannot apply the update itself.
        *  Additive and optional — older clients simply keep offering their own download. */
       externallyManaged?: boolean
+      /** Desktop only. An offer that must not enter Squirrel's ZIP or restart flow. */
+      manualMacUpdate?: boolean
     }
   | {
       state: 'not-available'
@@ -106,6 +108,8 @@ export type UpdateStatus = (
       delayedUpdate?: DelayedUpdate
       /** Optional so older paired clients keep rendering "up to date". */
       unsupportedSystemUpdate?: UnsupportedSystemUpdate
+      /** ROAN: 检查失败（断网/404/超时）被静默处理，界面显示「暂时无法检查更新」。 */
+      checkFailed?: true
     }
   | { state: 'downloading'; percent: number; version: string; activeNudgeId?: string }
   | {

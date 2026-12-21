@@ -27,7 +27,7 @@ import {
 import { ProjectSecretRow } from './ProjectSecretRow'
 import { useProjectSecretsState } from './use-project-secrets-state'
 
-const SECRETS_DOCS_URL = 'https://ide.roan.life/docs/model/secrets-and-environment'
+const SECRETS_DOCS_URL = 'https://agents.roan.life/v1/ide/downloads'
 
 type ProjectSecretsSectionProps = {
   project: Project | null

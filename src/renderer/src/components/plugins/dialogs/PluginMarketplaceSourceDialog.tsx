@@ -1,3 +1,4 @@
+import { isOrcaCatalog } from '../../../../../shared/plugins/catalog/plugin-marketplace'
 import { useRef, useState } from 'react'
 import { Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import type { PluginMarketplaceHostSourceState } from '../../../../../preload/api/plugins/plugin-host-api'
@@ -222,8 +223,9 @@ export function PluginMarketplaceSourceDialog({
                     className="flex items-start gap-3 px-3.5 py-3 [&+&]:border-t [&+&]:border-border/60"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">
-                        {source.marketplace?.name ?? source.source.url}
+                      <p className="break-all text-sm font-medium">
+                        {source.marketplace?.name ??
+                          (isOrcaCatalog(source.source) ? 'Orca（第三方）' : source.source.url)}
                         {source.managed ? (
                           <Badge variant="outline" className="ml-2 align-middle">
                             {managedCatalogLabel(source.managedByTeams ?? [], t)}
@@ -283,7 +285,7 @@ export function PluginMarketplaceSourceDialog({
                     >
                       <RefreshCw className={refreshing ? 'animate-spin' : undefined} />
                     </Button>
-                    {!source.official && !source.managed ? (
+                    {!source.official && !source.managed && !isOrcaCatalog(source.source) ? (
                       <Button
                         variant="ghost"
                         size="icon-xs"

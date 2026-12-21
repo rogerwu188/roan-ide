@@ -156,6 +156,10 @@ export async function fetchPluginKillList(
   fetcher: typeof fetch = fetch,
   url = PLUGIN_KILL_LIST_URL
 ): Promise<PluginKillList> {
+  if (url === PLUGIN_KILL_LIST_URL) {
+    // ROAN: 不请求 Orca 的插件安全清单接口（ide.roan.life 不存在）；直接返回空清单。
+    return emptyKillList()
+  }
   const json = await fetchBoundedJson(fetcher, url, {
     label: 'plugin kill-list',
     maxBytes: PLUGIN_KILL_LIST_DOWNLOAD_LIMIT,

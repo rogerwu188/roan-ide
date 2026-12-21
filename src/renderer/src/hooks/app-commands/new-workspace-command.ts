@@ -8,7 +8,7 @@ import type { WorkspaceCreationTargetHint } from '@/lib/workspace/creation/proje
 import { getLinearIssueWorkspaceName } from '../../../../shared/workspace/naming/workspace-name'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
 import type { AppState } from '../../store/types'
-import { openRoanNewTask } from '@/components/roan/RoanRoot'
+import { getRoanUiState, roanUi } from '@/components/roan/roan-ui-state'
 
 type NewWorkspaceShortcutModalData = {
   telemetrySource: 'shortcut'
@@ -67,7 +67,7 @@ export function buildNewWorkspaceShortcutModalData(
     ...(scopedWindowSeed ? scopedWindowSeed : undefined),
     telemetrySource: 'shortcut',
     prefilledName: getLinearIssueWorkspaceName(linearIssue),
-    // Cmd+N from a Linear issue mirrors its Start-workspace action with source context.
+    // Preserve the Linear issue when starting a workspace from the keyboard.
     linkedWorkItem: buildLinearWorkspaceSource(linearIssue)
   }
 }
@@ -87,9 +87,10 @@ export function openNewWorkspaceFromShortcut(
       >
     >
 ): void {
-  // ROAN IDE：⌘N / Ctrl+N 固定打开「新建任务」并直接派到算力池，不再走本地新建工作区向导。
-  if (state.activeModal === 'new-workspace-composer') {
+  const ui = getRoanUiState()
+  if (state.activeModal !== 'none' || ui.newTask.open || ui.loginOpen) {
     return
   }
-  openRoanNewTask()
+  roanUi.closePanel()
+  state.openModal('new-workspace-composer', buildNewWorkspaceShortcutModalData(state))
 }

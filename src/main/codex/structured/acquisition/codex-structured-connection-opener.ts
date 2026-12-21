@@ -3,6 +3,13 @@ import {
   spawnRelayedCodexAppServerConnection
 } from '../../app-server/codex-app-server-connection'
 import { codexLaunchToolsKey } from '../../app-server/codex-app-server-relay'
+import { withLaunchModel } from '../launch/codex-structured-launch-resolution'
+import {
+  codexPoolLaunch,
+  desktopPoolAccount,
+  poolConnections
+} from '../../../roan/roan-pool-launch'
+import type { StructuredAgentSessionAcquireInput } from '../../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
 import {
   reportCodexServerLaunch,
   reportCodexSharedServerProblem,
@@ -35,6 +42,40 @@ import type {
 type CodexConnectionOpen = NonNullable<CodexStructuredSessionAdapterDeps['openConnection']>
 
 const sharedOpeners = new WeakSet<CodexConnectionOpen>()
+
+export async function prepareCodexConnection(
+  input: StructuredAgentSessionAcquireInput,
+  deps: CodexStructuredSessionAdapterDeps,
+  resolved: CodexStructuredLaunch,
+  attempt: { readonly cancelled: boolean }
+) {
+  const pool = await desktopPoolAccount('codex', input, Boolean(resolved.customCommand))
+  const launch = withLaunchModel(resolved, pool ? { model: 'auto' } : input.options)
+  const open = pool
+    ? (deps.openConnection ?? spawnCodexAppServerConnection)
+    : codexConnectionOpener(deps, input.identity.sessionId, launch, {
+        attempt,
+        signal: input.signal
+      })
+  const connect = async (handlers: Parameters<CodexConnectionOpen>[1]) => {
+    const connection = await open(
+      {
+        command: launch.command,
+        args: launch.args,
+        cwd: launch.cwd,
+        ...(launch.env ? { env: launch.env } : {}),
+        ...(launch.envToDelete ? { envToDelete: launch.envToDelete } : {}),
+        ...(pool ? codexPoolLaunch(launch, pool) : {})
+      },
+      handlers
+    )
+    if (pool) {
+      poolConnections.add(connection)
+    }
+    return connection
+  }
+  return { launch, connect, open }
+}
 
 /** A shared server is many chats' process, so no one chat's recovery may ever signal it. */
 export function opensSharedCodexServer(open: CodexConnectionOpen): boolean {

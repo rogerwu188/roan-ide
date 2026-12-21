@@ -9,7 +9,11 @@ import {
 import { getReleaseNotesUrlForVersion } from '../../../../../shared/updater/release-channel'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
-import { updaterMessageText } from '@/app-shell/updates/updater-message-copy'
+import { roanUpdateFailureHint } from '../../../../../shared/updater/roan-update'
+import {
+  hasTranslatedUpdaterMessage,
+  updaterMessageText
+} from '@/app-shell/updates/updater-message-copy'
 import { isHttp2ProtocolError } from './update-card-visibility'
 
 export function buildUpdateCardErrorModel(
@@ -55,10 +59,7 @@ export function buildUpdateCardErrorModel(
       variant: 'waiting',
       title: t('updates.installOnQuit.title', 'Update ready to install'),
       summary: t('updates.installOnQuit.summary', 'Quit ROAN IDE. Reopen after installation.'),
-      // Coded messages are retry instructions with no cause; only uncoded host text is a diagnostic.
-      detail:
-        installError ??
-        (status.state === 'error' && !status.messageCode ? status.message : undefined),
+      detail: status.state === 'error' ? roanUpdateFailureHint(status.message) : undefined,
       compactActions: true,
       primaryAction: {
         label: t('updates.installOnQuit.quit', 'Quit ROAN IDE'),
@@ -85,7 +86,9 @@ export function buildUpdateCardErrorModel(
       : null
   }
   // Raw checks below match the host's English; display text translates known codes.
-  const message = updaterMessageText(status)
+  const message = hasTranslatedUpdaterMessage(status)
+    ? updaterMessageText(status)
+    : roanUpdateFailureHint(status.message)
   if (status.installBlock && status.retryAction === 'install' && status.retryable !== false) {
     return {
       variant: 'waiting',
@@ -109,7 +112,7 @@ export function buildUpdateCardErrorModel(
     return {
       title: t('auto.components.UpdateCard.4cf109845a', 'Update Error'),
       summary: message,
-      detail: installError ?? message,
+      detail: installError ?? undefined,
       releaseUrl: isLocalBuild
         ? undefined
         : getReleaseNotesUrlForVersion(status.version ?? cachedVersion),
@@ -201,13 +204,7 @@ export function buildUpdateCardErrorModel(
     title: cachedVersion
       ? t('auto.components.UpdateCard.4cf109845a', 'Update Error')
       : t('auto.components.UpdateCard.updateCheckFailed', 'Update Check Failed'),
-    summary:
-      cachedVersion && status.retryable === false
-        ? message
-        : cachedVersion
-          ? t('auto.components.UpdateCard.updateIncomplete', 'Could not complete the update.')
-          : t('auto.components.UpdateCard.checkFailed', 'Could not check for updates.'),
-    detail: message,
+    summary: cachedVersion ? message : '暂时无法检查更新，请稍后重试。',
     releaseUrl: getReleaseNotesUrlForVersion(cachedVersion),
     primaryAction:
       cachedVersion && status.retryable !== false

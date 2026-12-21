@@ -39,8 +39,20 @@ export function agentPickerModelCatalogReads(
       signal: AbortSignal,
       relist = false,
       selectedModel?: string
-    ) =>
-      cliDiscoveryRuntime && agentPickerListsCliModels(entry)
+    ) => {
+      // A legacy host may reject both relist and waitForListing on the first read.
+      if (relist && entry.agent === 'codex' && target) {
+        const supported = await structuredAgentSessionHostSupports(
+          target,
+          AGENT_SESSION_MODEL_CATALOG_RELIST_RUNTIME_CAPABILITY
+        )
+        return readModelMenuCatalog(
+          { ...input, target, agent: entry.agent, relist: supported },
+          supported,
+          signal
+        )
+      }
+      return cliDiscoveryRuntime && agentPickerListsCliModels(entry)
         ? readAgentPickerCliModelCatalog(entry.agent, cliDiscoveryRuntime)
         : !target
           ? undefined
@@ -82,7 +94,8 @@ export function agentPickerModelCatalogReads(
                 },
                 waitForListing,
                 signal
-              ),
+              )
+    },
     canDiscoverEfforts,
     refreshOnInvalidation: (entry: Pick<AgentPickerEntry, 'agent'>) =>
       !!target &&

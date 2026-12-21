@@ -48,6 +48,7 @@ type RegisterAppMenuOptions = AppMenuQuitHandlers & {
   ) => boolean
   // app.name stays stable for Keychain; menus use the per-branch development label.
   appMenuLabel?: string
+  onOpenNewWorkspace: () => void
   onRoanNewTask?: () => void
   onRoanOpenTab?: (tab: 'tasks' | 'workers' | 'settings') => void
   onRoanLogout?: () => void
@@ -307,10 +308,14 @@ function buildAndApplyMenu(options: RegisterAppMenuOptions): void {
     label: 'ROAN',
     submenu: [
       {
-        label: '新建任务',
-        accelerator: 'CmdOrCtrl+N',
+        ...shortcutHint('新建任务', 'roan.newTask'),
         click: () => options.onRoanNewTask?.()
       },
+      {
+        ...shortcutHint('新建工作区', 'workspace.create'),
+        click: () => options.onOpenNewWorkspace()
+      },
+      { type: 'separator' },
       { label: '任务列表', click: () => options.onRoanOpenTab?.('tasks') },
       { label: '算力池', click: () => options.onRoanOpenTab?.('workers') },
       { type: 'separator' },

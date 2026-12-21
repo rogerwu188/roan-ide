@@ -1,3 +1,4 @@
+import { NativeChatAccountChoice } from '../pane/actions/NativeChatAccountChoice'
 import { getProviderDisplayName } from '../../../../../shared/agent-usage/display/usage-provider-windows'
 import { useState } from 'react'
 import { X } from 'lucide-react'
@@ -67,6 +68,11 @@ function UsageDialog({
           </DialogClose>
         </div>
         <div className="scrollbar-sleek min-h-0 overflow-y-auto">
+          <NativeChatAccountChoice
+            provider={request.provider}
+            target={request.target}
+            close={closeModal}
+          />
           <NativeChatAccountUsageCard
             provider={request.provider}
             result={usage.result}

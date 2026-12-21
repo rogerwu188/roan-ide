@@ -11,6 +11,7 @@ export const getPluginsPaneSearchEntries = createLocalizedCatalog((): SettingsSe
       'Install and manage ROAN IDE plugins.'
     ),
     keywords: [
+      '插件市场 Orca',
       translate('auto.components.settings.plugins.search.install', 'install plugin'),
       translate('auto.components.settings.plugins.search.permissions', 'plugin permissions'),
       translate('auto.components.settings.plugins.search.logs', 'plugin logs'),

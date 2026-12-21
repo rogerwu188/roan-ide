@@ -217,7 +217,7 @@ export function resolveWindowShortcutAction(
     return { type: 'toggleQuickOpen' }
   }
 
-  // Route workspace-create through main so contentEditable/browser guests cannot bypass it. Keep Shift for the former Create-from chord.
+  // Keep workspace creation on the existing window and guest command path.
   if (keybindingMatchesAction('workspace.create', input, platform, keybindings, options)) {
     return { type: 'openNewWorkspace' }
   }

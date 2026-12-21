@@ -29,7 +29,7 @@ import {
 } from '../../window/app-window-registry'
 import {
   routeMenuZoomToFocusedWindow,
-  sendToAllFullWindows,
+  sendToMainWindow,
   sendToFocusedFullWindow,
   sendToSenderWindow
 } from '../../window/app-window-routing'
@@ -313,14 +313,19 @@ export async function initializeMainProcessI18nAndMenu(): Promise<void> {
     },
     getWindowMenuState: buildWindowMenuState,
     getKeybindings: () => state.core.keybindings?.getOverrides(),
+    onOpenNewWorkspace: () => {
+      if (!sendToFocusedFullWindow('ui:openNewWorkspace')) {
+        sendToMainWindow('ui:openNewWorkspace')
+      }
+    },
     onRoanNewTask: () => {
       if (!sendToFocusedFullWindow('ui:roanNewTask')) {
-        sendToAllFullWindows('ui:roanNewTask')
+        sendToMainWindow('ui:roanNewTask')
       }
     },
     onRoanOpenTab: (tab) => {
       if (!sendToFocusedFullWindow('ui:roanOpenTab', tab)) {
-        sendToAllFullWindows('ui:roanOpenTab', tab)
+        sendToMainWindow('ui:roanOpenTab', tab)
       }
     },
     onRoanLogout: () => {

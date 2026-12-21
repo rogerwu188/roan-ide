@@ -62,6 +62,13 @@ export function UpdateCardStateContent({
     )
   }
   if (status.state === 'not-available') {
+    if (status.checkFailed) {
+      return (
+        <div role="status" className="p-4 text-sm text-muted-foreground">
+          暂时无法检查更新，请稍后重试。
+        </div>
+      )
+    }
     const unsupported = status.unsupportedSystemUpdate
     return (
       <UpdateCheckFeedback
@@ -94,7 +101,13 @@ export function UpdateCardStateContent({
     )
   }
   if (errorCard) {
-    return <UpdateErrorCardContent {...errorCard} onClose={onCollapse} />
+    return (
+      <UpdateErrorCardContent
+        {...errorCard}
+        version={'version' in status ? status.version : undefined}
+        onClose={onCollapse}
+      />
+    )
   }
   if (status.state === 'downloaded') {
     if (status.installing) {
@@ -162,7 +175,7 @@ export function UpdateCardStateContent({
   const releaseUrl = isLocalBuild
     ? undefined
     : (status.releaseUrl ?? getReleaseNotesUrlForVersion(status.version))
-  return changelog?.release ? (
+  return changelog?.release && !status.manualMacUpdate ? (
     <UpdateAvailableRichContent
       release={changelog.release}
       releasesBehind={changelog.releasesBehind}
@@ -179,6 +192,7 @@ export function UpdateCardStateContent({
     <UpdateAvailableSimpleContent
       version={status.version}
       releaseUrl={releaseUrl}
+      manualMacUpdate={status.manualMacUpdate}
       onUpdate={onUpdate}
       onClose={onDismiss}
       externallyManaged={status.externallyManaged}

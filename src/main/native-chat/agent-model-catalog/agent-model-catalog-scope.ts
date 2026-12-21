@@ -147,7 +147,8 @@ export async function resolveAgentModelCatalogScope(
   const recovering =
     !savedOnly() &&
     (resolved
-      ? deps.store.probeDue(scopeKey(resolved))
+      ? (params.agent === 'codex' && params.relistRequested()) ||
+        deps.store.probeDue(scopeKey(resolved))
       : params.relistRequested() || !deps.store.hasActiveFailure(refusedKey))
   if (recovering) {
     params.onRecover()

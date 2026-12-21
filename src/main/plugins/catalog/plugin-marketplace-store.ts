@@ -247,7 +247,10 @@ export class PluginMarketplaceStore {
         }
         ids.add(source.id)
       }
-      this.sources = parsed.sources
+      // Drop only the broken default seeded by older builds, after checking every stored identity.
+      this.sources = parsed.sources.filter(
+        ({ source }) => source.url !== 'https://ide.roan.life-plugins.git' || source.ref !== 'main'
+      )
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
         this.sources = []

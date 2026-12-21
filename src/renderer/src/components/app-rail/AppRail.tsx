@@ -1,5 +1,5 @@
 import { appStoreActions } from '@/store/actions'
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import {
   Blocks,
   BookOpen,
@@ -14,7 +14,6 @@ import { useAppStore } from '@/store/index'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useTranslate } from '@/i18n/use-translate'
 import { useHelpMenuController } from '@/components/sidebar/chrome/help-menu-controller'
-import { useSetupGuideProgressSnapshot } from '@/components/setup-guide/setup-guide-progress-snapshot'
 import { nextAppRailFocusIndex } from './app-rail-roving-focus'
 import { WORKSPACE_LIST_REGION_ID, selectAppRailAutoHide } from './app-rail-layout'
 import { AppRailFrame } from './AppRailFrame'
@@ -76,17 +75,7 @@ export function AppRail({
   const shownDestinationsKey = useAppStore(selectShownRailDestinationsKey)
   const currentDestination = useAppStore(selectCurrentRailDestination)
   const listRegionPresent = useWorkspaceListRegionPresent()
-  const setupProgress = useSetupGuideProgressSnapshot()
-  // The account menu's Milestones row and ring read the app-wide setup reading; the rail runs no setup checks itself.
-  const milestones = useMemo(
-    () =>
-      setupProgress?.ready && setupProgress.done < setupProgress.total
-        ? { done: setupProgress.done, total: setupProgress.total }
-        : null,
-    [setupProgress]
-  )
-  // Milestones sits at the top of the account menu, so Help's own list leaves it out; the menu has its own groups, so
-  // Help's rows come grouped. The rail owns the controller so its feedback dialog outlives the account menu closing.
+  // The account menu has its own groups, so Help's rows come grouped. The rail owns the controller.
   const help = useHelpMenuController(null, 'grouped')
 
   const toolbarRef = useRef<HTMLDivElement | null>(null)
@@ -425,14 +414,11 @@ export function AppRail({
           ) : null}
           <AppRailAccountMenu
             help={help}
-            milestones={milestones}
             settingsActive={settingsActive}
             onOpenSettings={openSettings}
             tabStop={tabStopItem === 'account'}
           />
         </div>
-        {/* Rendered outside the account menu so Send Feedback's dialog survives the menu closing. */}
-        {help.dialog}
       </div>
     </AppRailFrame>
   )

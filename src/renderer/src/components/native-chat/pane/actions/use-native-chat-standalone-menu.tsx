@@ -1,3 +1,4 @@
+import { NativeChatAccountChoice } from './NativeChatAccountChoice'
 import { NativeChatCliForkMenuItems } from '../../../tab-bar/session-actions/NativeChatCliForkMenuItems'
 import { AgentSessionContextCopyMenuItem } from '../../../terminal-pane/clipboard/AgentSessionContextCopyMenuItem'
 import { useNativeChatQuickCommandsMenu } from './use-native-chat-quick-commands-menu'
@@ -22,6 +23,12 @@ export function useNativeChatStandaloneMenu({
     sessionItems:
       pane && source ? (
         <>
+          <NativeChatAccountChoice
+            provider={source.agent}
+            target={source.target}
+            close={close}
+            menu
+          />
           {context.available ? (
             <AgentSessionContextCopyMenuItem disabled={context.pending} onSelect={context.onCopy} />
           ) : null}

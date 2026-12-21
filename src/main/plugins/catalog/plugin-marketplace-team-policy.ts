@@ -5,6 +5,7 @@ import {
 } from '../../../shared/roan-profiles/roan-cloud-team-policy'
 import {
   isOfficialMarketplaceGitSource,
+  isOrcaCatalog,
   isSameGitRepository,
   OFFICIAL_MARKETPLACE_GIT_SOURCE,
   type PluginMarketplaceGitSource
@@ -63,6 +64,9 @@ export function allowsTeamCatalogSource(
   if (capabilities?.flags[flags.plugins] === false) {
     return false
   }
+  if (isOrcaCatalog(source) && capabilities?.flags[flags.officialPlugins] === false) {
+    return false
+  }
   if (findInternalCatalog(source, capabilities)) {
     return true
   }
@@ -87,9 +91,7 @@ export class PluginMarketplaceTeamPolicy {
   }
 
   isDefaultOfficialSource(source: CatalogSource): boolean {
-    return this.getCapabilities?.()
-      ? isOfficialPluginChannel(source)
-      : isOfficialMarketplaceGitSource(source.url)
+    return isOrcaCatalog(source)
   }
 
   managedByTeams(source: CatalogSource): string[] | undefined {

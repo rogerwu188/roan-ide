@@ -2,6 +2,7 @@ import React, { Suspense, useState } from 'react'
 import { lazyWithPreload } from '@/app-shell/startup/lazy-with-retry'
 import type { Translate } from '@/i18n/use-translate'
 import { PROJECT_SETTINGS_SECTION_ID } from '../navigation/settings-navigation-types'
+import { ROAN_WORKERS_SETTINGS_SECTION_ID } from '../navigation/roan-workers-settings-section'
 import { isBotsSettingsSection } from '../bots/bot-settings-section-ids'
 import type { SettingsRenderContext } from './settings-render-context'
 
@@ -64,7 +65,13 @@ const INTERFACE_SECONDARY_SECTIONS = new Set([
   'stats'
 ])
 
-const REMOTE_SECURITY_SECTIONS = new Set(['servers', 'ssh', 'developer-permissions', 'privacy'])
+const REMOTE_SECURITY_SECTIONS = new Set([
+  'servers',
+  'ssh',
+  ROAN_WORKERS_SETTINGS_SECTION_ID,
+  'developer-permissions',
+  'privacy'
+])
 
 const LazyCapabilityGroup = lazyWithPreload(() =>
   import('./settings-capability-section-renderers').then((m) => ({
@@ -158,6 +165,7 @@ const LazyRemoteSecurityGroup = lazyWithPreload(() =>
         <>
           {m.renderServersSettingsSection(context, t)}
           {m.renderSshSettingsSection(context, t)}
+          {m.renderRoanWorkersSettingsSection(context, t)}
           {m.renderDeveloperPermissionsSettingsSection(context, t)}
           {m.renderPrivacySettingsSection(context, t)}
         </>

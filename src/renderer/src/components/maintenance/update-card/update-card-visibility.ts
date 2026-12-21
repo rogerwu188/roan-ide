@@ -53,6 +53,9 @@ export function getUpdateCardAriaLabel(status: UpdateStatus, t: Translate = tran
     case 'checking':
       return t('auto.components.UpdateCard.aria.statusChecking', 'Checking for updates')
     case 'not-available':
+      if (status.checkFailed) {
+        return '暂时无法检查更新'
+      }
       return t('auto.components.UpdateCard.aria.statusLatest', "You're on the latest version")
     case 'available':
       return t('auto.components.UpdateCard.aria.statusAvailable', 'Update available')

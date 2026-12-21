@@ -55,12 +55,11 @@ export function renderClaudeAccountRow(
     setRenameTarget,
     usageActions
   } = model
-  const isActive = providerAccountIsActiveInView(
-    account,
-    claudeAccounts,
-    accountRuntime,
-    accountVisibilityOptions
-  )
+  const isActive =
+    !model.roanPool?.loading &&
+    !model.roanPool?.failed &&
+    !model.roanPool?.claude &&
+    providerAccountIsActiveInView(account, claudeAccounts, accountRuntime, accountVisibilityOptions)
   const isReauthing = claudeAction === `reauth:${account.id}`
   const isRemoving = claudeAction === `remove:${account.id}`
   const isBusy = claudeAction !== 'idle' || accountRuntimeUnavailable
@@ -251,7 +250,7 @@ export function renderClaudeAccountRow(
         )
       }
       onSelect={selectAccount}
-      selectDisabled={isBusy}
+      selectDisabled={isBusy || model.roanPool?.selectionLocked}
       actions={
         <>
           {needsSignIn ? (

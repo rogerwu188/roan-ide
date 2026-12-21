@@ -11,6 +11,7 @@ import { sourceInstallTrustPrompt } from '../presentation/plugin-install-trust'
 import { usePluginInstallTrust } from '../state/use-plugin-install-trust'
 import { PluginRemoveDialog } from '../dialogs/PluginRemoveDialog'
 import { PluginRollbackDialog } from '../dialogs/PluginRollbackDialog'
+import { MarketplaceAccess, useMarketplacePreference } from './MarketplaceAccess'
 import { PluginsHeaderActions } from './PluginSettingsMenu'
 import { PluginSettingsOverview } from './PluginSettingsOverview'
 import { RequiredPluginWarnings } from './RequiredPluginWarnings'
@@ -344,13 +345,20 @@ export function PluginsSettingsSection({
       open={settingsMenuOpen}
       onOpenChange={setSettingsMenuOpen}
       onAdd={setInstallKind}
-      onSources={() => setSourcesOpen(true)}
+      onSources={() => {
+        if (useMarketplacePreference.getState().enabled === true) {
+          setSourcesOpen(true)
+        } else {
+          toast.message('请先开启插件市场')
+        }
+      }}
       onDevelopment={() => setDevelopmentOpen(true)}
       railPage={railPage !== undefined}
     />
   )
   const content = (
     <>
+      {featureEnabled && page.openKey === null ? <MarketplaceAccess /> : null}
       {featureEnabled && page.openKey !== null ? null : <RequiredPluginWarnings />}
       <PluginSettingsOverview
         featureEnabled={featureEnabled}

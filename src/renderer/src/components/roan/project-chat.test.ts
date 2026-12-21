@@ -1,0 +1,215 @@
+import { strict as assert } from 'node:assert'
+import { it } from 'vitest'
+import { ChatDraft, chatHeads, loadParents, matchesScope, sendOnEnter, type ChatApi } from './project-chat'
+
+const scope = { expectedOwner: 'owner-A', project: 'project-A' }
+const run = (id: string, parent?: string) => ({
+  project: scope.project, kind: 'run', status: 'queued', id, continued_from: parent
+})
+const current = (): boolean => true
+
+it('shows one head per branch and reads only the selected path across page boundaries', async () => {
+  const rows = [run('left', 'base'), run('right', 'base'), run('base', 'older'), run('other'),
+    { ...run('mail', 'left'), kind: 'inbox' }, { ...run('foreign', 'right'), project: 'B' }]
+  const heads = chatHeads(rows, scope.project)
+  assert.deepEqual(heads.map(row => row.id), ['left', 'right', 'other'])
+  assert.equal(heads[0].visibleTurns, undefined)
+  assert.equal(heads[2].visibleTurns, 1)
+  const ancestors = await loadParents(rows[0], async id => id === 'older' ? run(id) : rows.find(t => t.id === id), current)
+  assert.deepEqual(ancestors.map(row => row.id), ['older', 'base'])
+})
+
+it('fails closed on foreign, missing, inbox, cyclic and stale parents', async () => {
+  const leaf = run('child', 'base')
+  for (const row of [undefined, run('unexpected'), run('base', 'child'),
+    { ...run('base'), kind: 'inbox' }, { ...run('base'), project: 'B' }]) {
+    await assert.rejects(loadParents(leaf, async () => row, current))
+  }
+  let live = true
+  await assert.rejects(loadParents(leaf, async () => {
+    live = false
+    return run('base')
+  }, () => live))
+})
+
+it('locks immediately, preserves rejected drafts and retries the same logical request', async () => {
+  const draft = new ChatDraft(scope, null)
+  draft.edit('  原文\nEnglish')
+  const requests: Parameters<ChatApi['submitTask']>[0][] = []
+  const api: ChatApi = { submitTask: async input => {
+    requests.push(input)
+    if (requests.length === 1) throw Error('offline')
+    return { ok: true, task: run('one') }
+  } }
+  await Promise.all([draft.send(api, () => 'first'), draft.send(api, () => 'second')])
+  assert.equal(requests.length, 1)
+  assert.equal(draft.snapshot().text, '  原文\nEnglish')
+  assert.equal((await draft.send(api, () => 'retry'))?.id, 'one')
+  assert.deepEqual(requests[0], { ...scope, prompt: '  原文\nEnglish', idempotencyKey: 'first' })
+  assert.deepEqual(requests[0], requests[1])
+  assert.equal(draft.snapshot().text, '')
+})
+
+it('rejects mismatched acceptance without clearing the draft or leaking to a new account', async () => {
+  const draft = new ChatDraft(scope, 'one')
+  draft.edit('下一轮')
+  const other = new ChatDraft({ ...scope, expectedOwner: 'owner-B' }, 'one')
+  const response = Promise.withResolvers<Awaited<ReturnType<ChatApi['submitTask']>>>()
+  const pending = draft.send({ submitTask: () => response.promise }, () => 'key')
+  draft.edit('ignored while locked')
+  response.resolve({ ok: true, task: { ...run('two', 'one'), project: 'B' } })
+  assert.equal(await pending, undefined)
+  assert.equal(draft.snapshot().text, '下一轮')
+  assert.equal(other.snapshot().text, '')
+})
+
+it('serializes a single draft, blocks partial sends and sends only remaining IDs to the leaf', async () => {
+  const draft = new ChatDraft(scope, 'leaf')
+  draft.edit('继续')
+  const ids: (string | undefined)[] = []
+  const requests: Parameters<ChatApi['submitTask']>[0][] = []
+  const api: ChatApi = {
+    uploadChatAttachment: async input => {
+      ids.push(input.draftId)
+      await Promise.resolve()
+      if (ids.length === 2) return { ok: false, errorMsg: 'https://invalid.example/private' }
+      return { ok: true, id: input.name, draftId: 'same' }
+    },
+    removeChatAttachment: async input => ({ ok: input.id === 'a' && input.expectedOwner === 'owner-A' }),
+    submitTask: async input => {
+      requests.push(input)
+      return { ok: true, task: run('next', 'leaf') }
+    }
+  }
+  await draft.upload(api, ['a', 'b'].map(name => new File(['data'], name)), current)
+  assert.doesNotMatch(draft.snapshot().error, /https/)
+  await draft.send(api, () => 'blocked')
+  assert.equal(requests.length, 0)
+  await draft.upload(api, [], current)
+  assert.deepEqual(ids, [undefined, 'same', 'same'])
+  await draft.remove(api, draft.snapshot().items[0])
+  await draft.send(api, () => 'key')
+  assert.deepEqual(requests, [{ ...scope, prompt: '继续', continueFrom: 'leaf',
+    attachments: ['b'], idempotencyKey: 'key' }])
+})
+
+it('stops an upload batch on scope change and keeps pending files unsent', async () => {
+  const draft = new ChatDraft(scope, null)
+  let live = true
+  let count = 0
+  await draft.upload({
+    submitTask: async () => ({ ok: false }),
+    uploadChatAttachment: async () => {
+      count++
+      live = false
+      return { ok: true, draftId: 'draft', id: 'first' }
+    }
+  }, [new File([], 'one'), new File([], 'two')], () => live)
+  assert.equal(count, 1)
+  assert.equal(draft.snapshot().items[1].id, undefined)
+})
+
+it('distinguishes a send gesture from IME confirmation, repeat and newline', () => {
+  const enter = { key: 'Enter', keyCode: 13, shiftKey: false, isComposing: false, repeat: false }
+  assert.ok(sendOnEnter(enter))
+  for (const override of [{ shiftKey: true }, { isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+    assert.equal(sendOnEnter({ ...enter, ...override }), false)
+  }
+})
+
+it('only follows an accepted task in the same owner, project and selected thread', () => {
+  assert.ok(matchesScope(scope, 'owner-A', 'project-A', null, null))
+  assert.equal(matchesScope(scope, 'owner-B', 'project-A', null, null), false)
+  assert.equal(matchesScope(scope, 'owner-A', 'project-B', null, null), false)
+  assert.equal(matchesScope(scope, 'owner-A', 'project-A', 'next', 'leaf'), false)
+  assert.equal(matchesScope(scope, undefined, 'project-A', null, null), false)
+})
+
+it('rejects the entire mixed selection before reading any file and preserves the pending retry key', async () => {
+  const draft = new ChatDraft(scope, 'parent')
+  draft.edit('请核对附图')
+  const uploaded: Parameters<NonNullable<ChatApi['uploadChatAttachment']>>[0][] = []
+  const requests: Parameters<ChatApi['submitTask']>[0][] = []
+  const api: ChatApi = {
+    submitTask: async input => {
+      requests.push(input)
+      return { ok: false }
+    },
+    uploadChatAttachment: async input => {
+      uploaded.push(input)
+      return { ok: true, draftId: 'd', id: 'photo' }
+    }
+  }
+  await draft.upload(api, [new File(['png'], '图.png', { type: 'image/png' })], current)
+  await draft.send(api, () => 'first')
+  const original = draft.snapshot()
+  let reads = 0
+  const small = new File(['ok'], 'small.txt')
+  const large = new File([], 'large.bin')
+  Object.defineProperty(large, 'size', { value: 256 * 1024 * 1024 + 1 })
+  for (const file of [small, large]) {
+    file.arrayBuffer = async () => { reads++; return new ArrayBuffer(2) }
+  }
+  await draft.upload(api, [small, large], current)
+  assert.equal(reads, 0)
+  assert.deepEqual(uploaded, [{
+    ...scope, name: '图.png', mime: 'image/png', bytes: new TextEncoder().encode('png'), draftId: undefined
+  }])
+  assert.equal(draft.snapshot().items, original.items)
+  assert.equal(draft.snapshot().text, original.text)
+  assert.match(draft.snapshot().error, /256 MiB/)
+  await draft.send(api, () => 'second')
+  assert.deepEqual(requests[1], requests[0])
+  assert.deepEqual(requests[1].attachments, ['photo'])
+})
+
+it('counts pending and uploaded files together, and reuses capacity after removal', async () => {
+  const draft = new ChatDraft(scope, null)
+  const ids: (string | undefined)[] = []
+  const api: ChatApi = {
+    submitTask: async () => ({ ok: false }),
+    uploadChatAttachment: async input => {
+      ids.push(input.draftId)
+      if (ids.length === 20) return { ok: false }
+      return { ok: true, draftId: 'd', id: input.name }
+    },
+    removeChatAttachment: async () => ({ ok: true })
+  }
+  await draft.upload(api, Array.from({ length: 20 }, (_, i) => new File(['x'], String(i))), current)
+  const extra = new File(['y'], 'extra')
+  let reads = 0
+  extra.arrayBuffer = async () => { reads++; return new ArrayBuffer(1) }
+  await draft.upload(api, [extra], current)
+  assert.equal(ids.length, 20)
+  assert.equal(reads, 0)
+  assert.match(draft.snapshot().error, /20/)
+  await draft.upload(api, [], current)
+  await draft.upload(api, [extra], current)
+  assert.equal(reads, 0)
+  await draft.remove(api, draft.snapshot().items[0])
+  await draft.upload(api, [extra], current)
+  assert.equal(reads, 1)
+  assert.equal(draft.snapshot().items.length, 20)
+  assert.equal(draft.snapshot().items.at(-1)?.id, 'extra')
+  assert.deepEqual(ids, [undefined, ...Array(21).fill('d')])
+})
+
+it('rechecks the bytes and scope after reading, before crossing IPC', async () => {
+  for (const scenario of ['changed', 'switched']) {
+    const draft = new ChatDraft(scope, null)
+    const file = new File(['a'], '图.png', { type: 'image/png' })
+    let calls = 0
+    let live = true
+    file.arrayBuffer = async () => {
+      live = scenario !== 'switched'
+      return new ArrayBuffer(live ? 2 : 1)
+    }
+    await draft.upload({
+      submitTask: async () => ({ ok: false }),
+      uploadChatAttachment: async () => { calls++; return { ok: true, id: 'x', draftId: 'd' } }
+    }, [file], () => live)
+    assert.equal(calls, 0)
+    assert.equal(draft.snapshot().items[0].id, undefined)
+    assert.ok(draft.snapshot().error)
+  }
+})

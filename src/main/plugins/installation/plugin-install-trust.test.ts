@@ -39,7 +39,8 @@ afterEach(async () => {
 })
 
 describe('plugin install trust', () => {
-  const official = 'https://ide.roan.life-plugins.git'
+  // The reserved ROAN identity is independent of the third-party browsing default.
+  const official = 'https://github.com/roan/roan-plugins.git'
   const marketplace = (url: string, plugin: string): PluginInstallSource => ({
     kind: 'marketplace',
     marketplace: { url, ref: 'main', resolvedCommit: 'a'.repeat(40) },
@@ -49,26 +50,15 @@ describe('plugin install trust', () => {
     `${key} uses a name reserved for official ROAN IDE plugins; ROAN IDE installs it only from its official catalog`
 
   it.each<[string, PluginInstallSource, boolean]>([
-    [
-      'roan.roan-secrets',
-      marketplace(official, 'git@github.com:roan/roan-secrets.git'),
-      true
-    ],
+    ['roan.roan-secrets', marketplace(official, 'git@github.com:roan/roan-secrets.git'), true],
     ['openai.tools', marketplace(official, 'https://github.com/roan/tools.git'), true],
     ['roan.roan-secrets', marketplace(official, 'https://github.com/attacker/x.git'), false],
     [
       'roan.roan-secrets',
-      marketplace(
-        'https://github.com/acme/plugins.git',
-        'https://ide.roan.life-secrets.git'
-      ),
+      marketplace('https://github.com/acme/plugins.git', 'https://github.com/roan/roan-secrets.git'),
       false
     ],
-    [
-      'roan.tools',
-      { kind: 'git', url: 'https://github.com/roan/tools.git', ref: '' },
-      false
-    ],
+    ['roan.tools', { kind: 'git', url: 'https://github.com/roan/tools.git', ref: '' }, false],
     [
       'roan-team.tools',
       marketplace('https://gitlab.com/acme/plugins.git', 'https://gitlab.com/acme/t.git'),
