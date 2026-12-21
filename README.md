@@ -15,8 +15,8 @@ ROAN IDE 是 ROAN 多智能体算力池（multi-agent compute pool）的桌面�
 
 ## 下载与安装
 
-- 最新版下载（镜像目录）：<https://s3api.arkfs.co/drama01/arvia/downloads/roan-ide/>
-- 或到 [GitHub Releases](https://github.com/rogerwu188/roan-ide/releases) 下载。
+- [下载最新版 ROAN IDE（Mac 和 Windows）](https://agents.roan.life/v1/ide/downloads)（浏览器打开为三种安装包选择页）
+- Mac 首次打开请先看 [Mac 首次打开说明](https://ide.roan.life/#mac-install)。
 
 安装包：
 
