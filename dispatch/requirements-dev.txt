@@ -1,0 +1,6 @@
+# test-only: tests/ui1_browser_check.py drives the machine's own Google Chrome
+# (chromium.launch(channel="chrome")); no Playwright browser download.
+playwright==1.66.0
+# test-only: the node program itself, for the translation and wording checks (scripts/i18n_extract.py reads the pages'
+# JavaScript with node's own parser). Found inside the package, never through a launcher script on the PATH.
+nodejs-wheel-binaries==24.19.0

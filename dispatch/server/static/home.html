@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+__HEAD__
+<style>
+  :root {
+    --panel: #fff; --line: #dce0e6; --line2: #edf0f4; --text: #1c2029; --muted: #535e70;
+    --faint: #687385; --accent: #4f46e5; --accent-bg: #eef0ff; --bad: #c12c39; --off: #8993a2;
+    --r: 8px; --r2: 12px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--panel); color: var(--text); font: 14px/20px -apple-system, BlinkMacSystemFont,
+         "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+         overflow-wrap: anywhere; -webkit-text-size-adjust: 100%; }
+  .tn { font-variant-numeric: tabular-nums; }
+  button, input, select, .lrBtn { font: inherit; color: inherit; height: 44px; padding: 0 14px; border: 1px solid var(--line);
+                                 border-radius: var(--r); background: var(--panel); min-width: 0; }
+  button, select { cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.primary:hover { filter: brightness(.92); }
+  button:disabled { opacity: .6; cursor: default; }
+  .linkbtn { padding: 0; border: 0; color: var(--accent); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  :focus-visible, .ideWant { outline: 2px solid var(--accent); outline-offset: 2px; }
+  header, main { padding-inline: max(24px, (100% - 1120px) / 2); }
+  header { display: flex; align-items: center; min-height: 68px; gap: 24px; border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: baseline; gap: 12px; flex: 1; min-width: 108px; font-size: 13px; color: var(--muted); }
+  .wordmark { color: var(--text); font-size: 22px; font-weight: 600; line-height: 30px; letter-spacing: .06em; white-space: nowrap; }
+  #loginNav { display: flex; gap: 16px; }
+  #loginNav button { padding: 0; border: 0; color: var(--muted); }
+  #loginNav button:hover, #loginDownload { color: var(--accent); }
+  #loginDownload:hover { background: var(--accent-bg); }
+  #langSel { padding: 0 8px; height: 36px; }
+  .definition { margin: 8px 0 20px; max-width: 60ch; line-height: 22px; text-wrap: pretty; }
+  .lgHero { padding-block: 24px; display: grid; grid-template-columns: minmax(0,1fr) 46%; column-gap: 24px; align-items: center; }
+  .lgMain { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); align-content: start; justify-items: start; }
+  .lgHead { margin: 0; font-size: 22px; line-height: 30px; font-weight: 600; text-wrap: balance; }
+  .lgLede { margin: 10px 0 0; font-size: 14px; color: var(--muted); text-wrap: pretty; }
+  form { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; width: min(100%,448px); }
+  #emailForm { grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+  #emailForm .s, #emailErr { grid-column: 1/-1; }
+  .s { color: var(--muted); font-size: 13px; line-height: 18px; }
+  .t { font-size: 15px; line-height: 22px; font-weight: 600; }
+  input { width: 100%; min-width: 0; padding-inline: 12px; }
+  input:focus { outline: 3px solid var(--accent-bg); }
+  .code { text-align: center; letter-spacing: 4px; }
+  .code::placeholder { letter-spacing: normal; }
+  .err { color: var(--bad); margin: 0; font-size: 13px; line-height: 18px; }
+  .err:empty { display: none; }
+  .note { color: var(--faint); font-size: 12px; line-height: 16px; margin: 0; }
+  .links { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .lgSignup { margin: 12px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+  #emailForm[hidden] ~ .lgSignup { display: none; }
+  .lgShot { margin: 0; min-width: 0; }
+  .lgShot img { display: block; width: 100%; height: auto; border-radius: var(--r2); border: 1px solid var(--line); box-shadow: 0 8px 24px #1018280a; }
+  .lgSteps { padding: 24px 0; border-top: 1px solid var(--line2); }
+  .lgStepsTitle { margin: 0 0 16px; font-size: 22px; line-height: 30px; font-weight: 600; }
+  .lgPrivacy { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.12fr); gap:16px 32px; align-items:center }
+  .lgPrivacy .lgStepsTitle { margin-bottom:8px; text-wrap:balance }
+  .lgPrivacy p { margin:4px 0 0; line-height:1.65; text-wrap:pretty }
+  .lgPrivacy details { margin-top:10px }
+  .lgPrivacy summary { color:var(--accent); font-weight:500; cursor:pointer }
+  .lgPrivacy details p { color:var(--muted); font-size:13px; margin-top:8px }
+  .lgPrivateTitle { display:flex; align-items:center; gap:14px }
+  .lgPrivateTitle svg { flex:none; padding:10px; color:var(--accent); background:var(--accent-bg); border-radius:var(--r2) }
+  .lgPrivateTitle p { color:var(--muted) }
+  @media(max-width:800px) { .lgPrivacy {grid-template-columns:minmax(0,1fr)} .lgPrivateTitle {align-items:flex-start} }
+  .loginRes { display: grid; grid-template-columns: repeat(var(--n,3),minmax(0,1fr)); column-gap: 16px; }
+  .loginRes[data-n="2"] { --n: 2; }
+  .lrCard { grid-row: span 4; display: grid; grid-template-rows: subgrid; min-width: 0;
+    padding: 20px; border-radius: var(--r2); border: 1px solid var(--line); }
+  .lrCard:focus, .lrIde:focus { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .lrTitle { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 600; line-height: 22px; }
+  .lrNum { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+    background: var(--accent-bg); color: var(--accent); font-size: 13px; }
+  .lrDesc { margin: 12px 0 0; color: var(--muted); text-wrap: pretty; }
+  .lrBtns { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-content: start; }
+  .lrBtns:empty, .lrFoot:empty { display: none; }
+  .lrBtns .lrBtn { display: flex; align-items: center; justify-content: center; padding: 0 8px; font-weight: 500;
+    flex: 1 0 0; min-width: max-content; max-width: 144px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text); white-space: nowrap; text-decoration: none; }
+  .lrBtn.primary { color: var(--accent); }
+  .lrBtns .lrBtn:hover { background: var(--accent-bg); border-color: var(--accent); }
+  .lrNone { color: var(--faint); }
+  .lrFoot { margin: 16px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+  .lrLink { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); text-decoration: none; }
+  .lrLink:hover, .lgFoot a:hover { color: var(--accent); }
+  .lrGh { flex: none; width: 16px; height: 16px; }
+  .lrIde { display: grid; gap: 12px; min-width: 0; border-radius: var(--r); }
+  .lrIdeLine { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+  .lrIdeDl { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+  .lrDl { color: var(--accent); text-underline-offset: 2px; white-space: nowrap; }
+  .lrMini { background: var(--panel); }
+  .lrMini:hover { border-color: var(--off); }
+  .lrMini[aria-busy=true] { opacity: .7; cursor: progress; }
+  .lrIde .ideMiss { margin: 0; }
+  .lgFoot { padding: 20px 0; border-top: 1px solid var(--line2); display: flex; flex-wrap: wrap;
+    gap: 8px 16px; color: var(--faint); font-size: 12px; line-height: 16px; }
+  .lgFoot a { color: var(--muted); }
+  .lrDl + .lrDl::before { content: "·"; padding-right: 12px; color: var(--off); display: inline-block; }
+  .ideMacHint { flex-basis: 100%; }
+  dl, dd { margin: 0; }
+  dl > div { display: grid; grid-template-columns: 30% 1fr; gap: 24px; padding-block: 16px; line-height: 22px; }
+  dl > div + div { border-top: 1px solid var(--line2); }
+  dt { font-size: 15px; font-weight: 600; }
+  dd { color: var(--muted); text-wrap: pretty; }
+  #faq h2 { margin-bottom: 0; }
+  #faq { padding-bottom: 8px; }
+  @media (max-width: 1100px) {
+    header { gap: 12px; }
+    .brand { flex-direction: column; gap: 0; }
+    .lgNw { display: block; }
+  }
+  @media (max-width: 1024px) {
+    header { padding-block: 12px 4px; gap: 4px 12px; flex-wrap: wrap; justify-content: center; }
+    .brand { flex-basis: 100%; align-items: center; text-align: center; text-wrap: balance; }
+    #loginNav { gap: 0 12px; justify-content: center; flex-wrap: wrap; }
+  }
+  @media (max-width: 960px) {
+    .lgHero { grid-template-columns: minmax(0,1fr); max-width: 448px; margin: auto; }
+    .lgShot { display: none; }
+    .lrCard { padding: 16px; }
+  }
+  @media (max-width: 768px) {
+    header, main { padding-inline: 16px; }
+    .brand span { font-size: 12px; line-height: 16px; }
+    #loginNav { flex-basis: 100%; }
+    #loginDownload { padding-inline: 8px; }
+    #langSel { padding: 0; height: 44px; }
+    #emailGo { padding: 0 12px; }
+    input { font-size: 16px; }
+    .loginRes[data-n] { --n: 1; row-gap: 16px; }
+    .lrCard { grid-row: auto; grid-template-rows: none; row-gap: 0; }
+    .lrDl { padding-block: 8px; }
+    dl > div { grid-template-columns: 1fr; gap: 6px; }
+  }
+</style>
+<noscript><style>#langSel { display: none; }</style></noscript>
+</head>
+<body>
+<header>
+  <div class="brand brandOut"><b class="wordmark">ROAN OS</b><span>分布式智能体<wbr>算力池任务调度中心</span></div>
+  <nav id="loginNav" aria-label="接入指南">
+    <button type="button" data-jump="pool">获取终端</button>
+    <button type="button" data-jump="ide">接入 AI 工具</button>
+    <button type="button" data-jump="rustdesk">远程管理</button>
+  </nav>
+  <button type="button" id="loginDownload" data-jump="download">下载 ROAN IDE</button>
+  <select id="langSel" aria-label="语言" title="语言">__LANGUAGES__</select>
+  <noscript>__LINKS__</noscript>
+</header>
+<main id="login">
+  <div class="lgHero">
+  <div class="lgMain">
+  <h1 class="lgHead">企业自有<span class="lgNw">分布式 Agent 算力池</span></h1>
+  <p class="lgLede">终端集群并行执行任务，返回代码分支和结果。</p>
+  <p class="definition">__DEFINITION__</p>
+  <form id="emailForm" autocomplete="on" novalidate>
+    <div class="s">工作邮箱登录</div>
+    <input id="emailInput" type="email" name="email" placeholder="邮箱地址" autocomplete="email" spellcheck="false"
+           inputmode="email" aria-label="邮箱地址" required>
+    <button class="primary" type="submit" id="emailGo">发送验证码</button>
+    <p class="err" id="emailErr" role="alert"></p>
+  </form>
+  <form id="codeForm" autocomplete="off" hidden>
+    <div class="t">邮箱验证</div>
+    <div class="s" id="codeSent"></div>
+    <input id="codeInput" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6 位验证码"
+           aria-label="6 位验证码" class="code tn" required>
+    <button class="primary" type="submit" id="codeGo">登录</button>
+    <p class="err" id="codeErr" role="alert"></p>
+    <div class="links"><button type="button" class="linkbtn" id="codeBack">更换邮箱</button><button type="button" class="linkbtn" id="codeResend" disabled>重新发送</button></div>
+    <p class="note">验证码有效期 10 分钟，登录有效期 30 天。</p>
+  </form>
+  <!-- LOGIN_SIGNUP -->
+  </div>
+  <figure class="lgShot"><img loading="lazy" src="/admin/img/login-hero.png" width="1600" height="1000" alt="ROAN OS 终端池预览"
+    decoding="async"></figure>
+  </div>
+  <!-- SELF_HOST -->
+  <section class="lgSteps lgPrivacy" aria-labelledby="privacyTitle">
+    <div class="lgPrivateTitle">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 2 3.5 5.5V11c0 5.2 3.6 8.6 8.5 11 4.9-2.4 8.5-5.8 8.5-11V5.5Z"/><path d="m8.5 12 2.4 2.4 4.9-5.1"/></svg>
+      <div><h2 class="lgStepsTitle" id="privacyTitle">__PRIVATE_TITLE__</h2>
+        <p>__PRIVATE_SOURCE__</p></div>
+    </div>
+    <div><p>__PRIVATE_SETUP__</p>
+      <p>__PRIVATE_DATA__</p>
+      <details><summary>__PRIVATE_DETAILS__</summary><p>__PRIVATE_SCOPE__</p></details>
+    </div>
+  </section>
+  <!-- /SELF_HOST -->
+  <!-- LOGIN_RESOURCES -->
+  <section class="lgSteps" id="faq" aria-labelledby="faqTitle">
+    <h2 class="lgStepsTitle" id="faqTitle">__FAQ_TITLE__</h2>
+    <dl>__FAQ__</dl>
+  </section>
+  <!-- LOGIN_FOOTER -->
+</main>
+<!-- PAGE_UPDATES -->
+<script>
+"use strict";
+(() => {
+  const $ = selector => document.querySelector(selector);
+  const messages = __MESSAGES__;
+  const lang = document.documentElement.lang.split("-")[0];
+  const handoff = () => {
+    if (location.hash && location.hash !== "#faq") location.replace("/admin" + location.hash);
+  };
+  handoff();
+  window.addEventListener("hashchange", handoff);
+  $("#langSel").onchange = event => {
+    const path = event.target.value;
+    try { localStorage.setItem("ar_lang", path.slice(1) || "zh"); } catch {}
+    location.assign(path);
+  };
+
+  for (const button of document.querySelectorAll("[data-jump]")) {
+    const key = button.dataset.jump;
+    const target = key === "download" ? $(".lrIde") : $('[data-card="' + key + '"]');
+    if (!target) { button.hidden = true; continue; }
+    target.tabIndex = -1;
+    button.onclick = () => {
+      target.focus({preventScroll: true});
+      target.scrollIntoView({block: "center"});
+    };
+  }
+  $("#loginToolGo").onclick = () => {
+    const form = $("form:not([hidden])");
+    form.scrollIntoView({block: "center", behavior: "smooth"});
+    form.querySelector("input").focus({preventScroll: true});
+  };
+
+  const links = $("#loginIdeBtns");
+  const windows = links.querySelector('[data-os="win"]');
+  if (/Windows/i.test(navigator.userAgent) && windows && windows !== links.firstElementChild) {
+    links.prepend(windows);
+  }
+  const download = links.querySelector("[data-os]");
+  if (download) download.dataset.dl = "";
+  const open = $("#loginIdeOpen");
+  open.onclick = () => {
+    if (open.hasAttribute("aria-busy")) return;
+    let left = false;
+    const leave = () => { if (document.hidden || !document.hasFocus()) left = true; };
+    window.addEventListener("blur", leave);
+    document.addEventListener("visibilitychange", leave);
+    $(".ideMiss").hidden = true;
+    download?.classList.remove("ideWant");
+    open.setAttribute("aria-busy", "true");
+    setTimeout(() => {
+      window.removeEventListener("blur", leave);
+      document.removeEventListener("visibilitychange", leave);
+      open.removeAttribute("aria-busy");
+      if (left) {
+        try { localStorage.setItem("roanIdeOpened", new Date().toISOString()); } catch {}
+        return;
+      }
+      $(".ideMiss").hidden = false;
+      download?.classList.add("ideWant");
+      download?.focus({preventScroll: true});
+    }, 1500);
+    location.href = "roan://login?server=" + encodeURIComponent(location.origin);
+  };
+
+  function showVersion(v) {
+    const date = new Date(v.version_at || v.released_at);
+    const version = v.version ? messages.version.replace("{0}", v.version) : messages.pending;
+    const stamp = isNaN(date.getTime()) ? messages.unknown : date.toLocaleString(document.documentElement.lang, {timeZone: "UTC"}) + " UTC";
+    $("#loginRelease").textContent = messages.released.replace("{0}", version).replace("{1}", stamp);
+  }
+
+  // The existing sign-in endpoints own all validation, throttling and session cookies.
+  async function auth(path, body) {
+    const response = await fetch("/v1/auth/" + path, {
+      method: body ? "POST" : "GET", credentials: "same-origin", cache: "no-store",
+      headers: {"Content-Type": "application/json", "X-AR-Session": "1", "X-AR-Lang": lang},
+      body: body && JSON.stringify(body)
+    });
+    const value = await response.json();
+    if (!response.ok) throw value;
+    return value;
+  }
+  const emailForm = $("#emailForm"), codeForm = $("#codeForm"), resend = $("#codeResend");
+  const emailInput = $("#emailInput"), codeInput = $("#codeInput"), codeErr = $("#codeErr");
+  let email = "", failedFor = "", asked = "", timer;
+  function countdown(left) {
+    clearInterval(timer);
+    const paint = () => {
+      resend.disabled = left > 0;
+      resend.textContent = left > 0 ? messages.wait.replace("{0}", left) : messages.resend;
+    };
+    paint();
+    timer = setInterval(() => { left--; paint(); if (left <= 0) clearInterval(timer); }, 1000);
+  }
+  // An error this page has no words for: the server's own, which are Chinese.
+  const said = e => messages[e.error_code] || (lang === "zh" && e.error_msg) || messages.failed;
+  // The mail service was slow: ask once how it went (the server answers when it knows).
+  async function checkMail(ref) {
+    if (!ref) return;
+    asked = ref;
+    const address = email;
+    try { if ((await auth("code/" + encodeURIComponent(ref))).state !== "failed") return; } catch { return; }
+    if (asked !== ref) return;
+    failedFor = address;
+    if (codeForm.hidden || email !== address) return;
+    $("#codeSent").textContent = "";
+    codeErr.textContent = messages.MAIL_SEND_FAILED;
+  }
+  function editEmail(message) {
+    clearInterval(timer);
+    codeForm.hidden = true;
+    emailForm.hidden = false;
+    codeErr.textContent = "";
+    $("#emailErr").textContent = message;
+    emailInput.focus();
+  }
+  async function send(again) {
+    const address = again ? email : emailInput.value.trim().toLowerCase();
+    const error = again ? codeErr : $("#emailErr");
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) { error.textContent = messages.BAD_EMAIL; return; }
+    const button = again ? resend : $("#emailGo");
+    if (button.disabled) return;
+    button.disabled = true;
+    error.textContent = "";
+    let wait = 60, ref = "", sent = true, note = "";
+    try {
+      const result = await auth("code", {email: address});
+      wait = result.resend_after || wait;
+      ref = result.mail_ref;
+      failedFor = "";
+    } catch (e) {
+      if (e.error_code === "MAIL_SEND_FAILED") failedFor = address;
+      else if (e.error_code !== "TOO_SOON") {
+        if (again && codeForm.hidden) return;   // went back meanwhile
+        if (again && e.error_code === "EMAIL_NOT_AUTHORIZED") editEmail(said(e));
+        else error.textContent = said(e);
+        return;
+      }
+      sent = failedFor !== address;
+      note = sent ? messages.TOO_SOON : messages.MAIL_SEND_FAILED;
+    } finally { button.disabled = false; }
+    if (again && codeForm.hidden) return;
+    email = address;
+    emailForm.hidden = true;
+    codeForm.hidden = false;
+    $("#codeSent").textContent = sent ? (again && !note ? messages.resent : messages.sent).replace("{0}", () => email) : "";
+    codeErr.textContent = note;
+    codeInput.value = "";
+    codeInput.focus();
+    countdown(wait);
+    checkMail(ref);
+  }
+  emailForm.onsubmit = e => { e.preventDefault(); send(false); };
+  resend.onclick = () => send(true);
+  $("#codeBack").onclick = () => editEmail("");
+  async function verify() {
+    const code = codeInput.value.replace(/\s/g, "");
+    if (!/^\d{6}$/.test(code)) { codeErr.textContent = messages.invalid; return; }
+    const button = $("#codeGo");
+    if (button.disabled) return;
+    button.disabled = true;
+    codeErr.textContent = "";
+    try {
+      await auth("verify", {email, code});
+      clearInterval(timer);
+      location.replace("/admin");
+    } catch (e) {
+      codeErr.textContent = said(e);
+      codeInput.select();
+      button.disabled = false;
+    }
+  }
+  codeForm.onsubmit = e => { e.preventDefault(); verify(); };
+  codeInput.oninput = () => {
+    codeInput.value = codeInput.value.replace(/\D/g, "").slice(0, 6);
+    codeErr.textContent = "";
+    if (codeInput.value.length === 6) verify();
+  };
+  watchPageUpdates({
+    commit: __RELEASE__, display: showVersion, label: () => messages.update, warning: () => messages.discard,
+    dirty: () => !!emailInput.value || !codeForm.hidden,
+    busy: () => $("#emailGo").disabled || $("#codeGo").disabled,
+    save: () => {}  // the browser restores the public document's scroll position
+  });
+})();
+</script>
+</body>
+</html>

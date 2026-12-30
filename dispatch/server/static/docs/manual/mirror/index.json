@@ -1,0 +1,846 @@
+{
+ "title": "团队算力池产品使用手册",
+ "version": "4.0.8",
+ "app_version": "0.5.101",
+ "updated": "2026-12-30",
+ "site": "https://demo.example.com",
+ "parts": [
+  {
+   "title": "快速入门",
+   "english": "Quick start",
+   "pages": [
+    {
+     "id": "0",
+     "title": "算力池快速入门",
+     "toc": "算力池快速入门",
+     "lead": "从已接入的工具提交任务，在工作台查看进度和结果。手册中的站点、账号和项目均为示例，请使用团队提供的地址。",
+     "links": [],
+     "html": "<div class=\"chain\"><div><b>接入工具</b>连接个人账号</div><div><b>选择项目</b>确认工作范围</div><div><b>提交任务</b>在工具中发送</div><div><b>查看结果</b>下载输出文件</div></div><ol class=\"st\"><li>管理员准备终端，见 <a href=\"#docs/manual/1.1\">1.1</a>。已有终端可从登录开始，见 <a href=\"#docs/manual/2.1\">2.1</a>。</li><li>成员、项目负责人和管理员均可创建项目，见 <a href=\"#docs/manual/3.1\">3.1</a>。管理员邀请成员，见 <a href=\"#docs/manual/3.3\">3.3</a>。</li><li>成员接受邀请后接入工具，见 <a href=\"#docs/manual/3.4\">3.4</a> 和 <a href=\"#docs/manual/2.4\">2.4</a>。</li><li>在 Claude、Codex、Cursor 或 IDE 中提交任务，见 <a href=\"#docs/manual/3.5\">3.5</a>。</li><li>在「工作台」打开任务，查看结果，见 <a href=\"#docs/manual/3.9\">3.9</a>。</li></ol><table class=\"tb\"><tr><td>终端</td><td>登录了执行工具的电脑，运行任务期间须保持在线。</td></tr><tr><td>算力池</td><td>接入本站的终端集合。每个工位可同时执行一个任务。</td></tr><tr><td>项目</td><td>组织成员、仓库和任务的工作空间。</td></tr><tr><td>使用说明</td><td>点击「使用说明」打开对应小节。概览的入口在「更多」中。</td></tr></table>",
+     "note": "适用版本 0.5.101",
+     "audience": "all"
+    }
+   ]
+  },
+  {
+   "title": "准备环境",
+   "english": "Preparation",
+   "pages": [
+    {
+     "id": "1.1",
+     "title": "获取终端",
+     "toc": "获取终端",
+     "lead": "已有可用终端时，直接检查账号，见 <a href=\"#docs/manual/1.5\">1.5</a>。",
+     "links": [
+      [
+       "管理后台",
+       "https://demo.example.com/admin"
+      ],
+      [
+       "终端商店",
+       "https://vendor.example.com/zh-CN"
+      ]
+     ],
+     "html": "<div class=\"row\" style=\"grid-template-columns:50fr 50fr\"></div><ol class=\"st\"><li>在登录页的「接入指南」找到「获取终端」。简洁登录页不显示指南，可向管理员索取终端商店地址。</li><li>按需点击「租用裸金属」或「购买终端」。可用入口以本站配置为准。</li><li>填写邮箱，点击「使用邮箱验证码继续」，按邮件提示登录。</li></ol><table class=\"tb\"><tr><td>租用终端</td><td>选择租期和订阅，见 <a href=\"#docs/manual/1.2\">1.2</a>。付款后远程连接终端，见 <a href=\"#docs/manual/1.4\">1.4</a>。</td></tr><tr><td>购买终端</td><td>核对配置并下单，见 <a href=\"#docs/manual/1.3\">1.3</a>。收到设备后在本机登录账号，见 <a href=\"#docs/manual/1.5\">1.5</a>。</td></tr></table>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "1.2",
+     "title": "租用终端与选择订阅",
+     "toc": "租用终端与选择订阅",
+     "lead": "租用时选择地区、租期和所需订阅。",
+     "links": [
+      [
+       "租用终端",
+       "https://vendor.example.com/zh-CN/rentals/new"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>在「租用裸金属」选择地区。</li><li>选择租期并核对设备规格。</li><li>展开「AI 订阅代付」，分别选择 ChatGPT 和 Claude 的套餐，已有订阅时选择「无需代付」。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "1.3",
+     "title": "确认付款或购买终端",
+     "toc": "确认付款或购买终端",
+     "lead": "租用和购买均在终端商店完成。",
+     "links": [
+      [
+       "购买终端",
+       "https://vendor.example.com/zh-CN/pricing?plan=hardware"
+      ],
+      [
+       "订单与订阅",
+       "https://vendor.example.com/zh-CN/dashboard"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>租用时选择数量，阅读并勾选条款，点击「确认付款」。</li><li>购买时核对配置和数量，点击「立即下单」。</li><li>在「订单与订阅」查看订单状态，积分不足时点击「充值积分」。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "1.4",
+     "title": "连接终端",
+     "toc": "连接终端",
+     "lead": "租用的终端通过 RustDesk 连接，自有终端可直接登录桌面。",
+     "links": [
+      [
+       "我的租赁",
+       "https://vendor.example.com/zh-CN/rentals"
+      ],
+      [
+       "下载 RustDesk",
+       "https://rustdesk.com/download"
+      ]
+     ],
+     "html": "<div class=\"row\" style=\"grid-template-columns:50fr 50fr\"></div><ol class=\"st\"><li>打开「我的租赁」，点击「查看」，在本机安装 RustDesk。</li><li>按「主机租赁用户手册」提供的参数，在 RustDesk「设置」的「网络」中配置「ID/中继服务器」。</li><li>返回主页，输入交付页提供的 ID，点击「连接」，输入 RustDesk 密码。</li><li>进入系统登录画面后，使用交付页的系统账号和密码登录。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "1.5",
+     "title": "登录 Claude、Codex 和 GitHub",
+     "toc": "登录 Claude、Codex 和 GitHub",
+     "lead": "在执行任务的终端上检查所需账号。",
+     "links": [
+      [
+       "GitHub 授权",
+       "https://github.com/login/device"
+      ],
+      [
+       "GitHub CLI",
+       "https://cli.github.com"
+      ]
+     ],
+     "html": "<div class=\"row\" style=\"grid-template-columns:50fr 50fr\"></div><ol class=\"st\"><li>打开终端命令窗口，运行 <code>claude</code>，未登录时输入 <code>/login</code>。</li><li>运行 <code>codex</code>，未登录时退出并运行 <code>codex login</code>。</li><li>访问代码仓库需登录 GitHub，安装 GitHub CLI 后运行 <code>gh auth login</code>。</li><li>依次选择 GitHub.com、HTTPS、Yes 和 Login with a web browser，在浏览器完成授权。</li></ol><table class=\"tb\"><tr><td>Windows 终端</td><td>Claude 和 Codex 在 Windows 的 PowerShell 中登录，命令见 <a href=\"#docs/manual/4.9\">4.9</a>。</td></tr></table>",
+     "note": "",
+     "audience": "all"
+    }
+   ]
+  },
+  {
+   "title": "登录与接入",
+   "english": "Sign-in and setup",
+   "pages": [
+    {
+     "id": "2.1",
+     "title": "登录管理后台",
+     "toc": "登录管理后台",
+     "lead": "使用管理员已开通或受邀的工作邮箱。请先核对团队提供的站点地址。",
+     "links": [
+      [
+       "管理后台",
+       "https://demo.example.com/admin"
+      ]
+     ],
+     "html": "<div class=\"row\" style=\"grid-template-columns:50fr 50fr\"></div><ol class=\"st\"><li>在「工作邮箱登录」填写邮箱，点击「发送验证码」。填错地址时点击「更换邮箱」。</li><li>查收邮件，在 10 分钟内输入 6 位验证码，点击「登录」。登录有效期为 30 天。</li><li>登录后打开「接入工具（推荐）」，见 <a href=\"#docs/manual/2.4\">2.4</a>。收到邀请时先按 <a href=\"#docs/manual/3.4\">3.4</a> 加入团队。</li></ol><table class=\"tb\"><tr><td>首次开通</td><td>联系本站管理员开通。简洁登录页只需使用邮箱登录，无需查找申请入口或接入指南。</td></tr><tr><td>邮箱未获授权</td><td>核对邮箱地址，或联系本站管理员邀请。</td></tr><tr><td>收不到邮件</td><td>检查邮箱地址和垃圾邮件。倒计时结束后可点击「重新发送」。</td></tr></table>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "2.2",
+     "title": "生成安装命令",
+     "toc": "生成安装命令",
+     "lead": "每台终端使用一条一次性安装命令。此命令只用于接入终端。",
+     "links": [
+      [
+       "终端池",
+       "https://demo.example.com/admin#devices"
+      ]
+     ],
+     "html": "<ol class=\"st walk\"><li>打开「终端池」，点击「添加终端」。</li><li>填写「编号」和「备注」。点击「生成安装命令」。</li><li>点击「复制」。保留窗口，切换到要接入的终端。</li></ol><h3 class=\"continued\">Windows 接入</h3><p>Windows 电脑在「添加终端」窗口展开「Windows 接入步骤」，按顺序完成 5 步。第 2、3、5 步的命令包含站点地址，请从窗口中复制。</p><ol class=\"st\"><li>在开始菜单搜索 PowerShell，右键选择「以管理员身份运行」，运行 <code>wsl --install -d Ubuntu --no-launch</code>。首次安装会要求重启。重启后再运行一次同一条命令，看到 Distribution successfully installed 为止。</li><li>在 PowerShell 运行窗口中第 2 步的命令。它会装好所需软件、Codex 和 Claude Code，建好运行账号，然后进入 Ubuntu 窗口。窗口关了，再运行一次就能回来。</li><li>保留 Ubuntu 窗口，另开一个 PowerShell 窗口。运行第 3 步的第一条命令，创建用默认浏览器打开登录页的脚本。再从 PowerShell 中复制需要的登录命令，在这个窗口运行。第一条登录 GPT，第二条登录 Claude。按网页提示完成登录。</li><li>回到「添加终端」，点击「生成安装命令」。复制命令，粘贴到第 2 步的 Ubuntu 窗口运行。</li><li>另开一个 PowerShell 窗口，运行窗口中第 5 步的命令，不需要管理员权限。以后登录 Windows，终端会自动保持在线。</li></ol><table class=\"tb\"><tr><td>下载时间</td><td>Ubuntu 和 Claude Code 各需几分钟，请不要关闭窗口。</td></tr><tr><td>内存和睡眠</td><td>WSL 默认最多使用电脑一半的内存。电脑睡眠时终端会掉线。</td></tr></table><h3 class=\"continued\">Windows 接入 · 其他语言</h3><table class=\"tb\"><tr><td>English</td><td>Open Windows setup steps in the Add terminal window. 1. Run PowerShell as administrator and install Ubuntu. Restart when asked, then run the same command again until you see Distribution successfully installed. 2. Run the setup command in PowerShell. It installs the tools, creates the account and opens Ubuntu. 3. Open a new PowerShell window. Run the first command in step 3 to open sign-in pages in your default browser. Then run the command shown in PowerShell for GPT or Claude. 4. Generate the install command and run it in the Ubuntu window from step 2. 5. Run the last command in a new PowerShell window to keep the terminal online after you sign in to Windows. Downloads take several minutes. By default, WSL uses up to half of the computer's memory.</td></tr><tr><td>한국어</td><td>단말 추가 창에서 Windows 연결 단계를 펼치세요. 1. PowerShell을 관리자 권한으로 실행해 Ubuntu를 설치합니다. 안내에 따라 다시 시작한 뒤 Distribution successfully installed가 표시될 때까지 같은 명령을 다시 실행합니다. 2. PowerShell에서 준비 명령을 실행합니다. 도구 설치와 계정 생성이 끝나면 Ubuntu 창이 열립니다. 3. 새 PowerShell 창에서 3단계의 첫 명령을 실행해 기본 브라우저에서 로그인 페이지가 열리도록 설정합니다. PowerShell에 표시된 GPT 또는 Claude 로그인 명령을 실행합니다. 4. 설치 명령을 생성해 2단계의 Ubuntu 창에서 실행합니다. 5. 새 PowerShell 창에서 마지막 명령을 실행하면 Windows 로그인 후 단말이 온라인 상태를 유지합니다. 다운로드에는 몇 분이 걸립니다. WSL은 기본적으로 컴퓨터 메모리의 절반까지 사용합니다.</td></tr><tr><td>Español</td><td>Abra Pasos de conexión en Windows en la ventana Añadir terminal. 1. Ejecute PowerShell como administrador e instale Ubuntu. Reinicie cuando se le pida y repita el mismo comando hasta ver Distribution successfully installed. 2. Ejecute en PowerShell el comando de preparación. Instala las herramientas, crea la cuenta y abre Ubuntu. 3. En otra ventana de PowerShell, ejecute el primer comando del paso 3 para abrir la página de inicio de sesión en el navegador predeterminado. Luego ejecute el comando que muestra PowerShell para GPT o Claude. 4. Genere el comando de instalación y ejecútelo en la ventana de Ubuntu del paso 2. 5. Ejecute el último comando en otra ventana de PowerShell para que el terminal siga en línea al iniciar sesión en Windows. Las descargas tardan varios minutos. De forma predeterminada, WSL usa como máximo la mitad de la memoria del equipo.</td></tr></table>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "2.3",
+     "title": "接入终端",
+     "toc": "接入终端",
+     "lead": "在需要接入的终端上运行安装命令。",
+     "links": [
+      [
+       "终端池",
+       "https://demo.example.com/admin#devices"
+      ]
+     ],
+     "html": "<ol class=\"st walk\"><li>打开命令窗口。粘贴按 <a href=\"#docs/manual/2.2\">2.2</a> 复制的完整命令，按回车。</li><li>返回后台。确认「已接入」后的编号与输入的一致。点击「完成」。</li><li>在「终端池」按编号查找对应行。检查各工具的工位。</li></ol><table class=\"tb\"><tr><td>未接入</td><td>按 <a href=\"#docs/manual/4.9\">4.9</a> 接入所需的订阅账号。</td></tr></table>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "2.4",
+     "title": "接入工具",
+     "toc": "接入工具",
+     "lead": "使用个人账号接入常用工具。完整登录页的「登录后接入」会将光标移回登录框，见 <a href=\"#docs/manual/2.1\">2.1</a>。",
+     "links": [
+      [
+       "接入工具",
+       "https://demo.example.com/admin#connect"
+      ],
+      [
+       "Git Bash",
+       "https://git-scm.com/downloads/win"
+      ]
+     ],
+     "html": "<ol class=\"st walk\"><li>登录后打开「接入工具（推荐）」。在「单个接入」的 16 个选项中选择 Codex。</li><li>复制第 ① 步命令，在运行 Codex 的电脑上执行。在第 ② 步生成或查看个人接入密钥，点击「复制」，按终端提示粘贴。请从本站复制，图中已遮盖部分内容。</li><li>重启 Codex 桌面和命令行，发起一次连接。在「已接入的工具」核对「最近连接」。</li></ol><table class=\"tb\"><tr><td>未接入</td><td>仅生成密钥时仍显示「未接入」。点击「查看完整密钥」可再次复制，工具成功连接后提示消失。</td></tr><tr><td>Windows</td><td>使用 WSL 或 Git Bash。</td></tr><tr><td>多个工具</td><td>批量接入见 <a href=\"#docs/manual/2.5\">2.5</a>。Cursor 单独配置见 <a href=\"#docs/manual/2.7\">2.7</a>。</td></tr></table>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "2.5",
+     "title": "批量接入",
+     "toc": "批量接入",
+     "lead": "一次接入多个工具时，按页面显示的序号操作。",
+     "links": [
+      [
+       "接入工具",
+       "https://demo.example.com/admin#connect"
+      ]
+     ],
+     "html": "<ol class=\"st walk\"><li>点击「批量接入」，勾选 Claude 桌面、Claude Code、Codex、Cursor、Gemini CLI 或 Orca。</li><li>按 ① 复制并运行命令。按 ② 复制个人接入密钥。按提示粘贴后按回车。出现「③ 粘贴调度规则」时点击「复制规则」。</li></ol><table class=\"tb\"><tr><td>Claude 桌面</td><td>将规则粘贴到「设置」中的「个人偏好」。</td></tr><tr><td>Cursor</td><td>将规则粘贴到「设置」› Rules › User Rules。</td></tr><tr><td>运行环境</td><td>准备 Python 3.8 或更高版本。Claude 桌面和 Gemini CLI 接入时会自动安装缺少的 Node.js。</td></tr><tr><td>完成接入</td><td>重启所选工具并新建对话。Orca 需使用本机 Claude Code 或 Codex。</td></tr></table>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "2.6",
+     "title": "安装 IDE",
+     "toc": "安装 IDE",
+     "lead": "IDE 通过网页授权连接所在站点。请使用自己所在团队的账号。",
+     "links": [
+      [
+       "接入工具",
+       "https://demo.example.com/admin#connect"
+      ]
+     ],
+     "html": "<div class=\"row\" style=\"grid-template-columns:50fr 50fr\"></div><ol class=\"st\"><li>在「接入工具」找到 IDE 下载入口。选择本机系统对应的版本并安装。</li><li>打开 IDE，将「服务器地址」设为所在站点地址，点击「网页授权」。</li><li>在浏览器登录，核对账号后点击「授权」，返回 IDE。需要撤销授权时打开「接入工具」。</li><li>IDE 与个人接入密钥权限相同。提交任务见 <a href=\"#docs/manual/3.8\">3.8</a>。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "2.7",
+     "title": "单独接入 Cursor",
+     "toc": "单独接入 Cursor",
+     "lead": "Cursor 使用 MCP 配置连接算力池。",
+     "links": [
+      [
+       "接入工具",
+       "https://demo.example.com/admin#connect"
+      ],
+      [
+       "Cursor",
+       "https://cursor.com/download"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>在「接入工具」的「单个接入」中选择「Cursor」。</li><li>点击「① 复制配置或示例」中的「复制」。</li><li>将配置中 Bearer 后的占位符替换为第 ② 步复制的个人接入密钥。不要把密钥发到对话中。</li><li>将配置写入 <code>~/.cursor/mcp.json</code> 后重启 Cursor。在设置的 Rules › User Rules 中粘贴调度规则，在 Agent 对话中提交任务。</li></ol>",
+     "note": "",
+     "audience": "all"
+    }
+   ]
+  },
+  {
+   "title": "开始使用",
+   "english": "Getting started",
+   "pages": [
+    {
+     "id": "3.1",
+     "title": "新建项目",
+     "toc": "新建项目",
+     "lead": "所有新项目默认开启完全访问，无需申请或审批。终端自身的沙箱设置仍然生效。",
+     "links": [
+      [
+       "工作台",
+       "https://demo.example.com/admin#workbench"
+      ]
+     ],
+     "html": "<div class=\"row\" style=\"grid-template-columns:29fr 71fr\"></div><ol class=\"st\"><li>在「工作台」选择「更多 → 新建项目」。填写项目名，选择执行器偏好和分配方式。</li><li>只有本站管理员能看到「完全访问」选项。需要沙箱时可取消勾选。点击「创建」。</li><li>管理员也可在项目页关闭完全访问。关闭后，创建者或负责人可在该页申请开启。</li><li>通过调度工具、IDE 或手机创建项目时规则相同。已有项目保留原设置。</li></ol><table class=\"tb\"><tr><td>English</td><td>New projects have full access without approval. Only a site admin can turn it off. The creator or project lead can then request access on the project page.</td></tr><tr><td>한국어</td><td>새 프로젝트는 승인 없이 전체 접근이 기본으로 허용됩니다. 이 사이트의 관리자만 전체 접근을 끌 수 있습니다. 꺼진 경우 생성자나 프로젝트 책임자가 프로젝트 페이지에서 신청할 수 있습니다.</td></tr><tr><td>Español</td><td>Los proyectos nuevos tienen acceso total sin aprobación previa. Solo los administradores del sitio pueden desactivarlo. En ese caso, quien creó el proyecto o lo dirige puede solicitarlo en la página del proyecto.</td></tr></table>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "3.2",
+     "title": "关联 GitHub 仓库",
+     "toc": "关联 GitHub 仓库",
+     "lead": "在项目设置中关联仓库，供工具识别项目和提交代码。",
+     "links": [
+      [
+       "工作台",
+       "https://demo.example.com/admin#workbench"
+      ],
+      [
+       "新建仓库",
+       "https://github.com/new"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>打开「工作台」的「更多」，选择「项目设置」和目标项目。</li><li>在「关联仓库」粘贴 GitHub 仓库地址。点击「添加」。</li><li>核对仓库访问权限及默认分支。</li><li>在「项目成员」核对协作人员，邀请新成员见 <a href=\"#docs/manual/3.3\">3.3</a>。</li></ol>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "3.3",
+     "title": "邀请成员",
+     "toc": "邀请成员",
+     "lead": "管理员可在邀请时指定角色并共享项目。",
+     "links": [
+      [
+       "成员与接入",
+       "https://demo.example.com/admin#members"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>打开「成员与接入」。在「邮箱」填写受邀人的工作邮箱。</li><li>选择「角色」。展开「共享项目（可选）」并勾选项目。</li><li>选中「发送邀请邮件」，点击「邀请成员」。</li><li>请受邀人在 72 小时内接受邀请，见 <a href=\"#docs/manual/3.4\">3.4</a>。未配置邮件服务时，复制邀请链接单独发送。</li></ol>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "3.4",
+     "title": "接受邀请",
+     "toc": "接受邀请",
+     "lead": "使用邀请邮件中的一次性链接加入团队。",
+     "links": [
+      [
+       "工作台",
+       "https://demo.example.com/admin#workbench"
+      ],
+      [
+       "接入工具",
+       "https://demo.example.com/admin#connect"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>核对邀请人、站点和收件邮箱，点击「接受邀请」。</li><li>在「工作台」确认可访问的项目。</li><li>点击「开始接入」，或打开「接入工具」，按 <a href=\"#docs/manual/2.4\">2.4</a> 完成配置。</li></ol>",
+     "note": "",
+     "audience": "member"
+    },
+    {
+     "id": "3.5",
+     "title": "提交任务",
+     "toc": "提交任务",
+     "lead": "任务从已接入的工具提交。",
+     "links": [
+      [
+       "接入工具",
+       "https://demo.example.com/admin#connect"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>在「接入工具」确认连接状态，未连接时见 <a href=\"#docs/manual/2.4\">2.4</a>。</li><li>打开 Claude、Codex、Cursor 或 IDE。在工具中选择项目或写明项目名称。</li><li>写明任务范围和验收要求。发送后保留任务编号。</li></ol><div class=\"prompt\"><b>示例指令</b>请向算力池提交示例商城项目的任务。为订单页增加 Excel 导出功能，按当前筛选条件导出，完成后运行测试。</div>",
+     "note": "",
+     "audience": "member"
+    },
+    {
+     "id": "3.6",
+     "title": "在 Claude 中提交任务",
+     "toc": "在 Claude 中提交任务",
+     "lead": "Claude 桌面版和 Claude Code 均可通过对话提交任务。",
+     "links": [
+      [
+       "Claude 桌面版",
+       "https://claude.com/download"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>新建对话，指定项目并说明要提交到算力池的任务。</li><li>等待工具返回任务编号，在同一对话中查询进度。</li><li>继续修改时引用原任务编号，并写明新增要求。</li></ol>",
+     "note": "",
+     "audience": "member"
+    },
+    {
+     "id": "3.7",
+     "title": "在 Codex 或 Cursor 中提交任务",
+     "toc": "在 Codex 或 Cursor 中提交任务",
+     "lead": "工具返回的任务编号可用于查询结果和提交后续任务。",
+     "links": [
+      [
+       "Codex",
+       "https://chatgpt.com/codex"
+      ],
+      [
+       "Cursor",
+       "https://cursor.com/download"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>打开已接入的 Codex 或 Cursor，在对话中提交任务，示例见 <a href=\"#docs/manual/3.5\">3.5</a>。</li><li>请工具查询该任务的进度，完成后核对测试结果和分支。</li><li>在原对话中补充要求，确认工具返回的后续任务编号。</li></ol><div class=\"prompt\"><b>示例指令</b>继续修改上一个导出任务，将导出日期添加到文件名。</div>",
+     "note": "",
+     "audience": "member"
+    },
+    {
+     "id": "3.8",
+     "title": "在 IDE 中提交任务",
+     "toc": "在 IDE 中提交任务",
+     "lead": "完成网页授权后，在 IDE 内填写任务。",
+     "links": [
+      [
+       "接入工具",
+       "https://demo.example.com/admin#connect"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>打开 IDE 工作台，点击「新建任务」。</li><li>填写「任务说明」，选择「项目」，点击「派发任务」。</li><li>打开已完成的任务，查看回复，点击「查看 Diff」检查代码变更。</li></ol>",
+     "note": "",
+     "audience": "member"
+    },
+    {
+     "id": "3.9",
+     "title": "查看结果",
+     "toc": "查看结果",
+     "lead": "任务详情汇总最终回复、输出文件和代码分支。",
+     "links": [
+      [
+       "任务",
+       "https://demo.example.com/admin#feed"
+      ],
+      [
+       "工作台",
+       "https://demo.example.com/admin#workbench"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>打开「任务」，将状态切换为「已完成」，点击任务标题。</li><li>在「结果」核对完成情况，有代码变更时查看分支和提交记录。</li><li>点击文件旁的「下载」。后续修改回到原工具提交。</li></ol>",
+     "note": "",
+     "audience": "member"
+    },
+    {
+     "id": "3.10",
+     "title": "合并和发布",
+     "toc": "合并和发布",
+     "lead": "项目负责人可以指定合并方式和发布步骤。",
+     "links": [
+      [
+       "工作台",
+       "https://demo.example.com/admin#workbench"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>打开「工作台」的「更多」，进入「项目设置」，选择目标项目。</li><li>在「合并和发布」选择处理方式，按需填写「发布步骤」，留空时只合并。</li><li>确认是否「允许成员请求发布」，点击「保存」。</li></ol><table class=\"tb\"><tr><td>自动</td><td>由算力池执行合并和测试。</td></tr><tr><td>负责人 AI</td><td>负责人 AI 超过 10 分钟未接收时由算力池处理。</td></tr><tr><td>手动确认</td><td>负责人在「发给我的」中处理合并请求。</td></tr></table>",
+     "note": "",
+     "audience": "owner"
+    }
+   ]
+  },
+  {
+   "title": "后台操作",
+   "english": "Administration",
+   "pages": [
+    {
+     "id": "4.1",
+     "title": "后台导航",
+     "toc": "后台导航",
+     "lead": "菜单随角色和站点变化。图中以管理员为例，成员可从工作台和接入工具开始。",
+     "links": [
+      [
+       "管理后台",
+       "https://demo.example.com/admin"
+      ]
+     ],
+     "html": "<div class=\"row\" style=\"grid-template-columns:28fr 72fr\"><table class=\"tb\"><tr><td>工作区</td><td>概览、工作台、接入工具（推荐）、任务</td></tr><tr><td>算力池</td><td>终端池、存储</td></tr><tr><td>团队</td><td>会话与消息、成员与接入</td></tr><tr><td>管理</td><td>模型接入、对外 API、用量对账、安全与访问、文档中心、设置、套餐</td></tr><tr><td>管理员</td><td>在「安全与访问」查看访问来源和安全策略，见 <a href=\"#docs/manual/4.23\">4.23</a>。</td></tr><tr><td>使用说明</td><td>点击页面标题旁的「使用说明」。在「概览」先展开「更多」。</td></tr></table></div><ol class=\"st\"><li>在菜单顶部选择项目，或保留「全部项目」。</li><li>「对外 API」显示「未开通」时，管理员仍可打开「安全与访问」。查看套餐见 <a href=\"#docs/manual/4.20\">4.20</a>。</li><li>在「文档中心」搜索功能名称，见 <a href=\"#docs/manual/4.26\">4.26</a>。切换语言见 <a href=\"#docs/manual/4.25\">4.25</a>。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "4.2",
+     "title": "概览",
+     "toc": "概览",
+     "lead": "概览按权限展示。下图以管理员为例，成员看到的卡片和操作可能不同。",
+     "links": [
+      [
+       "概览",
+       "https://demo.example.com/admin#overview"
+      ]
+     ],
+     "html": "<ol class=\"st walk\"><li>点击「今日用量」「设备状态」或「今日任务」查看对应明细。</li><li>在「待处理」中找到异常项。点击「查看终端」检查设备。</li><li>查看「近 7 天 Token 用量」。在「今日分布」切换「项目」或「成员」。</li></ol><table class=\"tb\"><tr><td>设备</td><td>检查终端状态，见 <a href=\"#docs/manual/4.3\">4.3</a>。</td></tr><tr><td>任务</td><td>按状态筛选最近任务，见 <a href=\"#docs/manual/4.6\">4.6</a>。</td></tr></table>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "4.3",
+     "title": "终端池",
+     "toc": "终端池",
+     "lead": "管理员可在上方查看第三方通道，下方每台终端占一行。",
+     "links": [
+      [
+       "终端池",
+       "https://demo.example.com/admin#devices"
+      ]
+     ],
+     "html": "<ol class=\"st walk\"><li>在「第三方通道」检查模型和状态。点击「管理通道」进入「模型接入」。</li><li>选择「简洁」。按编号找到终端，点击该行展开详情，见 <a href=\"#docs/manual/4.4\">4.4</a>。</li><li>切换到「工位图」。按图例查看正在使用和空闲的工位。</li></ol><h3 class=\"continued\">删除终端</h3><ol class=\"st\"><li>管理员在「终端池」找到要删除的终端，打开该行的「···」菜单，点击底部的「删除终端」。离线时也可直接点击红色提示条右侧的「删除终端」。</li><li>核对终端编号和名称。如果有任务正在运行，确认框会显示任务数。删除不会中断这些任务，终端仍可回传结果，但不再接收新任务。</li><li>点击「删除」。看到「已删除」后，终端从列表消失，腾出一台终端名额。任务记录保留。再次使用时，点击「添加终端」，见 <a href=\"#docs/manual/2.2\">2.2</a>。</li></ol><table class=\"tb\"><tr><td>English</td><td>In Terminals, admins can open ··· and select Delete terminal, or use the same button on the offline alert. Check the terminal name, number and running task count, then select Delete. Running tasks can still finish and return results. The terminal stops accepting tasks and no longer counts toward your limit. Task history is kept. Select Add terminal to use it again.</td></tr><tr><td>한국어</td><td>관리자는 단말 풀에서 ··· 메뉴를 열고 단말 삭제를 선택합니다. 오프라인 알림에서도 단말 삭제를 누를 수 있습니다. 단말 번호와 이름, 실행 중인 작업 수를 확인한 뒤 삭제를 누르세요. 실행 중인 작업은 계속 진행되고 결과를 보낼 수 있습니다. 새 작업은 받지 않습니다. 등록 가능한 단말 수가 한 대 늘어나고 작업 기록은 유지됩니다. 다시 사용하려면 단말 추가를 누르세요.</td></tr><tr><td>Español</td><td>En Terminales, abra el menú ··· y seleccione Eliminar terminal como administrador. También puede usar el botón del aviso de desconexión. Compruebe el número, el nombre y las tareas en curso. Pulse Eliminar. Las tareas en curso podrán finalizar y enviar resultados. El terminal dejará de recibir tareas y de contar para el límite. Se conservará el historial. Para volver a usarlo, pulse Añadir terminal.</td></tr></table>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.4",
+     "title": "终端详情",
+     "toc": "终端详情",
+     "lead": "管理员在「终端池」点击终端行，切换下列四个标签。",
+     "links": [
+      [
+       "终端池",
+       "https://demo.example.com/admin#devices"
+      ]
+     ],
+     "html": "<ol class=\"st walk\"><li>在「空间」查看剩余容量。</li><li>在「用量」查看任务数。</li><li>在「额度」查看各账号的剩余额度。</li><li>在「运行设置」检查工位数和运行状态。</li></ol>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.5",
+     "title": "工作台",
+     "toc": "工作台",
+     "lead": "工作台显示个人用量、待处理事项和最近的任务动态。",
+     "links": [
+      [
+       "工作台",
+       "https://demo.example.com/admin#workbench"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>点击「今日用量」查看明细。管理员可在右上角选择成员。</li><li>点击「全部任务」打开列表。点击任务标题查看结果。</li><li>在「待处理」点击「查看」，核对内容后按提示确认或重试。</li><li>需要新建任务时，返回已接入的工具，见 <a href=\"#docs/manual/3.5\">3.5</a>。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "4.6",
+     "title": "任务",
+     "toc": "任务",
+     "lead": "任务列表可按关键词、成员、项目、时间和状态查找记录。",
+     "links": [
+      [
+       "任务",
+       "https://demo.example.com/admin#feed"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>在搜索框输入任务标题、成员或任务编号。</li><li>选择项目、时间范围和状态，例如「已完成」。</li><li>点击「更多」，按「提交端」「去向」筛选，或勾选「只看我发的」。</li><li>点击任务标题查看进度、结果和文件，见 <a href=\"#docs/manual/3.9\">3.9</a>。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "4.7",
+     "title": "成员与接入",
+     "toc": "成员与接入",
+     "lead": "管理员可调整成员权限并管理程序或收件人的接入。",
+     "links": [
+      [
+       "成员与接入",
+       "https://demo.example.com/admin#members"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>搜索姓名或邮箱，在「系统角色」选择角色，点击「分配」调整项目权限。</li><li>点击成员右侧的「⋯」。选择「管理电脑」「恢复中继授权」或「撤销中继授权」。</li><li>展开「添加接入方」，填写名称，选择类型及对应项目或客户端，点击「添加接入方」。</li><li>个人工具在「接入工具」配置，见 <a href=\"#docs/manual/2.4\">2.4</a>。</li></ol>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.8",
+     "title": "会话与消息",
+     "toc": "会话与消息",
+     "lead": "查看运行中的任务。有「新建」权限时，可为项目建立固定会话和收件人。",
+     "links": [
+      [
+       "会话与消息",
+       "https://demo.example.com/admin#sessions"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>在「运行中任务」核对工位、项目和提交人。</li><li>点击「新建」，选择项目，将「类型」设为「固定会话」或「收件人」。</li><li>填写名称、职责和其余必填项。固定会话还需选择终端和执行器。</li><li>点击「新建」，记录列表中的编号。发消息见 <a href=\"#docs/manual/4.22\">4.22</a>，存储见 <a href=\"#docs/manual/4.21\">4.21</a>。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "4.9",
+     "title": "模型接入",
+     "toc": "模型接入",
+     "lead": "在「订阅账号」接入 Claude、Codex 或 Gemini，并检查各终端的登录状态。",
+     "links": [
+      [
+       "模型接入",
+       "https://demo.example.com/admin#model-access"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>点击「接入订阅账号」，选择终端和账号类型。</li><li>在所选终端按指引登录账号。公共池中的 Gemini 订阅账号可供有项目权限的站内成员使用，任务用量记在派单成员名下。</li><li>展开「账号」，点击「测试」或「全部测试」。在账号行查看结果、模型、用时和检查时间。测试用量记为「账号测试」。</li><li>查看可用模型见 <a href=\"#docs/manual/4.12\">4.12</a>。</li></ol><h3 class=\"continued\">在 Windows 终端登录</h3><p>选中 Windows 终端后，窗口会给出完整命令。复制命令，在这台 Windows 电脑的 PowerShell 或命令提示符中运行，默认浏览器会打开登录页。命令按终端的实际名称生成，请以窗口中的命令为准。</p><table class=\"tb\"><tr><td>其他命令</td><td>跨设备登录、检查登录状态和安装工具的命令也在同一窗口，可直接复制。</td></tr><tr><td>English</td><td>Select the Windows terminal and copy the full command from the window. Run it in PowerShell or Command Prompt on that computer. The sign-in page opens in the default browser.</td></tr><tr><td>한국어</td><td>Windows 단말을 선택하고 창에 표시된 전체 명령을 복사하세요. 해당 컴퓨터의 PowerShell 또는 명령 프롬프트에서 실행하면 기본 브라우저에서 로그인 페이지가 열립니다.</td></tr><tr><td>Español</td><td>Seleccione el terminal Windows y copie el comando completo de la ventana. Ejecútelo en PowerShell o en el símbolo del sistema de ese equipo. La página de inicio de sesión se abre en el navegador predeterminado.</td></tr></table>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.10",
+     "title": "查看 API 通道",
+     "toc": "查看 API 通道",
+     "lead": "通道由平台管理。",
+     "links": [
+      [
+       "终端池",
+       "https://demo.example.com/admin#devices"
+      ],
+      [
+       "模型接入",
+       "https://demo.example.com/admin#model-access"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>打开「终端池」，在「第三方通道」查看模型和状态。</li><li>打开「模型接入」核对可用型号。</li></ol><table class=\"tb\"><tr><td>English</td><td>Check models and status in Terminal pool. The platform manages API channels.</td></tr><tr><td>한국어</td><td>터미널 풀에서 모델과 상태를 확인하세요. API 채널은 플랫폼에서 관리합니다.</td></tr><tr><td>Español</td><td>Consulta los modelos y su estado en el grupo de terminales. La plataforma gestiona los canales API.</td></tr></table>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.11",
+     "title": "检查订阅账号",
+     "toc": "检查订阅账号",
+     "lead": "在终端登录后，可在「模型接入」检查账号状态。",
+     "links": [
+      [
+       "模型接入",
+       "https://demo.example.com/admin#model-access"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>在「订阅账号」展开「账号」，点击「测试」或「全部测试」，查看结果和检查时间。</li><li>需要重新登录时，按 <a href=\"#docs/manual/4.9\">4.9</a> 操作。</li></ol><table class=\"tb\"><tr><td>English</td><td>In Model access, select Test or Test all. Check the result and time on each row.</td></tr><tr><td>한국어</td><td>모델 연결에서 테스트 또는 모두 테스트를 선택하고 각 계정의 결과와 시간을 확인하세요.</td></tr><tr><td>Español</td><td>En Acceso a modelos, elige Probar o Probar todas. Consulta el resultado y la hora en cada fila.</td></tr></table>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.12",
+     "title": "可用模型与 GPT 推理强度",
+     "toc": "可用模型与 GPT 推理强度",
+     "lead": "在「设置」查看可用型号、默认模型和备用模型。",
+     "links": [
+      [
+       "设置",
+       "https://demo.example.com/admin#settings"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>打开「可用模型」。默认模型和备用模型只读。</li><li>在「GPT 推理强度」选择所需强度，等待显示「已保存」。</li></ol><table class=\"tb\"><tr><td>English</td><td>In Settings, open Available models to view the default and backup models. Admins can change GPT reasoning effort.</td></tr><tr><td>한국어</td><td>설정의 사용 가능한 모델에서 기본 모델과 예비 모델을 확인하세요. 관리자는 GPT 추론 강도를 변경할 수 있습니다.</td></tr><tr><td>Español</td><td>En Ajustes, abre Modelos disponibles para consultar el modelo predeterminado y el de respaldo. Los administradores pueden cambiar el esfuerzo de razonamiento de GPT.</td></tr></table>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.13",
+     "title": "对外 API · 新建密钥",
+     "toc": "对外 API · 新建密钥",
+     "lead": "「模型调用」直接返回模型回复，程序提交项目任务见 <a href=\"#docs/manual/4.15\">4.15</a>。",
+     "links": [
+      [
+       "对外 API",
+       "https://demo.example.com/admin#apientry"
+      ]
+     ],
+     "html": "<div class=\"row\" style=\"grid-template-columns:65fr 35fr\"></div><ol class=\"st\"><li>打开「对外 API」，选择「模型调用」。</li><li>点击「新建密钥」。填写「名称」。设置「并发上限」「每日 token 上限」和「允许的模型」。</li><li>点击「新建密钥」。将仅显示一次的密钥保存到密钥管理器。</li><li>「安全策略」链接会打开「安全与访问」，见 <a href=\"#docs/manual/4.23\">4.23</a>。发送测试请求见 <a href=\"#docs/manual/4.24\">4.24</a>。</li><li>菜单灰显并提示「未开通」时，无法打开本页和接口测试。此开关不影响已有密钥的调用或访问来源查询。</li></ol>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.14",
+     "title": "调用示例与在线调试",
+     "toc": "调用示例与在线调试",
+     "lead": "在「在线调试」发送一条请求，验证模型调用配置。",
+     "links": [
+      [
+       "对外 API",
+       "https://demo.example.com/admin#apientry"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>选择「模型调用」，在「调用示例」选择协议和编程语言，点击「复制」。</li><li>在「在线调试」选择密钥和模型，输入简短问题，点击「发送」。</li><li>核对回复和耗时，再将接口地址、模型名和密钥配置到应用。</li></ol><table class=\"tb\"><tr><td>OpenAI 基址</td><td>https://demo.example.com/openai/v1</td></tr><tr><td>Anthropic 基址</td><td>https://demo.example.com/anthropic</td></tr></table>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.15",
+     "title": "对外 API · 任务提交",
+     "toc": "对外 API · 任务提交",
+     "lead": "已接入的程序可用项目专属密钥提交任务并获取输出文件。",
+     "links": [
+      [
+       "对外 API",
+       "https://demo.example.com/admin#apientry"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>在「对外 API」选择「任务提交」。</li><li>点击「新建密钥」。填写「名称」。选择「归属项目」。点击「新建密钥」后保存密钥。</li><li>在程序中配置任务接口地址和程序 REST 密钥，按「调用示例」发送请求。此类任务适用对外 API 检查，见 <a href=\"#docs/manual/4.23\">4.23</a>。</li><li>保留程序返回的任务编号，在「任务」查询结果，见 <a href=\"#docs/manual/3.9\">3.9</a>。</li></ol><table class=\"tb\"><tr><td>OpenAI 基址</td><td>https://demo.example.com/v1/openai</td></tr><tr><td>任务 REST API</td><td>https://demo.example.com/v1/tasks</td></tr></table>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.16",
+     "title": "用量对账 · 每日用量",
+     "toc": "用量对账 · 每日用量",
+     "lead": "按 UTC 日期统计任务、请求和 Token 用量。",
+     "links": [
+      [
+       "用量对账",
+       "https://demo.example.com/admin#usage"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>选择月份或日期范围，按项目、成员、模型或渠道筛选。管理员还可选择调用方。</li><li>在「每日用量」点击日期柱查看当天数据，在「渠道汇总」核对任务数、请求数和总 Token。</li><li>点击「导出 CSV」，选择「导出汇总」或「导出明细」。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "4.17",
+     "title": "按成员和项目对账",
+     "toc": "按成员和项目对账",
+     "lead": "使用同一组筛选条件比较成员、项目或模型的用量。",
+     "links": [
+      [
+       "用量对账",
+       "https://demo.example.com/admin#usage"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>在「用量统计」点击「按成员」，展开姓名查看每日和各模型的用量。</li><li>切换为「按项目」或「按模型」，展开对应行，核对输入、输出和缓存用量。</li><li>管理员可选择「按调用方」查看程序用量。按需导出 CSV。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "4.18",
+     "title": "设置",
+     "toc": "设置",
+     "lead": "管理员可设置项目配额、附件保留期限和推送通知。",
+     "links": [
+      [
+       "设置",
+       "https://demo.example.com/admin#settings"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>在「项目配额」填写「每人未归档项目数」和「默认并发上限」。点击「保存」。</li><li>在「附件」设置「保留时间」和「单个文件上限」。点击「保存」。</li><li>按需打开「启用推送通知」，并在接收通知的设备上登记。</li><li>修改「GPT 推理强度」见 <a href=\"#docs/manual/4.12\">4.12</a>。更换站点名称和 Logo 见 <a href=\"#docs/manual/4.28\">4.28</a>。</li></ol>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.20",
+     "title": "套餐",
+     "toc": "套餐",
+     "lead": "站点管理员可核对终端数量。平台托管站点还可查看已开通的云存储容量。",
+     "links": [
+      [
+       "套餐",
+       "https://demo.example.com/admin#plan"
+      ],
+      [
+       "终端池",
+       "https://demo.example.com/admin#devices"
+      ],
+      [
+       "存储",
+       "https://demo.example.com/admin#storage"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>打开「套餐」。对照「已开通终端」和「已接入终端」。</li><li>在「终端池」按编号核对设备。在「存储」检查云端空间，见 <a href=\"#docs/manual/4.21\">4.21</a>。</li><li>需要增加终端或托管云存储容量时，点击「联系我们」。</li></ol>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.21",
+     "title": "存储与云存储",
+     "toc": "存储与云存储",
+     "lead": "管理员可检查终端用量。以下云存储操作适用于已开通平台云存储的托管站点。成员可查看有权限的文件。",
+     "links": [
+      [
+       "存储",
+       "https://demo.example.com/admin#storage"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>管理员在「存储」的「项目用量」展开项目，检查各终端的目录大小和增长量。</li><li>在「云存储」核对剩余容量和项目占用。管理员还可查看「终端上传」状态。</li><li>展开「云端文件」，选择项目，按任务查找文件。需要增加容量时由管理员点击「扩容」。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "4.22",
+     "title": "发消息",
+     "toc": "发消息",
+     "lead": "在「会话与消息」按收件人编号发送文字或附件。",
+     "links": [
+      [
+       "会话与消息",
+       "https://demo.example.com/admin#sessions"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>在「活跃」列表核对名称和编号。点击「发消息」。在「收件人」填写编号。</li><li>填写「内容」。需要发送文件时点击「添加附件」。</li><li>核对收件人和内容，点击「发送」。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "4.23",
+     "title": "安全与访问",
+     "toc": "安全与访问",
+     "lead": "管理员在「管理」打开「安全与访问」。关闭「对外 API」菜单入口不影响访问来源和安全策略。",
+     "links": [
+      [
+       "安全与访问",
+       "https://demo.example.com/admin#security"
+      ],
+      [
+       "安全策略",
+       "https://demo.example.com/admin#security/policy"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>点击「安全策略」。本站任务默认「标准」，拦截并记录违规任务。「仅记录」允许提交并留存记录，「关闭」停用本站任务检查。两项级别均为只读。</li><li>「任务的安全检查」适用于成员从桌面端、IDE、MCP 等提交、续单或追加的任务。只检查本轮新增的用户文字，不检查历史对话和系统消息。成员违规不会暂停密钥。</li><li>「对外 API 的安全检查」默认「标准」。模型调用检查系统消息（仅复判）和最近 6 条用户消息。程序 REST 密钥提交的任务按对外 API 规则检查，模型蒸馏只记录观察。</li></ol><table class=\"tb\"><tr><td>对外 API 级别</td><td>可疑内容复判无结果时，「标准」放行并记录，「严格」拦截。「关闭」时本站规则仅记录。本站显示当前生效级别。</td></tr><tr><td>服务商拦截</td><td>即使关闭检查，服务商拦截的相同内容在本站 1 小时内仍不能重复提交。</td></tr></table><h3 class=\"continued\">拦截记录</h3><ol class=\"st\"><li>在「安全策略」下方找到「拦截记录」。选择「接入方式」，查看近 7 天拦截数及对应记录。记录保留 30 天。</li><li>按时间、来源 IP、成员或密钥名称找到请求。核对「类别 / 处理」、终端或通道和请求编号。定时运行的任务没有来源 IP。</li><li>模型调用会检查攻击行为、模型蒸馏和违法内容。程序 REST 密钥提交任务时，攻击行为和违法内容可被拦截，模型蒸馏仅记录。</li></ol><table class=\"tb\"><tr><td>400 · 本站拦截</td><td><code>safety_policy</code> 表示内容被拦截。检查提示，修改内容后再提交。</td></tr><tr><td>400 · 服务商拦截</td><td><code>safety_provider</code> 表示服务商拒绝处理。不要自动重试。对外密钥在 1 小时内被服务商拦截 2 次会暂停 1 小时。</td></tr><tr><td>429 · 限流</td><td><code>safety_limited</code> 表示模型密钥被限流。同一模板在 10 分钟内达到 60 次，并带训练数据信号且要求长输出时，限流 10 分钟。</td></tr><tr><td>429 · 暂停</td><td><code>safety_paused</code> 表示密钥已暂停。对外密钥 1 小时内被本站拦截满 5 次且超过请求数的 10%，暂停 1 小时。相同内容 10 分钟内只计一次。</td></tr><tr><td>如何恢复</td><td>收到 429 时，等待 <code>Retry-After</code> 指定的秒数，检查请求内容后再提交。</td></tr></table><h3 class=\"continued\">访问来源</h3><ol class=\"st\"><li>在「管理」打开「安全与访问」，默认进入「访问来源」。按 UTC 时间、接入方式和状态筛选，点击「查询」。也可输入来源 IP、终端编号、通道 ID 或密钥 ID。</li><li>在「IP 汇总」核对成员、密钥名称、请求数和拦截数。点击来源 IP 打开「请求明细」，点「详情」查看请求编号和错误码。点击「返回」回到列表。</li><li>点击「导出 CSV」下载当前条件下的访问记录。用「重置」清除筛选条件。</li></ol><table class=\"tb\"><tr><td>快捷入口</td><td>从「对外 API」的「调用记录」点击「访问来源」，列表会预选「对外 API」。查询 IDE、网页登录或终端连接时请更改「接入方式」。</td></tr><tr><td>记录范围</td><td>后台接口测试不计入访问来源。登录记录隐藏部分邮箱。访问记录只保存在本站，不保存提问、回答或完整密钥。</td></tr></table>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.24",
+     "title": "对外 API · 接口测试",
+     "toc": "对外 API · 接口测试",
+     "lead": "管理员可在「对外 API」页头点击「接口测试」，也可在「模型调用」的「接口测试」卡片点击「打开」。测试会消耗额度。",
+     "links": [
+      [
+       "对外 API",
+       "https://demo.example.com/admin#apientry"
+      ]
+     ],
+     "html": "<div class=\"row\" style=\"grid-template-columns:51fr 49fr\"><div class=\"side\"></div></div><ol class=\"st\"><li>没有可用的模型密钥时，点击「新建密钥」。按 <a href=\"#docs/manual/4.13\">4.13</a> 创建后回到窗口，点击「刷新」。</li><li>选择本站模型密钥。菜单提示「未开通」时无法使用测试窗口，仍可按 <a href=\"#docs/manual/4.23\">4.23</a> 查看访问来源。</li><li>核对模型、格式和并发（1 至 10）。选「测分配」做长表格查询（10 至 50 次，默认 20 次），或选「真实任务」勾选题目或自定义题目。核对次数后点击「开始」。</li></ol><table class=\"tb\"><tr><td>进度</td><td>关闭窗口后测试继续。点击「查看进度」重新打开，需中止时点击「停止」。</td></tr><tr><td>结果</td><td>点击「查看结果」核对每次请求的去向、耗时和失败原因。手机上可切换「设置」和「结果」。点击「导出结果」保存 CSV。</td></tr></table>",
+     "note": "",
+     "audience": "admin"
+    },
+    {
+     "id": "4.25",
+     "title": "切换语言",
+     "toc": "切换语言",
+     "lead": "登录页和后台都可以切换界面语言。文档正文目前仅提供中文。",
+     "links": [],
+     "html": "<ol class=\"st\"><li>打开右上角的语言菜单。选择「中文」「English」「한국어」或「Español」。</li><li>确认菜单和按钮已切换。需要恢复中文时，再次打开语言菜单并选择「中文」。</li><li>部分译文缺失时会显示英文或中文。接口测试窗口在韩文和西班牙语界面使用英文。</li></ol><table class=\"tb\"><tr><td>English</td><td>退出按钮显示 Sign out。</td></tr><tr><td>한국어</td><td>退出按钮显示 로그아웃。</td></tr><tr><td>Español</td><td>退出按钮显示 Cerrar sesión。</td></tr></table>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "4.26",
+     "title": "文档中心",
+     "toc": "文档中心",
+     "lead": "文档中心可搜索手册和 API 文档，并按小节分享链接。",
+     "links": [
+      [
+       "文档中心",
+       "https://demo.example.com/admin#docs"
+      ]
+     ],
+     "html": "<ol class=\"st\"><li>打开「文档中心」，在目录中选择小节，或输入关键词搜索。</li><li>点击搜索结果打开正文，点击配图放大。手机上点击「目录」切换小节。</li><li>复制浏览器地址分享当前小节，接收人登录后即可阅读。</li><li>页面提供「下载 PDF」时，点击保存当前站点对应的手册。</li></ol><table class=\"tb\"><tr><td>工具接入</td><td>连接个人工具，见 <a href=\"#docs/manual/2.4\">2.4</a>。</td></tr><tr><td>任务结果</td><td>下载输出文件，见 <a href=\"#docs/manual/3.9\">3.9</a>。</td></tr><tr><td>接口调试</td><td>验证模型回复，见 <a href=\"#docs/manual/4.14\">4.14</a>。</td></tr><tr><td>安全与访问</td><td>管理员查询访问来源和拦截记录，见 <a href=\"#docs/manual/4.23\">4.23</a>。</td></tr></table>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "4.28",
+     "title": "品牌",
+     "toc": "品牌",
+     "lead": "站点管理员可更换显示名称和 Logo。",
+     "links": [
+      [
+       "设置 · 品牌",
+       "https://demo.example.com/admin#settings/brand"
+      ]
+     ],
+     "html": "<ol class=\"st walk\"><li>打开「设置」。在左侧菜单点击「品牌」。</li><li>填写「显示名称」。点击「上传 Logo」选择图片。点击「保存」。</li></ol><table class=\"tb\"><tr><td>Logo</td><td>支持 PNG、JPG 和 WebP，不限文件大小和长宽。较大的图片会自动等比缩小，保留透明背景。</td></tr><tr><td>English</td><td>PNG, JPG and WebP logos of any file size and dimensions are accepted. Larger images are scaled down in proportion, and transparency is kept.</td></tr><tr><td>한국어</td><td>PNG, JPG, WebP 로고를 파일 용량과 크기 제한 없이 올릴 수 있습니다. 큰 이미지는 비율을 유지하며 자동으로 축소되고 투명 배경도 유지됩니다.</td></tr><tr><td>Español</td><td>Se admiten logotipos PNG, JPG y WebP de cualquier tamaño y dimensiones. Las imágenes grandes se reducen en proporción y conservan la transparencia.</td></tr><tr><td>恢复默认</td><td>点击对应项目旁的「恢复默认」，再点击「保存」。</td></tr><tr><td>文档中心</td><td>使用自定义名称或 Logo 的站点只提供网页版手册。</td></tr></table>",
+     "note": "",
+     "audience": "admin"
+    }
+   ]
+  },
+  {
+   "title": "参考",
+   "english": "Reference",
+   "pages": [
+    {
+     "id": "faq",
+     "title": "常见问题",
+     "toc": "常见问题",
+     "lead": "按页面状态检查登录、连接和任务进度。",
+     "links": [],
+     "html": "<ol class=\"st\"><li>提示邮箱未获授权时联系管理员邀请。收不到验证码时检查垃圾邮件，见 <a href=\"#docs/manual/2.1\">2.1</a>。</li><li>接入终端的安装命令过期时重新生成，见 <a href=\"#docs/manual/2.2\">2.2</a>。</li><li>工具未连接时重启工具并检查「已接入的工具」，见 <a href=\"#docs/manual/2.4\">2.4</a>。</li><li>任务排队时检查终端和可用工位，见 <a href=\"#docs/manual/4.3\">4.3</a>。</li><li>任务失败时点击「查看」，核对失败原因后再重试。</li><li>接口调用被拦截时先核对安全记录，见 <a href=\"#docs/manual/4.23\">4.23</a>。</li></ol>",
+     "note": "",
+     "audience": "all"
+    },
+    {
+     "id": "links",
+     "title": "网址和下载地址",
+     "toc": "网址和下载地址",
+     "lead": "按操作设备选择所需的工具和网站。",
+     "links": [],
+     "html": "<ol class=\"st\"><li>租用和交付信息在终端商店查看。</li><li>在本机安装远程工具或编程工具。</li><li>登录团队提供的站点地址，按 <a href=\"#docs/manual/2.4\">2.4</a> 完成工具接入。</li></ol><table class=\"tb\"><tr><td>管理后台</td><td><a href=\"https://demo.example.com/admin\">https://demo.example.com/admin</a></td></tr><tr><td>终端商店</td><td><a href=\"https://vendor.example.com/zh-CN\">https://vendor.example.com/zh-CN</a></td></tr><tr><td>RustDesk</td><td><a href=\"https://rustdesk.com/download\">https://rustdesk.com/download</a></td></tr><tr><td>Claude</td><td><a href=\"https://claude.com/download\">https://claude.com/download</a></td></tr><tr><td>Codex</td><td><a href=\"https://chatgpt.com/codex\">https://chatgpt.com/codex</a></td></tr><tr><td>Cursor</td><td><a href=\"https://cursor.com/download\">https://cursor.com/download</a></td></tr><tr><td>IDE 下载入口</td><td><a href=\"https://demo.example.com/admin#connect\">https://demo.example.com/admin#connect</a></td></tr><tr><td>GitHub</td><td><a href=\"https://github.com\">https://github.com</a></td></tr></table>",
+     "note": "",
+     "audience": "all"
+    }
+   ]
+  }
+ ]
+}

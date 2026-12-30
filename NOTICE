@@ -1,9 +1,24 @@
-ROAN IDE
+ROAN
 
-基于 Orca (stablyai/orca, MIT) 修改而来。
-Upstream: https://github.com/stablyai/orca (tag v1.4.312, commit 9e391d93703592dabfb638e4a057bd48c2c52d3e)
-Copyright (c) 2026 Lovecast Inc. — MIT License，原文见同目录 LICENSE。
+This repository contains two independent parts.
 
-本产品在同一 MIT 许可证下分发，并保留上游版权与许可声明。
-改动：品牌替换为 ROAN IDE（life.roan.ide）；接入 ROAN 调度中心；关闭遥测、Orca 云端服务与自动更新；
-新增调度中心登录、任务派发/列表/回执、改动预览与逐行评论、接着改（continue_from）、算力池只读视图。
+dispatch/
+  The ROAN scheduler and worker. Copyright (c) 2026 3 Body Labs.
+  Source available under PolyForm Noncommercial 1.0.0 (dispatch/LICENSE).
+  Commercial authorization is described in dispatch/COMMERCIAL.md.
+  The admin page includes Tabler icons (MIT, dispatch/third-party/tabler-icons/LICENSE)
+  and QRCode for JavaScript (MIT, copyright and terms in dispatch/server/static/admin.html).
+
+ide/
+  ROAN IDE, a modified version of Orca.
+  Upstream project: https://github.com/stablyai/orca
+  Upstream version: 1.4.312
+  Copyright (c) 2026 Lovecast Inc.
+  Licensed under the MIT License. The original license text is kept unchanged in ide/LICENSE,
+  and the list of changes is in ide/NOTICE and ide/UPSTREAM.md.
+
+Third-party components inside ide/ keep their own licenses. Their texts are in ide/resources/licenses/
+and next to the files they cover.
+
+Product names and logos of third parties belong to their owners. They appear only to identify the
+tools that ROAN works with and do not imply endorsement.

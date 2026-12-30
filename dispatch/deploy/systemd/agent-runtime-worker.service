@@ -1,0 +1,26 @@
+[Unit]
+Description=Agent Runtime worker
+After=agent-runtime-server.service
+
+[Service]
+ExecStart=%h/agent-runtime/.venv/bin/python %h/agent-runtime/ar.py worker
+Restart=always
+RestartSec=5
+# stop: SIGTERM to the worker only; it ends its agent children and goes offline (/w/offline);
+# whatever is still alive after TimeoutStopSec is killed (whole cgroup)
+KillMode=mixed
+TimeoutStopSec=30
+# systemd calculates these limits from physical RAM on each host.
+MemoryHigh=73%
+MemoryMax=80%
+# One order ended by the OOM killer must not stop the worker and every other order (systemd's default is "stop").
+OOMPolicy=continue
+# common/shield.py keeps the worker and its orders in separate cgroups.
+Delegate=memory
+# cpu / io: the worker (preparation, heartbeat, push) before its orders. Not available to a user unit: ignored.
+Delegate=cpu io
+Environment=AGENT_RUNTIME_CGROUP_SPLIT=1
+MemoryMin=512M
+
+[Install]
+WantedBy=default.target

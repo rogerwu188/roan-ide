@@ -1,23 +1,23 @@
-MIT License
+ROAN — 许可证索引 / License index
 
-Copyright (c) 2026 Lovecast Inc.
+调度中心与桌面客户端分别授权。
+The scheduler and desktop client have separate licenses.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+dispatch/  ROAN 调度中心和工位程序 / Scheduler and worker
+  Copyright (c) 2026 3 Body Labs
+  源码公开，非商用免费，商用需取得 3 Body Labs 的授权。客户开通后随站点获得商用授权。
+  Source available under the PolyForm Noncommercial License 1.0.0.
+  Commercial use requires authorization from 3 Body Labs, provided with the site
+  upon activation.
+  License: dispatch/LICENSE
+  Commercial licensing information: dispatch/COMMERCIAL.md
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+ide/       ROAN IDE
+  衍生自 Orca，继续使用 MIT 许可证，保留上游版权声明。
+  Derived from Orca. The MIT License and upstream copyright notice are
+  preserved in ide/LICENSE.
+  Attribution: ide/NOTICE
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-ROAN IDE modifications: Copyright (c) 2026 3 Body Labs — MIT License (same terms as above).
+第三方组件沿用各自的许可证，详见 NOTICE 和各组件的许可文件。
+Third-party components retain their own licenses. See NOTICE and the
+license files accompanying those components.

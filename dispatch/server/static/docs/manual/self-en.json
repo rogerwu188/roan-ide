@@ -1,0 +1,116 @@
+{
+ "title": "Self-hosting",
+ "lang": "en",
+ "pages": [
+  {
+   "id": "5.1",
+   "title": "Choose a hosting option",
+   "lang": "en",
+   "toc": "Choose a hosting option",
+   "lead": "Choose platform hosting for managed operations. Choose self-hosting if your organization needs to hold its site data and has an admin to maintain the server.",
+   "html": "<table class=\"deployTable\"><thead><tr><th>Item</th><th>Platform hosting</th><th>Self-hosting</th></tr></thead><tbody><tr><td>Site data</td><td>Platform servers and storage</td><td>Stored on your organization’s own server</td></tr><tr><td>Updates</td><td>The platform</td><td>Your admin schedules and installs them</td></tr><tr><td>Backups</td><td>The platform</td><td>Your team stores and checks daily backups</td></tr></tbody></table><figure class=\"deployShot\"><img src=\"img/self-en-status.webp\" alt=\"Site data and connection status\"><figcaption>Site data and connection status</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Create a site</strong><p>Ask the platform administrator for your self-hosted site’s activation code.</p></div></li><li><div><strong>Get the activation code</strong><p>Provide the site name, first admin email, terminal count and expiration date. Store the code securely when it appears. It is shown once and works once within 7 days.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.2",
+   "title": "Setup checklist",
+   "lang": "en",
+   "toc": "Setup checklist",
+   "lead": "Check each item as you go. Substitute your own domain and addresses. Checkmarks last until you leave this page.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-en-domain.webp\" alt=\"Public domain check during setup\"><figcaption>Public domain check during setup</figcaption></figure><ol class=\"deploySteps\"><li><div><strong><label><input type=\"checkbox\"> Linux server</label></strong><p>Use Ubuntu Server 22.04 or 24.04 with SSH access. We recommend 2 cores, 4 GB of RAM and 80 GB of disk. Check Python 3, OpenSSL 3, curl and system root certificates.</p></div></li><li><div><strong><label><input type=\"checkbox\"> Domain</label></strong><p>Point a public domain’s A record to the server’s public IPv4 address. Allow TCP ports 80 and 443. Run <code>sudo ss -lntp</code> to check both are free.</p></div></li><li><div><strong><label><input type=\"checkbox\"> Sending mailbox</label></strong><p>Get the sender address, SMTP host, port, encryption method, account and password or app password. Prepare an admin inbox for sign-in codes.</p></div></li><li><div><strong><label><input type=\"checkbox\"> Activation code</label></strong><p>Check the site name, first admin email and expiration date. If the code is missing or expired, ask the platform admin to issue a new one.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.3",
+   "title": "Installation and first sign-in",
+   "lang": "en",
+   "toc": "Installation and first sign-in",
+   "lead": "Installation took about 30 seconds in testing. Use the signed package or build from source. Run the commands on the server with the correct version.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-en-activate.webp\" alt=\"Activation code check during setup\"><figcaption>Activation code check during setup</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Download the package</strong><p>Get the HTTPS package source from Downloads and set <code>SOURCE</code>. Obtain the installer digest and signing public key independently from a trusted source. Set <code>INSTALL_SHA256</code> and <code>RELEASE_KEY</code> respectively. See <a href=\"#docs/manual/5.9\">5.9</a>.</p></div></li><li><div><strong>Install in one line</strong><p>Run the install command in the same terminal. It checks the script digest first. The script verifies the signed manifest and package. Stop if a check fails.</p></div><pre data-lang=\"Shell\" data-command=\"INSTALL\"><code>(set -eu; f=$(mktemp); trap &#x27;rm -f &quot;$f&quot;&#x27; EXIT; curl -qfsS --proto &#x27;=https&#x27; --max-time 60 &quot;$SOURCE/install.py&quot; -o &quot;$f&quot;; printf &#x27;%s  %s\\n&#x27; &quot;$INSTALL_SHA256&quot; &quot;$f&quot; | sha256sum -c -; sudo python3 -I &quot;$f&quot; --source &quot;$SOURCE&quot; --key &quot;$RELEASE_KEY&quot; --lang en)</code></pre></li><li><div><strong>Build from source</strong><p>Use a clean Git checkout of the same release. Run the build command in the source root. For a private source, publish the package and script before the matching manifest and signature. Use that source in the first two steps.</p></div><pre data-lang=\"Shell\" data-command=\"BUILD\"><code>python3 deploy/selfhost/build.py --version 1.0.0 --out ../dist</code></pre></li></ol><h3 class=\"continued\">First setup</h3><figure class=\"deployShot\"><img src=\"img/self-en-mail.webp\" alt=\"Test email and encryption settings\"><figcaption>Test email and encryption settings</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Open the local wizard</strong><p>On your computer, follow the installer’s SSH instructions to forward port 8791. Keep the connection open. Use the full local address shown by the installer and keep it private.</p></div></li><li><div><strong>Check the code and domain</strong><p>Test the activation code without using it up. Enter the public domain and the registered admin email address.</p></div></li><li><div><strong>Test email delivery</strong><p>Use your provider’s SMTP settings, typically STARTTLS on 587 or SSL on 465. The admin must receive sign-in codes. The wizard saves <code>smtp.json</code> with permissions 0600.</p></div></li><li><div><strong>Test storage</strong><p>Select local disk or your own bucket. Check read and write access, then finish setup. Activation follows certificate issuance.</p></div></li><li><div><strong>Sign in</strong><p>Open the HTTPS console, close the SSH tunnel and sign in with the code sent to the admin email address.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.4",
+   "title": "Terminals, members and developer tools",
+   "lang": "en",
+   "toc": "Terminals, members and developer tools",
+   "lead": "Sign in to your organization’s site and open these sections in order. Enter your own site’s HTTPS address in the IDE.",
+   "html": "<ul class=\"deployLinks\"><li><a href=\"#docs/manual/2.2\">2.2　Generate a terminal install command</a></li><li><a href=\"#docs/manual/2.3\">2.3　Connect a terminal</a></li><li><a href=\"#docs/manual/3.3\">3.3　Invite members</a></li><li><a href=\"#docs/manual/3.4\">3.4　Accept an invitation</a></li><li><a href=\"#docs/manual/2.4\">2.4　Connect developer tools</a></li><li><a href=\"#docs/manual/2.6\">2.6　Install and authorize the IDE</a></li></ul>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.5",
+   "title": "Routine administration",
+   "lang": "en",
+   "toc": "Routine administration",
+   "lead": "Upgrades took about 20 seconds in testing. Switching versions, exporting the site, restoring or importing briefly interrupts service. Back up local files yourself and protect your archives.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-en-update.webp\" alt=\"Update notice in the admin console\"><figcaption>Update notice in the admin console</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Update</strong><p>Select Back up and update. The database and configuration are backed up before switching. If startup fails, the old release and backup are restored. In a terminal, run <code>sudo roan-self check</code> then <code>sudo roan-self upgrade</code>.</p></div></li><li><div><strong>Automatic backups</strong><p>The database, settings and personal key vault are backed up daily around 3 a.m. Backups are kept for 14 days by default. For a manual backup run <code>sudo roan-self backup</code>.</p></div></li><li><div><strong>Restore</strong><p>Choose a trusted daily backup of this site. Local attachments remain. The previous data moves to pre-restore before replacement. <code>sudo roan-self restore /var/backups/roan-self/daily-01.tar.gz</code></p></div></li><li><div><strong>Change servers</strong><p>Run <code>sudo roan-self export</code> and transfer the archive securely. Install with the original domain and a new code for the same site. Run <code>sudo roan-self import /root/export.tar.gz</code> with the actual path.</p></div></li><li><div><strong>Uninstall</strong><p>Verify backups first. This command stops services and removes the program and service units. Settings, keys, database and backups remain. <code>sudo roan-self uninstall</code></p></div></li></ol><h3 class=\"continued\">File and backup storage</h3><figure class=\"deployShot\"><img src=\"img/self-en-storage.webp\" alt=\"Checking local storage\"><figcaption>Checking local storage</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Local files</strong><p>Files default to local-files beside the database. An existing folder must belong to the service account with permissions 0700. Back up the entire folder, including hidden files, with the database and site settings.</p></div></li><li><div><strong>Switch file storage</strong><p>Finish uploads first. In the service environment file set <code>AGENT_RUNTIME_ATTACHMENT_STORE=s3</code> and configure the S3 endpoint, bucket, region and credentials file. Restart the service. Use local to switch back.</p></div></li><li><div><strong>Keep existing files</strong><p>Only new files use the new storage. Keep the old directory, bucket and credentials. Keep the project identifier and prefix unchanged. Restart unfinished uploads after switching storage.</p></div></li><li><div><strong>Copy daily backups</strong><p>Store the private bucket configuration in an admin-only file. Start with <code>sudo roan-self configure --s3 /root/backup.json</code>. Failed uploads leave local backups intact. Stop with <code>sudo roan-self configure --no-s3</code>.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.6",
+   "title": "Move a hosted site to your server",
+   "lang": "en",
+   "toc": "Move a hosted site to your server",
+   "lead": "Plan for a brief interruption. Use a new domain and keep the old DNS records in place. For a new site, see <a href=\"#docs/manual/5.3\">5.3</a>.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-en-move.webp\" alt=\"Migration status on the original site\"><figcaption>Migration status on the original site</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Prepare the target</strong><p>Set up the new domain and ports as in <a href=\"#docs/manual/5.2\">5.2</a>. Ask the platform administrator to start the move and share the migration code securely.</p></div></li><li><div><strong>Install on a clean server</strong><p>Follow <a href=\"#docs/manual/5.3\">5.3</a> with the migration code, the original admin email and your own mail service.</p></div></li><li><div><strong>Copy and verify</strong><p>Run <code>sudo roan-self move</code>. The original site still accepts work. Check members, tasks, files, usage and receipt digests. Repeat to resume.</p></div></li><li><div><strong>Confirm the switch</strong><p>Run <code>sudo roan-self move --confirm</code> after verification. Wait for running tasks and the final sync to finish.</p></div></li><li><div><strong>Sign in again</strong><p>Use the new domain and test a download. The old address redirects after the switch. Keep the original site read-only.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.7",
+   "title": "Data security and export",
+   "lang": "en",
+   "toc": "Data security and export",
+   "lead": "The platform has no account on your site. Your server initiates the connection. You do not need to open a remote administration port for the platform.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-en-reports.webp\" alt=\"Reports grouped by minute\"><figcaption>Reports grouped by minute</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Check local data</strong><p>Site data is stored on your organization’s own server. In Settings, open Data and controls to check database and attachment locations. Files assigned to your S3 storage are in the selected bucket.</p></div></li><li><div><strong>Review reports</strong><p>Only operational data is sent to the platform: usage, reconciliation receipts, balance and plan queries, online machine count, version, site domain and brand name, along with activation verification and update checks. Task content, conversations, code, files and member lists are not sent to the platform.</p></div></li><li><div><strong>Inspect and export</strong><p>Expand a minute and category to inspect fields. Exports keep Chinese and internal names. Credentials and pricing proofs are hidden. Restarting clears the history. Check external model providers’ data practices separately.</p></div></li><li><div><strong>Disconnect and reconnect</strong><p>New tasks pause 24 hours after the last successful connection. Running tasks continue. Reconnecting resumes intake and resends pending receipts.</p></div></li><li><div><strong>Export after expiration or suspension</strong><p>You can still sign in while paused. Run <code>sudo roan-self export</code> on the server. This briefly stops the site. Encrypt the archive.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.8",
+   "title": "IT audit",
+   "lang": "en",
+   "toc": "IT audit",
+   "lead": "As an admin, open Security and access, then Audit log. The append-only log records the actor, time, object and result. It omits task content, keys and verification codes.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-en-audit.webp\" alt=\"Audit log filters and exports\"><figcaption>Audit log filters and exports</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Find an event</strong><p>Filter by actor, action, object and UTC dates. Open sign-in, permission, task, file or export events to see the record ID and values before and after a change.</p></div></li><li><div><strong>Export records</strong><p>Select Export CSV or Export JSON. The file follows your filters, oldest first. Keep the original. The export itself appears in your next search.</p></div></li><li><div><strong>Verify integrity</strong><p>Select Verify integrity to check consecutive IDs and linked digests across all retained records. Note the first failing ID and compare with a copy kept independently by your organization.</p></div></li><li><div><strong>Check retention</strong><p>The default is 365 days. Set a period in Retention and forwarding. Expired entries are removed automatically. Archive before shortening the period. Tasks and attachments have separate settings.</p></div></li><li><div><strong>Connect your logging system</strong><p>Forwarding is off by default. In Retention and forwarding, enter your HTTPS or Syslog destination and save. Only new records are sent. Check an event at the destination. To disable, select Stop forwarding and save.</p></div></li></ol><h3 class=\"continued\">Audit checklist</h3><table class=\"deployTable\"><thead><tr><th>Audit item</th><th>Control</th><th>Evidence</th></tr></thead><tbody><tr><td>Data location</td><td>Stored on your organization’s own server</td><td>Data and controls view</td></tr><tr><td>Outbound data</td><td>Review each report</td><td>Exported outbound records</td></tr><tr><td>Permissions</td><td>Email sign-in, roles and project access</td><td>Member and access lists</td></tr><tr><td>Activity</td><td>Append-only log with integrity checks</td><td>Log export and verification results</td></tr><tr><td>Remote access</td><td>No platform account. Your team controls remote help</td><td>Account list and remote access records</td></tr><tr><td>Changes</td><td>Admin updates with backup and rollback</td><td>Update and rollback history</td></tr><tr><td>Source</td><td>Inspect and build the matching release</td><td>Release history and package checksum</td></tr><tr><td>Retention and deletion</td><td>Your team sets retention and manages backups</td><td>Settings, cleanup and restore records</td></tr></tbody></table>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.9",
+   "title": "Source code and licensing",
+   "lang": "en",
+   "toc": "Source code and licensing",
+   "lead": "The dispatch center source is public. Commercial use requires a separate license. Check the release and package before installation.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-en-license.webp\" alt=\"License holder, machine limit and expiry\"><figcaption>License holder, machine limit and expiry</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Find the source</strong><p>Select View source on the download page to open the public ROAN IDE repository. Choose the release that matches your package. Read its build instructions and license files.</p></div></li><li><div><strong>Verify the package</strong><p>Get the script digest and signing public key independently from a trusted source. Compare <code>sha256sum install.py</code> with the full SHA-256 value. The installer verifies the signed manifest and package. For local builds compare <code>sha256sum site.tar.gz</code> with the release digest. Stop on any mismatch.</p></div></li><li><div><strong>Check the license</strong><p>Activation grants a commercial license. In Settings, open License and check the license holder, terminal count and expiration date. See the license document for the scope of use.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.10",
+   "title": "Troubleshooting",
+   "lang": "en",
+   "toc": "Troubleshooting",
+   "lead": "Find your symptom below. When asking for help, include the time and error message. Hide activation codes, keys and email passwords.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-en-smtp.webp\" alt=\"Mail settings and test message\"><figcaption>Mail settings and test message</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Domain still points elsewhere</strong><p>Check the A record and public IP. Run <code>getent hosts team.example.com</code> with your own domain. If the old address appears, wait for the DNS cache to refresh and check again.</p></div></li><li><div><strong>Certificate request failed</strong><p>Confirm DNS first. Check that your firewall and security group allow web traffic on ports 80 and 443. Check the server clock and retry.</p></div></li><li><div><strong>No email</strong><p>Check the recipient and spam folder. Verify SMTP encryption and port. Reenter the password if you change the host, port, encryption or account. Send a test email.</p></div></li><li><div><strong>Platform unreachable</strong><p>Check that the server resolves the platform domain and allows outbound HTTPS. Sync the clock, check the last connection and activation status, then reconnect.</p></div></li><li><div><strong>Disk full</strong><p>Run <code>df -h</code> on both file and database disks. The default reserve is 2048 MiB. Expand storage or move verified old backups, then select Resume upload.</p></div></li><li><div><strong>Forgotten admin email</strong><p>Ask another admin to check the member list. If you are the only admin, check the original setup record or verify your identity with the person who created the site. Avoid reactivating.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  }
+ ]
+}

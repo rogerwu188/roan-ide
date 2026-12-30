@@ -1,0 +1,10 @@
+[Unit]
+Description=Agent Runtime server (127.0.0.1 only)
+
+[Service]
+ExecStart=%h/agent-runtime/.venv/bin/python %h/agent-runtime/ar.py server
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>首次设置站点</title>
+<style>__SELF_CSS__</style>
+</head>
+<body>
+<header><b>ROAN OS</b><span>客户自己部署</span>
+<select id="setupLang" aria-label="语言" data-i18n-skip>__LANGUAGES__</select></header>
+<main class="setup">
+<form class="panel" autocomplete="off" novalidate>
+  <div><div class="eyebrow" id="count"><span>首次设置站点</span> · <span id="step"></span> / 5</div>
+    <h1 tabindex="-1">设置你的镜像站</h1></div>
+  <ol class="progress">
+    <li>激活码</li><li>域名</li><li>管理员</li><li>发信邮箱</li><li>文件存储</li>
+  </ol>
+  <fieldset id="code">
+    <p>输入开通时收到的激活码。测试不会使用这次激活机会。</p>
+    <label>激活码<input type="password" name="code" autocomplete="off" required maxlength="512" spellcheck="false" autocapitalize="off" placeholder="粘贴激活码"></label>
+    <small>激活码 7 天内有效，只能用一次。</small>
+    <span hidden class="problem">请检查激活码是否完整。如果已使用或已过期，请联系开站人员重新生成。</span>
+  </fieldset>
+  <fieldset id="domain" hidden>
+    <p>先把域名指向这台服务器。设置完成后，系统会自动申请 HTTPS 证书。</p>
+    <label>站点域名<input name="hostname" required maxlength="253" placeholder="team.example.com" inputmode="url" autocapitalize="off" spellcheck="false" pattern="([a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}"></label>
+    <small>只填域名，省略 https:// 和后面的路径。</small>
+    <span hidden class="problem">请检查域名拼写和 DNS 记录是否指向本服务器。刚修改过记录时，请稍后再试。</span>
+  </fieldset>
+  <fieldset id="admin" hidden>
+    <p>输入开通时登记的首位管理员邮箱。以后用这个邮箱登录后台。</p>
+    <label>管理员邮箱<input type="email" name="email" required maxlength="254" placeholder="admin@example.com" pattern=".+@.+\..+"></label>
+    <span hidden class="problem">请检查邮箱格式，并与开站人员核对登记的管理员邮箱。</span>
+  </fieldset>
+  <fieldset id="mail" hidden>
+    <p>填写邮箱服务商提供的 SMTP 设置。测试会向管理员邮箱发送一封邮件。</p>
+    <label>发信邮箱<input name="sender" type="email" required maxlength="254" placeholder="notify@example.com" pattern=".+@.+\..+"></label>
+    <div class="pair">
+      <label>SMTP 服务器<input name="host" required placeholder="smtp.example.com" maxlength="253"></label>
+      <label>端口<input name="port" required type="number" min="1" max="65535" value="587"></label>
+    </div>
+    <label>加密方式<select name="encryption"><option>STARTTLS</option><option>SSL</option></select></label>
+    <label>登录名<input name="username" placeholder="默认使用发信邮箱" maxlength="254"></label>
+    <label>密码或授权码<input name="password" required type="password" autocomplete="new-password"></label>
+    <span hidden class="problem">请核对服务器、端口和加密方式，确认已开启 SMTP。邮箱服务商要求授权码时，请用授权码替代登录密码。</span>
+  </fieldset>
+  <fieldset id="storage" hidden>
+    <p>选择附件和输出文件的存放位置。测试会检查能否写入和读取文件。</p>
+    <label>文件存在哪里<select name="kind"><option value="local">本机硬盘</option><option value="s3">自己的 S3 存储桶</option></select></label>
+    <div class="inputs" id="local">
+      <label>文件夹<input name="path" placeholder="留空使用安装时的默认目录" pattern="/.*"></label>
+      <span hidden class="problem">请填写以 / 开头的目录，或留空使用默认目录。请确认服务有读写权限且磁盘空间充足。</span>
+    </div>
+    <fieldset id="s3" hidden disabled>
+      <label>服务地址<input name="endpoint" required type="url" pattern="https://.+" placeholder="https://storage.example.com"></label>
+      <div class="pair">
+        <label>存储桶名称<input name="bucket" required></label>
+        <label>区域<input name="region" required></label>
+      </div>
+      <label>访问密钥 ID<input name="access_key" required autocomplete="off"></label>
+      <label>访问密钥密码<input name="secret_key" type="password" required autocomplete="new-password"></label>
+      <span hidden class="problem">请核对 S3 服务地址、区域、存储桶和访问密钥，确认有读写权限。</span>
+    </fieldset>
+  </fieldset>
+  <div class="status" role="status" aria-live="polite"></div>
+  <div class="actions">
+    <button type="button" id="back" hidden>上一步</button>
+    <button type="button" id="test">测试</button>
+    <button type="submit" class="primary" id="next" disabled>下一步</button>
+  </div>
+  <div hidden id="words">
+    <span id="continue">下一步</span><span id="finish">完成设置</span>
+    <span id="busy">正在测试，请稍候。</span><span id="pass">测试通过，可以继续。</span>
+    <span id="sent">测试邮件已发出，请查看管理员收件箱和垃圾邮件文件夹。</span>
+    <span id="saving">正在激活站点并保存设置，请稍候。</span>
+    <span id="network">无法连接设置服务。请确认安装已完成，检查网络后再试。</span>
+    <span id="failed">设置未完成，请检查服务器与平台的连接并重新测试。</span>
+    <span id="secure">请通过安装命令给出的安全地址打开设置页，再输入激活码和密码。</span>
+  </div>
+</form>
+<section id="complete" class="panel" hidden>
+  <h2>设置完成</h2><p>请用管理员邮箱登录，添加第一台终端。</p>
+  <a class="button primary" href="/admin">打开管理后台</a>
+</section>
+</main>
+<script>
+  const $ = selector => document.querySelector(selector);
+  const local = location.hostname === "127.0.0.1";
+  const token = local ? location.hash.slice(1) : "";
+  const lang = $("#setupLang");
+  lang.value = document.documentElement.lang.split("-")[0];
+  lang.onchange = () => {
+    if (local) location.pathname = "/" + lang.value;
+    else location.search = "?lang=" + lang.value;
+  };
+  const form = $("form"), steps = [...form.querySelectorAll(":scope > fieldset")];
+  const next = $("#next"), back = $("#back"), test = $("#test"), statusBox = $(".status");
+  const text = id => $("#" + id).textContent;
+  let index = 0, busy = false, checked = false;
+  function show(message = "", error = false) {
+    statusBox.classList.toggle("error", error);
+    statusBox.textContent = message;
+  }
+  function changed() {
+    checked = false;
+    next.disabled = true;
+    const s3 = form.elements.kind.value === "s3";
+    $("#s3").hidden = $("#s3").disabled = !s3;
+    $("#local").hidden = form.elements.path.disabled = s3;
+    show();
+  }
+  function visit(i) {
+    index = i;
+    changed();
+    steps.forEach((step, n) => { step.hidden = step.disabled = n !== i; });
+    document.querySelectorAll(".progress li").forEach((li, n) => {
+      li.classList.toggle("done", n < i);
+      if (n === i) li.setAttribute("aria-current","step");
+      else li.removeAttribute("aria-current");
+    });
+    $("#step").textContent = String(i + 1);
+    back.hidden = !i;
+    next.textContent = text(i === steps.length - 1 ? "finish" : "continue");
+    if (i || document.activeElement !== document.body) $("h1").focus();
+  }
+  function values(step) {
+    const data = {};
+    for (const el of step.querySelectorAll("input,select")) {
+      if (el.disabled || el.closest("#s3[disabled]")) continue;
+      data[el.name] = el.type === "password" ? el.value : el.type === "number" ? el.valueAsNumber : el.value.trim();
+    }
+    if (step.id === "mail") data.username ||= data.sender;
+    return data;
+  }
+  // Only this installation can test or apply these settings. Activation and key generation stay on the server.
+  async function request(finish) {
+    if (busy) return;
+    const step = steps[index], problem = step.querySelector("#s3:not([hidden]) .problem") || step.querySelector(".problem");
+    const invalid = [...step.querySelectorAll("input:enabled")].find(el =>
+      !el.checkValidity() || (el.required && !el.value.trim()));
+    if (invalid) { invalid.focus(); show(problem.textContent,true); return; }
+    const {code} = values(steps[0]), body = {code};
+    if (finish) Object.assign(body, values(steps[1]), values(steps[2]), {mail:values(steps[3]), storage:values(steps[4])});
+    else {
+      body.step = step.id;
+      if (index === 1 || index === 2) Object.assign(body,values(step));
+      if (index === 3) Object.assign(body,values(steps[2]),{mail:values(step)});
+      if (index === 4) body.storage = values(step);
+    }
+    checked = false;
+    busy = lang.disabled = step.disabled = next.disabled = back.disabled = test.disabled = true;
+    show(text(finish ? "saving" : "busy"));
+    try {
+      const response = await fetch("/v1/self-setup/" + (finish ? "complete" : "test"), {
+        method:"POST", credentials:"same-origin", cache:"no-store", redirect:"error",
+        headers:{"Content-Type":"application/json","X-AR-Session":"1","X-Setup":token,"X-Setup-Lang":document.documentElement.lang.split("-")[0]}, body:JSON.stringify(body),
+        signal:AbortSignal.timeout(finish ? 320000 : 60000)
+      });
+      if (response.status === 404 || response.status >= 500) throw Error();
+      const result = await response.json();
+      if (!response.ok || result.ok !== true) {
+        const badStep = steps.findIndex(s=>s.id === (result.step || result.detail?.step));
+        if (finish && badStep >= 0) { visit(badStep); show(steps[badStep].querySelector(".problem").textContent,true); }
+        else show(finish ? text("failed") : problem.textContent,true);
+        return;
+      }
+      if (finish) {
+        history.replaceState(null,"",location.pathname);
+        $("#complete a").href = "https://" + body.hostname + "/admin";
+        if (result.pending) {
+          $("#complete p").textContent = result.pending;
+          $("#complete a").hidden = true;
+        }
+        form.reset();
+        form.hidden = lang.hidden = true;
+        $("#complete").hidden = false;
+        $("#complete a").focus();
+      } else {
+        checked = true;
+        show(text(index === 3 ? "sent" : "pass"));
+      }
+    } catch { show(text("network"),true); }
+    finally {
+      busy = lang.disabled = back.disabled = test.disabled = false;
+      step.disabled = step.hidden;
+      next.disabled = !checked;
+    }
+  }
+  form.oninput = changed;
+  let customPort = false;
+  form.elements.port.oninput = () => { customPort = form.elements.port.value !== ""; };
+  form.elements.encryption.onchange = () => {
+    if (!customPort) form.elements.port.value = form.elements.encryption.value === "SSL" ? 465 : 587;
+  };
+  form.onsubmit = e => {
+    e.preventDefault();
+    if (busy || !checked) return;
+    if (index === steps.length - 1) request(true);
+    else visit(index + 1);
+  };
+  back.onclick = () => { if (!busy && index) visit(index - 1); };
+  test.onclick = () => request(false);
+  window.addEventListener("pagehide", () => form.reset());
+  visit(0);
+  if (!window.isSecureContext || !local || !token) {
+    test.disabled = steps[0].disabled = true;
+    show(text("secure"), true);
+  }
+</script>
+</body></html>

@@ -1,0 +1,116 @@
+{
+ "title": "직접 배포",
+ "lang": "ko",
+ "pages": [
+  {
+   "id": "5.1",
+   "title": "배포 방식 선택",
+   "lang": "ko",
+   "toc": "배포 방식 선택",
+   "lead": "운영을 맡기려면 플랫폼 호스팅을 선택하세요. 기업에서 데이터를 보관하고 서버를 관리할 담당자가 있다면 직접 배포를 선택하세요.",
+   "html": "<table class=\"deployTable\"><thead><tr><th>항목</th><th>플랫폼 호스팅</th><th>직접 배포</th></tr></thead><tbody><tr><td>사이트 데이터</td><td>플랫폼 서버와 저장소</td><td>기업 자체 서버에 저장</td></tr><tr><td>업데이트</td><td>플랫폼이 관리</td><td>기업 관리자가 시기를 정해 실행</td></tr><tr><td>백업</td><td>플랫폼이 관리</td><td>기업에서 매일 백업을 보관하고 확인</td></tr></tbody></table><figure class=\"deployShot\"><img src=\"img/self-ko-status.webp\" alt=\"사이트 데이터 및 연결 상태\"><figcaption>사이트 데이터 및 연결 상태</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>사이트 개설</strong><p>직접 배포할 사이트의 활성화 코드를 플랫폼 관리자에게 요청하세요.</p></div></li><li><div><strong>활성화 코드 받기</strong><p>사이트 이름, 첫 관리자 이메일, 터미널 수와 만료일을 전달하세요. 코드는 한 번만 표시됩니다. 안전하게 보관하고 7일 안에 한 번 사용하세요.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.2",
+   "title": "시작 전 확인 목록",
+   "lang": "ko",
+   "toc": "시작 전 확인 목록",
+   "lead": "준비가 끝난 항목에 표시하세요. 예시 도메인과 주소는 실제 값으로 바꾸세요. 체크 표시는 이 페이지를 벗어나면 사라집니다.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-ko-domain.webp\" alt=\"초기 설정의 공용 도메인 확인\"><figcaption>초기 설정의 공용 도메인 확인</figcaption></figure><ol class=\"deploySteps\"><li><div><strong><label><input type=\"checkbox\"> Linux 서버</label></strong><p>SSH로 접속할 수 있는 Ubuntu Server 22.04 또는 24.04를 준비하세요. 권장 사양은 2코어, 메모리 4 GB, 디스크 80 GB입니다. Python 3, OpenSSL 3, curl과 루트 인증서를 확인하세요.</p></div></li><li><div><strong><label><input type=\"checkbox\"> 도메인</label></strong><p>공용 도메인의 A 레코드를 서버 공인 IPv4 주소로 지정하세요. TCP 80, 443을 열고 <code>sudo ss -lntp</code>로 두 포트가 비어 있는지 확인하세요.</p></div></li><li><div><strong><label><input type=\"checkbox\"> 발신 메일 계정</label></strong><p>발신 주소, SMTP 서버, 포트, 암호화 방식, 계정과 비밀번호 또는 앱 비밀번호를 준비하세요. 인증 코드를 받을 관리자 메일함도 필요합니다.</p></div></li><li><div><strong><label><input type=\"checkbox\"> 활성화 코드</label></strong><p>사이트 이름, 첫 관리자 이메일과 유효 기간을 확인하세요. 코드가 없거나 만료됐다면 플랫폼 관리자에게 재발급을 요청하세요.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.3",
+   "title": "설치와 초기 설정",
+   "lang": "ko",
+   "toc": "설치와 초기 설정",
+   "lead": "테스트 환경에서는 설치에 약 30초가 걸렸습니다. 서명된 패키지를 쓰거나 소스에서 빌드하세요. 서버에서 실제 버전으로 명령을 실행하세요.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-ko-activate.webp\" alt=\"초기 설정의 활성화 코드 확인\"><figcaption>초기 설정의 활성화 코드 확인</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>설치 패키지 다운로드</strong><p>공식 다운로드 페이지에서 HTTPS 패키지 주소를 받아 <code>SOURCE</code>에 지정하세요. 별도의 신뢰할 수 있는 경로로 받은 스크립트 해시와 서명 공개 키를 <code>INSTALL_SHA256</code>과 <code>RELEASE_KEY</code>에 각각 지정하세요. <a href=\"#docs/manual/5.9\">5.9</a>를 참고하세요.</p></div></li><li><div><strong>한 줄 설치</strong><p>같은 터미널에서 설치 명령어를 실행하세요. 스크립트 해시를 먼저 확인한 뒤 스크립트가 목록 서명과 패키지를 검증합니다. 검증에 실패하면 중단하세요.</p></div><pre data-lang=\"Shell\" data-command=\"INSTALL\"><code>(set -eu; f=$(mktemp); trap &#x27;rm -f &quot;$f&quot;&#x27; EXIT; curl -qfsS --proto &#x27;=https&#x27; --max-time 60 &quot;$SOURCE/install.py&quot; -o &quot;$f&quot;; printf &#x27;%s  %s\\n&#x27; &quot;$INSTALL_SHA256&quot; &quot;$f&quot; | sha256sum -c -; sudo python3 -I &quot;$f&quot; --source &quot;$SOURCE&quot; --key &quot;$RELEASE_KEY&quot; --lang ko)</code></pre></li><li><div><strong>소스에서 빌드</strong><p>같은 버전의 Git 커밋을 수정하지 않은 상태로 소스 최상위 폴더에서 빌드하세요. 자체 배포 시 패키지와 스크립트를 먼저 올리고 같은 버전의 목록과 서명을 올리세요. 해당 주소로 앞의 두 단계를 진행하세요.</p></div><pre data-lang=\"Shell\" data-command=\"BUILD\"><code>python3 deploy/selfhost/build.py --version 1.0.0 --out ../dist</code></pre></li></ol><h3 class=\"continued\">초기 설정</h3><figure class=\"deployShot\"><img src=\"img/self-ko-mail.webp\" alt=\"메일 발송 테스트 및 암호화 방식\"><figcaption>메일 발송 테스트 및 암호화 방식</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>로컬 설정 열기</strong><p>내 컴퓨터에서 설치 안내에 따라 SSH로 8791 포트를 전달하세요. 연결을 유지한 채 설치 프로그램이 표시한 로컬 주소 전체를 브라우저에서 여세요. 주소는 공유하지 마세요.</p></div></li><li><div><strong>코드와 도메인 확인</strong><p>활성화 코드를 확인해도 사용 횟수는 줄지 않습니다. 공용 도메인과 등록한 관리자 이메일을 입력하세요.</p></div></li><li><div><strong>발송 테스트</strong><p>SMTP 설정은 일반적으로 STARTTLS 587 또는 SSL 465를 사용합니다. 관리자 메일로 로그인 인증 코드를 받을 수 있어야 합니다. 설정은 권한이 0600인 <code>smtp.json</code>에 저장됩니다.</p></div></li><li><div><strong>저장소 확인</strong><p>로컬 디스크 또는 자체 버킷을 선택하고 읽기와 쓰기를 테스트하세요. 설정 완료 후 인증서가 발급되어야 활성화됩니다.</p></div></li><li><div><strong>첫 로그인</strong><p>HTTPS 관리 화면을 연 후 SSH 전달을 종료하세요. 관리자 이메일로 받은 코드로 로그인하세요.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.4",
+   "title": "터미널, 구성원 및 개발 도구 연결",
+   "lang": "ko",
+   "toc": "터미널, 구성원 및 개발 도구 연결",
+   "lead": "기업 사이트에 로그인해 다음 항목을 순서대로 여세요. IDE 서버 주소에는 사이트의 HTTPS 주소를 입력하세요.",
+   "html": "<ul class=\"deployLinks\"><li><a href=\"#docs/manual/2.2\">2.2　터미널 설치 명령어 생성</a></li><li><a href=\"#docs/manual/2.3\">2.3　터미널 연결</a></li><li><a href=\"#docs/manual/3.3\">3.3　구성원 초대</a></li><li><a href=\"#docs/manual/3.4\">3.4　초대 수락</a></li><li><a href=\"#docs/manual/2.4\">2.4　개발 도구 연결</a></li><li><a href=\"#docs/manual/2.6\">2.6　IDE 설치 및 승인</a></li></ul>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.5",
+   "title": "일상 관리",
+   "lang": "ko",
+   "toc": "일상 관리",
+   "lead": "테스트에서 업데이트에 약 20초가 걸렸습니다. 버전 전환, 전체 내보내기, 복원 및 가져오기 중 잠시 중단됩니다. 로컬 파일을 직접 백업하고 보관 파일을 암호화하세요.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-ko-update.webp\" alt=\"관리 화면의 업데이트 알림\"><figcaption>관리 화면의 업데이트 알림</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>업데이트</strong><p>백업 후 업데이트를 누르세요. 전환 전에 데이터베이스와 설정을 백업합니다. 시작에 실패하면 이전 버전과 백업을 복원합니다. 터미널에서는 <code>sudo roan-self check</code> 다음에 <code>sudo roan-self upgrade</code>를 실행하세요.</p></div></li><li><div><strong>자동 백업</strong><p>매일 오전 3시경 데이터베이스, 설정 및 개인 키 저장소를 백업합니다. 기본 보관 기간은 14일입니다. 수동 백업은 <code>sudo roan-self backup</code>을 실행하세요.</p></div></li><li><div><strong>복원</strong><p>이 사이트의 신뢰할 수 있는 일일 백업을 선택하세요. 로컬 첨부 파일은 유지됩니다. 교체 전 기존 데이터를 pre-restore 폴더로 옮깁니다. <code>sudo roan-self restore /var/backups/roan-self/daily-01.tar.gz</code></p></div></li><li><div><strong>서버 교체</strong><p><code>sudo roan-self export</code>로 내보낸 파일을 안전하게 전송하세요. 기존 도메인과 같은 사이트의 새 코드로 설치한 후 실제 경로로 <code>sudo roan-self import /root/export.tar.gz</code>를 실행하세요.</p></div></li><li><div><strong>제거</strong><p>백업을 먼저 확인하세요. 이 명령은 서비스를 멈추고 프로그램과 서비스 단위를 제거합니다. 설정, 키, 데이터베이스와 백업은 유지됩니다. <code>sudo roan-self uninstall</code></p></div></li></ol><h3 class=\"continued\">파일과 백업 저장소</h3><figure class=\"deployShot\"><img src=\"img/self-ko-storage.webp\" alt=\"로컬 저장소 확인\"><figcaption>로컬 저장소 확인</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>로컬 파일</strong><p>기본 위치는 데이터베이스 옆의 local-files입니다. 기존 폴더는 서비스 계정 소유이며 권한은 0700이어야 합니다. 숨김 파일을 포함한 폴더 전체와 데이터베이스, 사이트 설정을 함께 백업하세요.</p></div></li><li><div><strong>파일 저장소 전환</strong><p>업로드를 먼저 마치세요. 서비스 환경 파일에서 <code>AGENT_RUNTIME_ATTACHMENT_STORE=s3</code>로 지정하고 기업 S3 주소, 버킷, 리전과 인증 정보 파일을 설정하세요. 서비스를 재시작하세요. 디스크로 돌아갈 때는 local로 바꾸세요.</p></div></li><li><div><strong>기존 파일 보관</strong><p>새 파일만 새 저장소에 저장합니다. 원래 폴더, 버킷과 인증 정보를 유지하세요. 배포 식별자와 접두사도 그대로 두세요. 미완료 업로드는 전환 후 다시 시작하세요.</p></div></li><li><div><strong>일일 백업 사본</strong><p>관리자만 읽을 수 있는 파일에 비공개 버킷 설정을 저장하세요. <code>sudo roan-self configure --s3 /root/backup.json</code>으로 시작하세요. 업로드 실패 시 로컬 백업은 유지됩니다. <code>sudo roan-self configure --no-s3</code>로 중지하세요.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.6",
+   "title": "플랫폼에서 기업 서버로 이전",
+   "lang": "ko",
+   "toc": "플랫폼에서 기업 서버로 이전",
+   "lead": "이전 중 잠시 서비스가 중단됩니다. 새 도메인을 사용하고 기존 DNS 레코드는 유지하세요. 새 사이트는 <a href=\"#docs/manual/5.3\">5.3</a>을 참고하세요.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-ko-move.webp\" alt=\"기존 사이트의 이전 완료 표시\"><figcaption>기존 사이트의 이전 완료 표시</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>새 사이트 준비</strong><p><a href=\"#docs/manual/5.2\">5.2</a>에 따라 새 도메인과 포트를 준비하세요. 플랫폼 관리자에게 이전을 요청하고 이전 코드를 안전하게 받으세요.</p></div></li><li><div><strong>설치 및 연결</strong><p><a href=\"#docs/manual/5.3\">5.3</a>에 따라 빈 서버에 이전 코드, 기존 관리자 이메일, 자체 메일 설정을 입력하세요.</p></div></li><li><div><strong>복사 및 확인</strong><p><code>sudo roan-self move</code>를 실행하세요. 기존 사이트는 계속 작업을 받습니다. 구성원, 작업, 파일, 사용량, 증빙 요약을 대조하세요. 중단되면 다시 실행하세요.</p></div></li><li><div><strong>전환 확인</strong><p>확인 후 <code>sudo roan-self move --confirm</code>을 실행하세요. 실행 중인 작업과 최종 동기화가 끝날 때까지 기다리세요.</p></div></li><li><div><strong>다시 로그인</strong><p>새 도메인으로 다시 로그인해 파일을 다운로드하세요. 이전 주소는 새 주소로 연결됩니다. 기존 사이트는 읽기 전용으로 유지하세요.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.7",
+   "title": "데이터 보안 및 내보내기",
+   "lang": "ko",
+   "toc": "데이터 보안 및 내보내기",
+   "lead": "플랫폼은 기업 사이트에 계정이 없습니다. 기업 서버에서 플랫폼으로 연결하므로 플랫폼용 원격 관리 포트를 열 필요가 없습니다.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-ko-reports.webp\" alt=\"분 단위로 모은 전송 기록\"><figcaption>분 단위로 모은 전송 기록</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>기업 데이터 확인</strong><p>사이트 데이터는 기업 자체 서버에 저장됩니다. 설정의 데이터 및 제어에서 데이터베이스와 첨부 파일 위치를 확인하세요. 기업 S3를 선택한 파일은 해당 버킷에 저장됩니다.</p></div></li><li><div><strong>전송 기록 확인</strong><p>플랫폼에는 사용량, 정산 증빙, 잔액 및 요금제 조회, 온라인 단말 수, 버전, 사이트 도메인, 브랜드 이름과 활성화 확인 및 업데이트 확인에 필요한 운영 데이터만 전송됩니다. 작업 내용, 대화, 코드, 파일, 구성원 목록은 플랫폼에 전송되지 않습니다.</p></div></li><li><div><strong>펼치기 및 내보내기</strong><p>분과 종류별로 묶인 항목을 펼쳐 필드를 확인하세요. 내보내기에는 중국어 이름과 내부 이름이 포함됩니다. 인증 정보와 요금 증빙은 숨겨집니다. 재시작하면 기록이 삭제됩니다. 외부 모델의 데이터 처리는 따로 확인하세요.</p></div></li><li><div><strong>연결 해제 및 재연결</strong><p>마지막 연결 후 24시간이 지나면 새 작업 접수가 중지됩니다. 진행 중인 작업은 계속됩니다. 재연결 시 접수가 재개되고 미전송 증빙을 보냅니다.</p></div></li><li><div><strong>만료 또는 중지 후 내보내기</strong><p>중지 후에도 로그인할 수 있습니다. 서버에서 <code>sudo roan-self export</code>를 실행하면 잠시 중단됩니다. 내보낸 파일은 암호화하세요.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.8",
+   "title": "IT 감사",
+   "lang": "ko",
+   "toc": "IT 감사",
+   "lead": "관리자는 보안 및 접근에서 감사 로그를 여세요. 추가 전용 로그에 사용자, 시각, 대상과 결과를 기록합니다. 작업 본문, 키와 인증 코드는 제외됩니다.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-ko-audit.webp\" alt=\"감사 로그 필터 및 내보내기\"><figcaption>감사 로그 필터 및 내보내기</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>작업 조회</strong><p>사용자, 동작, 대상과 UTC 날짜로 필터링하세요. 로그인, 권한 변경, 작업, 파일 또는 내보내기 기록을 열어 기록 번호와 변경 전후 값을 확인하세요.</p></div></li><li><div><strong>기록 내보내기</strong><p>CSV 내보내기 또는 JSON 내보내기를 누르세요. 현재 조건에 맞는 기록이 오래된 순서로 저장됩니다. 원본을 보관하세요. 다음 조회에 이번 내보내기 작업이 표시됩니다.</p></div></li><li><div><strong>무결성 검증</strong><p>무결성 검증을 눌러 보관 중인 모든 기록의 연속 번호와 앞뒤 해시를 확인하세요. 이상이 있으면 첫 오류 번호를 기록하고 기업이 별도로 보관한 사본과 대조하세요.</p></div></li><li><div><strong>보관 기간 확인</strong><p>기본 보관 기간은 365일입니다. 보관 및 전달에서 일수를 조정하세요. 만료하면 자동 삭제되므로 단축 전에 별도로 보관하세요. 작업과 첨부 파일은 따로 설정합니다.</p></div></li><li><div><strong>기업 로그 시스템 연결</strong><p>전달은 기본적으로 꺼져 있습니다. 보관 및 전달에서 기업 HTTPS 또는 Syslog 수신 주소를 입력하고 저장하세요. 새 기록만 보냅니다. 수신 측에서 한 건을 확인하세요. 끄려면 전달 중지를 선택하고 저장하세요.</p></div></li></ol><h3 class=\"continued\">감사 항목 대조표</h3><table class=\"deployTable\"><thead><tr><th>감사 항목</th><th>통제 방법</th><th>증빙</th></tr></thead><tbody><tr><td>데이터 위치</td><td>기업 자체 서버에 저장</td><td>데이터 및 제어 화면</td></tr><tr><td>외부 전송</td><td>보고 내용 건별 확인</td><td>외부 전송 내역 파일</td></tr><tr><td>접근 권한</td><td>이메일 로그인, 역할과 프로젝트 권한</td><td>구성원 및 권한 목록</td></tr><tr><td>작업 추적</td><td>추가 전용 로그와 무결성 검증</td><td>로그 파일 및 검증 결과</td></tr><tr><td>원격 접속</td><td>플랫폼 계정 없음, 기업이 원격 지원 관리</td><td>계정 목록과 원격 기록</td></tr><tr><td>변경 관리</td><td>관리자가 업데이트, 사전 백업 및 실패 시 복구</td><td>업데이트 및 복구 기록</td></tr><tr><td>소스 확인</td><td>해당 버전 검토 및 빌드</td><td>버전 기록과 패키지 체크섬</td></tr><tr><td>보관 및 삭제</td><td>기업이 기간 설정 및 백업 관리</td><td>보관 설정, 정리 및 복원 기록</td></tr></tbody></table>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.9",
+   "title": "소스 코드와 라이선스",
+   "lang": "ko",
+   "toc": "소스 코드와 라이선스",
+   "lead": "작업 배정 센터의 소스는 공개되어 있습니다. 상업적 이용에는 별도 라이선스가 필요합니다. 설치 전 버전과 패키지를 확인하세요.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-ko-license.webp\" alt=\"라이선스 대상, 단말 수, 만료일\"><figcaption>라이선스 대상, 단말 수, 만료일</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>소스 찾기</strong><p>공식 다운로드 페이지의 소스 보기에서 ROAN IDE 공개 저장소를 여세요. 설치 패키지와 동일한 버전을 선택하고 빌드 안내와 라이선스 파일을 읽으세요.</p></div></li><li><div><strong>설치 패키지 검증</strong><p>별도의 신뢰할 수 있는 경로로 스크립트 해시와 서명 공개 키를 받으세요. <code>sha256sum install.py</code> 결과를 SHA-256 전체 값과 대조하세요. 설치 프로그램이 목록 서명과 패키지를 검증합니다. 직접 빌드한 경우 <code>sha256sum site.tar.gz</code>로 같은 버전의 해시와 비교하세요. 다르면 중단하세요.</p></div></li><li><div><strong>상업용 라이선스 확인</strong><p>활성화하면 상업용 라이선스를 받습니다. 설정의 라이선스에서 허가 대상, 터미널 수와 만료일을 확인하세요. 사용 범위는 라이선스 문서를 참고하세요.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.10",
+   "title": "문제 해결",
+   "lang": "ko",
+   "toc": "문제 해결",
+   "lead": "증상에 맞는 항목을 확인하세요. 도움을 요청할 때는 시간과 오류 메시지를 전달하고 활성화 코드, 키와 메일 비밀번호는 가리세요.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-ko-smtp.webp\" alt=\"메일 발송 설정 및 테스트\"><figcaption>메일 발송 설정 및 테스트</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>도메인 변경 미반영</strong><p>A 레코드와 공인 IP를 확인하세요. <code>getent hosts team.example.com</code>에 실제 도메인을 넣어 실행하세요. 이전 주소가 나오면 캐시가 갱신된 뒤 다시 확인하세요.</p></div></li><li><div><strong>인증서 신청 실패</strong><p>도메인 연결을 확인하세요. 방화벽과 보안 그룹이 외부에서 웹 포트 80과 443에 접속하도록 허용하는지 확인하세요. 서버 시간을 확인하고 재시도하세요.</p></div></li><li><div><strong>메일 미수신</strong><p>수신 주소와 스팸함을 확인하세요. SMTP 암호화와 포트를 확인하세요. 서버, 포트, 암호화 또는 계정을 바꾸면 비밀번호를 다시 입력하고 테스트 메일을 보내세요.</p></div></li><li><div><strong>플랫폼 연결 실패</strong><p>서버에서 플랫폼 도메인 조회와 외부 HTTPS 연결이 가능한지 확인하세요. 시간을 동기화하고 마지막 연결 시각과 활성화 상태를 확인한 뒤 다시 연결하세요.</p></div></li><li><div><strong>디스크 공간 부족</strong><p><code>df -h</code>로 파일 디스크와 데이터베이스 디스크를 확인하세요. 기본 예약 공간은 2048 MiB입니다. 용량을 늘리거나 검증한 이전 백업을 옮긴 뒤 업로드 계속을 누르세요.</p></div></li><li><div><strong>관리자 이메일 분실</strong><p>다른 관리자에게 구성원 목록 확인을 요청하세요. 관리자가 한 명이면 개설 기록을 확인하거나 개설 담당자에게 본인 확인을 요청하세요. 다시 활성화하지 마세요.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  }
+ ]
+}

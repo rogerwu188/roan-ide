@@ -1,0 +1,116 @@
+{
+ "title": "Alojamiento propio",
+ "lang": "es",
+ "pages": [
+  {
+   "id": "5.1",
+   "title": "Elegir el alojamiento",
+   "lang": "es",
+   "toc": "Elegir el alojamiento",
+   "lead": "Elige la plataforma si prefieres delegar el mantenimiento. Elige alojamiento propio si tu empresa necesita custodiar los datos y cuenta con alguien que administre el servidor.",
+   "html": "<table class=\"deployTable\"><thead><tr><th>Aspecto</th><th>En la plataforma</th><th>Alojamiento propio</th></tr></thead><tbody><tr><td>Datos del sitio</td><td>Servidores y almacenamiento de la plataforma</td><td>Se guardan en el servidor de tu empresa</td></tr><tr><td>Actualizaciones</td><td>La plataforma</td><td>Tu administrador decide cuándo instalarlas</td></tr><tr><td>Copias de seguridad</td><td>La plataforma</td><td>Tu equipo guarda y revisa las copias diarias</td></tr></tbody></table><figure class=\"deployShot\"><img src=\"img/self-es-status.webp\" alt=\"Datos y estado de conexión del sitio\"><figcaption>Datos y estado de conexión del sitio</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Crear el sitio</strong><p>Pide al administrador de la plataforma el código de activación para tu sitio.</p></div></li><li><div><strong>Obtener el código de activación</strong><p>Indica el nombre del sitio, el correo del primer administrador, el número de terminales y la fecha de vencimiento. Guarda el código en un lugar seguro. Solo se muestra una vez y permite un uso en 7 días.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.2",
+   "title": "Lista de preparación",
+   "lang": "es",
+   "toc": "Lista de preparación",
+   "lead": "Marca cada elemento cuando esté listo. Usa tu dominio y tus direcciones en lugar de los ejemplos. Las marcas se borran al salir de esta página.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-es-domain.webp\" alt=\"Comprobación del dominio público\"><figcaption>Comprobación del dominio público</figcaption></figure><ol class=\"deploySteps\"><li><div><strong><label><input type=\"checkbox\"> Servidor Linux</label></strong><p>Usa Ubuntu Server 22.04 o 24.04 con acceso SSH. Se recomiendan 2 núcleos, 4 GB de memoria y 80 GB de disco. Comprueba Python 3, OpenSSL 3, curl y los certificados raíz.</p></div></li><li><div><strong><label><input type=\"checkbox\"> Dominio</label></strong><p>Apunta el registro A del dominio público a la IPv4 pública del servidor. Abre los puertos TCP 80 y 443 y comprueba con <code>sudo ss -lntp</code> que estén libres.</p></div></li><li><div><strong><label><input type=\"checkbox\"> Correo de envío</label></strong><p>Prepara remitente, servidor SMTP, puerto, cifrado, cuenta y contraseña o clave de aplicación. Ten listo el buzón del administrador para recibir códigos.</p></div></li><li><div><strong><label><input type=\"checkbox\"> Código de activación</label></strong><p>Comprueba el sitio, el correo del primer administrador y el vencimiento. Si el código falta o ha caducado, pide al administrador de la plataforma que genere otro.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.3",
+   "title": "Instalación y primer acceso",
+   "lang": "es",
+   "toc": "Instalación y primer acceso",
+   "lead": "En las pruebas la instalación tardó unos 30 segundos. Usa el paquete firmado o compílalo desde el código fuente. Ejecuta los comandos en el servidor con la versión correcta.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-es-activate.webp\" alt=\"Comprobación del código de activación\"><figcaption>Comprobación del código de activación</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Descargar el paquete</strong><p>Obtén la dirección HTTPS del paquete en Descargas y asígnala a <code>SOURCE</code>. Por otra vía fiable, consigue el resumen del script y la clave pública de firma. Asígnalos a <code>INSTALL_SHA256</code> y <code>RELEASE_KEY</code>, respectivamente. Consulta <a href=\"#docs/manual/5.9\">5.9</a>.</p></div></li><li><div><strong>Instalar en una línea</strong><p>Ejecuta el comando de instalación en el mismo terminal. Se verifica el resumen del script y luego el script comprueba la firma del manifiesto y el paquete. Detente si falla la verificación.</p></div><pre data-lang=\"Shell\" data-command=\"INSTALL\"><code>(set -eu; f=$(mktemp); trap &#x27;rm -f &quot;$f&quot;&#x27; EXIT; curl -qfsS --proto &#x27;=https&#x27; --max-time 60 &quot;$SOURCE/install.py&quot; -o &quot;$f&quot;; printf &#x27;%s  %s\\n&#x27; &quot;$INSTALL_SHA256&quot; &quot;$f&quot; | sha256sum -c -; sudo python3 -I &quot;$f&quot; --source &quot;$SOURCE&quot; --key &quot;$RELEASE_KEY&quot; --lang es)</code></pre></li><li><div><strong>Compilar el código</strong><p>Usa el mismo commit de Git sin cambios. Compila desde la raíz del código. Para un origen propio, publica el paquete y el script antes del manifiesto y la firma de esa versión. Sigue los dos pasos anteriores con ese origen.</p></div><pre data-lang=\"Shell\" data-command=\"BUILD\"><code>python3 deploy/selfhost/build.py --version 1.0.0 --out ../dist</code></pre></li></ol><h3 class=\"continued\">Configuración inicial</h3><figure class=\"deployShot\"><img src=\"img/self-es-mail.webp\" alt=\"Correo de prueba y cifrado\"><figcaption>Correo de prueba y cifrado</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Abre el asistente local</strong><p>Desde tu ordenador, sigue las instrucciones del instalador para reenviar el puerto 8791 por SSH. Mantén la conexión abierta y usa la dirección local completa indicada. No la compartas.</p></div></li><li><div><strong>Valida el código y el dominio</strong><p>Comprobar el código no lo consume. Introduce el dominio público y el correo registrado del administrador.</p></div></li><li><div><strong>Prueba el correo</strong><p>Configura SMTP según tu proveedor, normalmente STARTTLS en 587 o SSL en 465. El administrador debe recibir códigos de acceso. El asistente guarda <code>smtp.json</code> con permisos 0600.</p></div></li><li><div><strong>Comprueba el almacenamiento</strong><p>Elige el disco local o tu propio bucket, prueba la lectura y escritura y completa la configuración. La activación requiere el certificado.</p></div></li><li><div><strong>Inicia sesión</strong><p>Abre el panel HTTPS y cierra el túnel SSH. Entra con el código recibido por correo.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.4",
+   "title": "Terminales, miembros y herramientas",
+   "lang": "es",
+   "toc": "Terminales, miembros y herramientas",
+   "lead": "Entra al sitio de tu empresa y abre estos apartados en orden. En el IDE, usa la dirección HTTPS de tu sitio.",
+   "html": "<ul class=\"deployLinks\"><li><a href=\"#docs/manual/2.2\">2.2　Generar el comando para instalar el terminal</a></li><li><a href=\"#docs/manual/2.3\">2.3　Conectar un terminal</a></li><li><a href=\"#docs/manual/3.3\">3.3　Invitar a miembros</a></li><li><a href=\"#docs/manual/3.4\">3.4　Aceptar una invitación</a></li><li><a href=\"#docs/manual/2.4\">2.4　Conectar herramientas de desarrollo</a></li><li><a href=\"#docs/manual/2.6\">2.6　Instalar y autorizar el IDE</a></li></ul>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.5",
+   "title": "Administración diaria",
+   "lang": "es",
+   "toc": "Administración diaria",
+   "lead": "La actualización tardó unos 20 segundos en las pruebas. El cambio de versión, la exportación completa, la restauración y la importación interrumpen brevemente el servicio. Haz tus propias copias de los archivos locales y cifra los archivos de respaldo.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-es-update.webp\" alt=\"Aviso de actualización en el panel\"><figcaption>Aviso de actualización en el panel</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Actualizar</strong><p>Pulsa Guardar copia y actualizar. Se copian la base de datos y los ajustes antes del cambio. Si el arranque falla, se recuperan la versión anterior y la copia. Por terminal, ejecuta <code>sudo roan-self check</code> y luego <code>sudo roan-self upgrade</code>.</p></div></li><li><div><strong>Copia automática</strong><p>Se guardan la base de datos, los ajustes y la bóveda de claves cada día hacia las 3 de la mañana. Se conservan 14 días por defecto. Para una copia manual usa <code>sudo roan-self backup</code>.</p></div></li><li><div><strong>Restaurar</strong><p>Elige una copia diaria fiable de este sitio. Los adjuntos locales se conservan. Los datos anteriores pasan a pre-restore antes del reemplazo. <code>sudo roan-self restore /var/backups/roan-self/daily-01.tar.gz</code></p></div></li><li><div><strong>Cambiar de servidor</strong><p>Ejecuta <code>sudo roan-self export</code> y transfiere el archivo de forma segura. Instala con el dominio original y un nuevo código del sitio. Usa <code>sudo roan-self import /root/export.tar.gz</code> con la ruta real.</p></div></li><li><div><strong>Desinstalar</strong><p>Verifica las copias. Este comando detiene los servicios y quita el programa y las unidades de servicio. Conserva ajustes, claves, base de datos y copias. <code>sudo roan-self uninstall</code></p></div></li></ol><h3 class=\"continued\">Almacenamiento de archivos y copias</h3><figure class=\"deployShot\"><img src=\"img/self-es-storage.webp\" alt=\"Comprobación del almacenamiento local\"><figcaption>Comprobación del almacenamiento local</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Archivos locales</strong><p>La ruta predeterminada es local-files junto a la base de datos. Si ya existe, debe pertenecer a la cuenta de servicio con permisos 0700. Copia la carpeta completa, incluidos los archivos ocultos, junto con la base de datos y los ajustes.</p></div></li><li><div><strong>Cambiar de almacenamiento</strong><p>Termina las cargas. En el archivo de entorno del servicio indica <code>AGENT_RUNTIME_ATTACHMENT_STORE=s3</code> y configura la dirección S3, el depósito, la región y el archivo de credenciales. Reinicia el servicio. Para volver al disco, usa local.</p></div></li><li><div><strong>Conservar archivos</strong><p>El cambio solo afecta a archivos nuevos. Conserva el directorio, el depósito y las credenciales originales. Mantén el identificador de despliegue y el prefijo. Repite las cargas incompletas al cambiar de almacenamiento.</p></div></li><li><div><strong>Replicar copias diarias</strong><p>Guarda la configuración del bucket privado en un archivo de acceso exclusivo para administradores. Inicia la sincronización con <code>sudo roan-self configure --s3 /root/backup.json</code>. Si falla la carga se conserva la copia local. Detén la sincronización con <code>sudo roan-self configure --no-s3</code>.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.6",
+   "title": "Migrar de la plataforma a tu servidor",
+   "lang": "es",
+   "toc": "Migrar de la plataforma a tu servidor",
+   "lead": "La migración interrumpe brevemente el servicio. Usa un dominio nuevo y conserva los registros DNS anteriores. Para un sitio nuevo, consulta <a href=\"#docs/manual/5.3\">5.3</a>.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-es-move.webp\" alt=\"Confirmación de la migración del sitio original\"><figcaption>Confirmación de la migración del sitio original</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Prepara el destino</strong><p>Configura el dominio nuevo y los puertos según <a href=\"#docs/manual/5.2\">5.2</a>. Pide al administrador de la plataforma que inicie el traslado y te entregue el código de forma segura.</p></div></li><li><div><strong>Instala en un servidor vacío</strong><p>Sigue <a href=\"#docs/manual/5.3\">5.3</a> con el código de migración, el correo del administrador original y tu servicio de correo.</p></div></li><li><div><strong>Copia y verifica</strong><p>Ejecuta <code>sudo roan-self move</code>. El sitio anterior sigue aceptando tareas. Verifica miembros, tareas, archivos, uso y comprobantes. Repite el comando si se interrumpe.</p></div></li><li><div><strong>Confirma el cambio</strong><p>Tras la revisión ejecuta <code>sudo roan-self move --confirm</code>. Espera al fin de las tareas en curso y de la sincronización final.</p></div></li><li><div><strong>Vuelve a iniciar sesión</strong><p>Entra con el nuevo dominio y prueba una descarga. El dominio anterior redirige al nuevo. Mantén el sitio original en modo de solo lectura.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.7",
+   "title": "Seguridad y exportación de datos",
+   "lang": "es",
+   "toc": "Seguridad y exportación de datos",
+   "lead": "La plataforma no tiene cuenta en tu sitio. Tu servidor inicia la conexión. No hace falta abrir un puerto de administración remota para la plataforma.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-es-reports.webp\" alt=\"Registros de envío agrupados por minuto\"><figcaption>Registros de envío agrupados por minuto</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Revisar los datos locales</strong><p>Los datos del sitio se guardan en el servidor de tu empresa. En Ajustes, abre Datos y control para revisar dónde están la base de datos y los adjuntos. Los archivos asignados a S3 se guardan en el depósito elegido.</p></div></li><li><div><strong>Revisa los envíos</strong><p>Solo se envían a la plataforma datos operativos: uso, comprobantes de conciliación, consultas de saldo y plan, número de equipos conectados, versión, dominio del sitio y nombre de la marca, además de las comprobaciones de activación y actualizaciones. No se envían a la plataforma el contenido de las tareas, las conversaciones, el código, los archivos ni las listas de miembros.</p></div></li><li><div><strong>Consulta y exporta</strong><p>Despliega los registros por minuto y tipo. La exportación incluye nombres chinos e internos. Se ocultan credenciales y pruebas de precios. Reiniciar borra el historial. Revisa aparte el tratamiento de datos de proveedores externos.</p></div></li><li><div><strong>Desconectar y reconectar</strong><p>A las 24 horas de la última conexión se dejan de aceptar tareas nuevas. Las tareas en curso continúan. Al reconectar se reanuda la recepción y se envían los comprobantes pendientes.</p></div></li><li><div><strong>Exportar tras el vencimiento o la suspensión</strong><p>Puedes acceder aunque el sitio esté en pausa. Ejecuta <code>sudo roan-self export</code> en el servidor. El sitio se detendrá brevemente. Cifra el archivo.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.8",
+   "title": "Auditoría de TI",
+   "lang": "es",
+   "toc": "Auditoría de TI",
+   "lead": "Como administrador, abre Seguridad y acceso y selecciona Registro de auditoría. Solo se añaden entradas con usuario, hora, objeto y resultado. Se excluyen el contenido de la tarea, las claves y los códigos de verificación.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-es-audit.webp\" alt=\"Filtros y exportación del registro de auditoría\"><figcaption>Filtros y exportación del registro de auditoría</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Buscar una operación</strong><p>Filtra por usuario, acción, objeto y fechas UTC. Abre eventos de acceso, permisos, tareas, archivos o exportación para ver el identificador y los valores anteriores y posteriores.</p></div></li><li><div><strong>Exportar registros</strong><p>Pulsa Exportar CSV o Exportar JSON. El archivo respeta los filtros y empieza por el registro más antiguo. Guarda el original. La próxima consulta mostrará esta exportación.</p></div></li><li><div><strong>Verificar la integridad</strong><p>Pulsa Verificar integridad para comprobar la secuencia de números y los resúmenes enlazados de todos los registros conservados. Anota el primer error y compara con una copia independiente de tu empresa.</p></div></li><li><div><strong>Revisar la conservación</strong><p>El plazo inicial es de 365 días. Ajústalo en Conservación y reenvío. Los registros caducados se borran automáticamente. Archiva antes de acortar el plazo. Las tareas y los adjuntos se configuran aparte.</p></div></li><li><div><strong>Conectar el sistema de registros</strong><p>El reenvío empieza desactivado. En Conservación y reenvío, indica el destino HTTPS o Syslog y guarda. Solo se envían registros nuevos. Verifica un evento en destino. Para desactivar, marca Detener reenvío y guarda.</p></div></li></ol><h3 class=\"continued\">Tabla de controles de auditoría</h3><table class=\"deployTable\"><thead><tr><th>Aspecto auditado</th><th>Control</th><th>Evidencia</th></tr></thead><tbody><tr><td>Ubicación</td><td>Se guardan en el servidor de tu empresa</td><td>Vista Datos y control</td></tr><tr><td>Envíos</td><td>Revisión de cada informe</td><td>Registros de salida exportados</td></tr><tr><td>Permisos</td><td>Acceso por correo, roles y permisos de proyecto</td><td>Lista de miembros y permisos</td></tr><tr><td>Actividad</td><td>Registro de solo adición y verificación de integridad</td><td>Exportación y resultados de verificación</td></tr><tr><td>Acceso remoto</td><td>Sin cuenta de plataforma. La empresa controla la asistencia</td><td>Cuentas y registros de acceso remoto</td></tr><tr><td>Cambios</td><td>Actualización por el administrador con copia previa y reversión</td><td>Historial de cambios y reversiones</td></tr><tr><td>Código</td><td>Revisión y compilación de la versión</td><td>Versión y suma de verificación</td></tr><tr><td>Conservación y borrado</td><td>La empresa fija plazos y gestiona copias</td><td>Ajustes, limpiezas y restauraciones</td></tr></tbody></table>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.9",
+   "title": "Código fuente y licencia",
+   "lang": "es",
+   "toc": "Código fuente y licencia",
+   "lead": "El código del centro de asignación es público. El uso comercial requiere una licencia específica. Comprueba la versión y el paquete antes de instalar.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-es-license.webp\" alt=\"Titular, límite de equipos y vencimiento\"><figcaption>Titular, límite de equipos y vencimiento</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>Localizar el código</strong><p>Selecciona Ver código fuente en Descargas para abrir el repositorio público de ROAN IDE. Elige la misma versión del paquete. Lee las instrucciones de compilación y los archivos de licencia.</p></div></li><li><div><strong>Verificar el paquete</strong><p>Obtén el resumen del script y la clave pública de firma por otra vía fiable. Compara <code>sha256sum install.py</code> con el SHA-256 completo. El instalador verifica el manifiesto firmado y el paquete. Si compilas, compara <code>sha256sum site.tar.gz</code> con el resumen de la versión. Detente si hay diferencias.</p></div></li><li><div><strong>Comprobar la licencia comercial</strong><p>La activación concede una licencia comercial. En Ajustes, abre Licencia y revisa el titular, el número de terminales y la fecha de vencimiento. Consulta el documento de licencia para conocer su alcance.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  },
+  {
+   "id": "5.10",
+   "title": "Resolución de problemas",
+   "lang": "es",
+   "toc": "Resolución de problemas",
+   "lead": "Busca el síntoma. Si necesitas ayuda, indica la hora y el mensaje de error. Oculta los códigos de activación, las claves y las contraseñas de correo.",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-es-smtp.webp\" alt=\"Configuración y prueba del correo\"><figcaption>Configuración y prueba del correo</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>El dominio no se actualiza</strong><p>Revisa el registro A y la IP pública. Ejecuta <code>getent hosts team.example.com</code> con tu dominio. Si aparece la dirección anterior, espera a que se actualice la caché y repite la consulta.</p></div></li><li><div><strong>Falla la solicitud del certificado</strong><p>Comprueba el DNS. Verifica que el cortafuegos y el grupo de seguridad permitan el tráfico web externo por los puertos 80 y 443. Revisa el reloj del servidor y vuelve a intentarlo.</p></div></li><li><div><strong>No llega el correo</strong><p>Revisa el destinatario y el correo no deseado. Verifica cifrado y puerto SMTP. Si cambias servidor, puerto, cifrado o cuenta, vuelve a introducir la contraseña y envía una prueba.</p></div></li><li><div><strong>Sin conexión a la plataforma</strong><p>Verifica que el servidor resuelva el dominio de la plataforma y permita HTTPS saliente. Sincroniza el reloj, revisa la última conexión y la activación y vuelve a conectar.</p></div></li><li><div><strong>Disco lleno</strong><p>Comprueba con <code>df -h</code> los discos de archivos y datos. Se reservan 2048 MiB por defecto. Amplía el espacio o mueve copias antiguas ya verificadas y pulsa Continuar carga.</p></div></li><li><div><strong>Olvido del correo de administrador</strong><p>Pide a otro administrador que consulte la lista de miembros. Si eres el único, revisa el registro de alta o acredita tu identidad ante quien creó el sitio. Evita volver a activarlo.</p></div></li></ol>",
+   "links": [],
+   "note": "",
+   "audience": "admin"
+  }
+ ]
+}

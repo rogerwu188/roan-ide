@@ -1,0 +1,1043 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>模型接口测试</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--main:#4f46e5;--sub:#0f9f8f;--bg:#f6f7f9;--line:#e2e6ec;--ink:#1c2330;--dim:#5d6778;--ok:#12805c;--bad:#c0362c}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#fff;color:var(--ink);font:14px/20px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+/* What to test on the left, progress and results on the right, start and stop below: a whole test on one screen. */
+main{height:100dvh;display:grid;grid-template:auto auto minmax(0,1fr) auto/minmax(0,1fr)}
+header{display:flex;align-items:baseline;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line)}
+body.embed header{display:none}
+main>.tabs{display:none}
+.panes{grid-row:3;display:grid;grid-template-columns:332px minmax(0,1fr);min-height:0}
+.pane{min-width:0;overflow:auto;overscroll-behavior:contain;padding:16px 20px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start}
+#setup{border-right:1px solid var(--line);background:#fafbfc}
+.foot{grid-row:4;display:flex;align-items:center;gap:12px;padding:8px 20px;border-top:1px solid var(--line)}
+.foot>:last-child{margin-left:auto}
+.empty{justify-self:center;padding:120px 20px;color:var(--dim);text-align:center}
+h1{font-size:16px;line-height:24px;margin:0}
+h2{font-size:14px;line-height:20px;margin:0}
+p{margin:0}
+section{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-content:start}
+#what{padding-top:16px;border-top:1px solid var(--line)}
+.help{font-size:13px;color:var(--dim)}
+.note{font-size:12px;color:var(--dim)}
+.good{color:var(--ok)}.bad{color:var(--bad)}
+.head{display:flex;align-items:baseline;gap:8px 12px;flex-wrap:wrap}
+label{font-size:13px;color:var(--dim)}
+input,select,button,textarea{font:inherit;color:inherit}
+input:not([type=checkbox]),select{height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#fff;width:100%;min-width:0}
+textarea{border:1px solid var(--line);border-radius:8px;padding:6px 10px;width:100%;min-width:0;min-height:52px;resize:vertical;display:block;background:#fff}
+input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--main);flex:none}
+button{height:36px;border:1px solid var(--line);border-radius:8px;padding:0 14px;background:#fff;cursor:pointer;white-space:nowrap}
+button:hover{border-color:#b9c0cc}
+button.main{background:var(--main);border-color:var(--main);color:#fff;font-weight:600}
+button.main:hover:enabled{background:#4338ca}
+button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--main);outline-offset:2px}
+.field{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px;align-items:center;min-width:0}
+.with{display:flex;gap:8px}
+#options,#remoteBox{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 12px}
+#options .field:first-child,#remoteBox>*{grid-column:1/-1}
+#options .field:first-child~.field{grid-template-columns:auto minmax(0,1fr)}
+#connected{font-size:13px;overflow-wrap:anywhere}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;padding:4px;border-radius:8px;background:#e9ecf1}
+.seg button{height:28px;border:0;border-radius:6px;background:none;color:var(--dim)}
+.seg button[aria-pressed=true]{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px #18213b14}
+.inline{display:flex;align-items:center;gap:8px}
+.inline input{width:72px}
+.group{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 8px;padding:6px 0}
+.group+.group{border-top:1px solid var(--line)}
+h3{font-size:13px;line-height:28px;margin:0;font-weight:400;color:var(--dim);grid-row:1/span 9}
+.task{grid-column:2;display:flex;align-items:center;gap:8px;height:28px}
+.task label{flex:1;min-width:0;font-size:14px;color:var(--ink);display:flex;align-items:center;gap:8px;white-space:nowrap}
+.task input[type=number],#ownCount{width:48px;height:24px;border-radius:6px;padding:0 4px 0 8px;font-size:13px}
+.own{display:grid;gap:4px;padding-top:8px;border-top:1px solid var(--line)}
+.own label{flex:1}
+#stop{border-color:#f3c4c0;color:var(--bad)}
+#progress,#elapsed,#failed{color:var(--dim);font-variant-numeric:tabular-nums}
+#failed b{font-weight:400}#failed b.bad{font-weight:600}
+#elapsed{margin-left:auto}
+.track,.bar{display:flex;border-radius:4px;overflow:hidden;background:#eceff3}
+.track{height:6px}
+.track i,.bar i{flex:0 0 0px;transition:flex-grow .2s}
+#okBar{background:var(--ok)}#failBar{background:var(--bad)}
+/* 终端 : API, by calls and by tokens */
+.share{border:1px solid var(--line);border-radius:8px;padding:8px 16px;margin-top:4px}
+.share>div{display:grid;grid-template-columns:64px 92px minmax(0,1fr) 92px 72px;gap:0 12px;align-items:center;min-height:28px;font-variant-numeric:tabular-nums}
+.share>div>:first-child{color:var(--dim)}
+.share>div>:nth-child(2){text-align:right}
+.share>.who>:nth-child(2){grid-column:2/span 1;white-space:nowrap;justify-self:end}
+.share>.who{grid-template-columns:64px minmax(0,1fr) minmax(0,1fr) 72px;font-weight:600}
+.share>.who>:nth-child(2){grid-column:auto;justify-self:start}
+.share>.who>:nth-child(3){justify-self:end;white-space:nowrap}
+.share .now{color:var(--main);font-size:13px;font-weight:400}
+.bar{height:12px;position:relative}
+.rate{font-size:16px;font-weight:600;text-align:right;white-space:nowrap}
+#goalText{font-size:12px;font-weight:400;color:var(--dim);text-align:right;white-space:nowrap}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.api{background:var(--main)}.sub{background:var(--sub)}
+
+table{border-collapse:collapse;width:100%;table-layout:fixed}
+th{font-size:12px;line-height:18px;font-weight:500;color:var(--dim);text-align:left;padding:4px 12px 4px 0}
+td{padding:3px 12px 3px 0;height:35px;border-top:1px solid var(--line);vertical-align:middle;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#rows .name{width:22cqi}#rows .line{width:98px}#rows .first{width:76px}#rows .took{width:98px}#rows .use{width:118px}#rows .do{width:134px;padding-right:0;text-align:right}
+#detail{container-type:inline-size}
+.more{color:var(--dim);font-size:13px;margin-left:4px}
+.bad+.more{color:var(--bad)}
+td .note{display:block}
+td.do button{height:28px;padding:0 8px;margin-left:4px;font-size:13px}
+.live::before{content:'';display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:99px;background:var(--main);animation:live 1.2s infinite alternate}
+@keyframes live{to{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.live::before{animation:none}}
+details{border-top:1px solid var(--line);padding-top:12px}
+details>summary{cursor:pointer;font-weight:600;display:flex;align-items:center;justify-content:space-between}
+summary::-webkit-details-marker{display:none}
+summary::after{content:'';width:7px;height:7px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(45deg);margin:0 4px 4px}
+details[open]>summary::after{transform:rotate(225deg);margin:4px 4px 0}
+.copy{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:start;margin-top:8px}
+.copy .note{grid-column:1/-1}
+.copy button{height:28px;padding:0 10px;font-size:13px}
+code,pre{font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.copy code{background:var(--bg);border-radius:6px;padding:4px 8px;white-space:pre-wrap;overflow-wrap:anywhere}
+dialog{border:0;border-radius:12px;padding:16px 20px 20px;width:min(860px,calc(100vw - 32px));max-height:calc(100dvh - 32px);color:inherit}
+dialog::backdrop{background:rgba(20,25,36,.5)}
+dialog .head{align-items:center;margin-bottom:8px}
+dialog .head h2{margin-right:auto}
+#answerText{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border-radius:8px;padding:12px;max-height:calc(100dvh - 170px);overflow:auto}
+#play{width:min(1200px,calc(100vw - 32px));height:calc(100dvh - 32px)}
+#play[open]{display:flex;flex-direction:column}
+#stage{flex:1;min-height:0;container-type:size}
+#stage iframe{width:100cqw;height:100cqh;border:1px solid var(--line);border-radius:8px;background:#fff;display:block}
+.trial{position:fixed;left:0;top:0;width:390px;height:640px;border:0;opacity:0;pointer-events:none;z-index:-1}
+/* a row of the list on two or three lines where one is too short: a phone, a narrow window */
+@container(max-width:760px){
+ #rows thead{display:none}
+ table,tbody{display:block}
+ #rows tr{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:8px 0;border-top:1px solid var(--line)}
+ #rows td{border:0;padding:0;height:auto}
+ #rows :is(.line,.first,.took,.use){order:3;width:auto;font-size:13px;color:var(--dim)}
+ #rows .name{flex:1 1 0;width:auto;font-weight:600}
+ #rows .do{order:1;width:auto}
+ #rows .do button{height:36px;padding:0 10px}
+ #rows .res{order:2;flex:1 0 100%;width:auto}
+ td[data-l]::before{content:attr(data-l) ' '}
+}
+@media(max-width:860px){
+ header{display:block;padding:12px 16px}
+ .panes{grid-template-columns:minmax(0,1fr)}
+ .pane{padding:12px 16px}
+ #setup{border:0;background:none}
+ main>.tabs{grid-row:2;display:grid;margin:12px 16px 0}
+ .tabs button{height:36px}
+ main[data-on=setup] #view,main[data-on=view] #setup{display:none}
+ .foot{padding:12px 16px;flex-wrap:wrap}
+ .empty{padding-block:64px}
+ .task{height:36px}.group h3{line-height:36px}
+ .share{padding:8px 12px}
+ .share>div:not(.who){grid-template:auto auto/auto minmax(0,1fr) auto;gap:4px 8px;padding:6px 0}
+ .share>div:not(.who)>:nth-child(1){grid-area:1/1/2/3}
+ .share>div:not(.who)>.rate{grid-area:1/3}
+ .share>div:not(.who)>:nth-child(2){grid-area:2/1}
+ .share>div:not(.who)>:nth-child(3){grid-area:2/2}
+ .share>div:not(.who)>:nth-child(4){grid-area:2/3}
+ .share>.who{grid-template-columns:auto minmax(0,1fr);font-size:13px}
+ .share>.who>:first-child{display:none}
+ #goalText{grid-column:1/-1}
+ #play{width:100vw;height:100dvh;max-width:none;max-height:none;border-radius:0;padding:12px}
+}
+</style>
+</head>
+<body>
+<main data-on="setup">
+<header><h1>模型接口测试</h1><p class="help">模拟外部调用，查看每次请求的去向和用时。</p></header>
+<div class="tabs seg"><button id="toSetup" aria-pressed="true">设置</button><button id="toView" aria-pressed="false">结果</button></div>
+<div class="panes">
+<div class="pane" id="setup">
+<section>
+ 
+ <div id="localBox" class="field"><label for="keyId">密钥</label><div class="with"><select id="keyId" disabled></select><button id="refresh">刷新</button></div></div>
+ 
+ <p id="connected" role="status" hidden></p>
+ <button id="newKey" class="main" hidden>新建密钥</button>
+ <div id="options" hidden>
+  <div class="field"><label for="model">模型</label><select id="model"></select></div>
+  <div class="field"><label for="format">格式</label><select id="format"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select></div>
+  <div class="field"><label for="lanes">并发</label><input id="lanes" type="number" min="1" max="10" value="3"></div>
+  
+ </div>
+</section>
+
+<section id="what" hidden>
+ <div class="head"><h2>测试内容</h2><span class="note">会消耗额度</span></div>
+ <div class="seg"><button class="pick" id="pickSplit" aria-pressed="true">测分配</button><button class="pick" id="pickTasks" aria-pressed="false">真实任务</button></div>
+ <div id="splitBox" class="inline"><label for="count">长表格查询</label><input id="count" type="number" min="10" max="50" value="20"><span class="note">次</span><span class="note">每次约 5,000 Token</span></div>
+ <div id="taskBox" hidden>
+  <div id="groups"></div>
+  <div class="own"><div class="inline"><label for="own">自定义题目（选填）</label><input id="ownCount" type="number" aria-label="自定义题目的重复次数" min="1" max="10" value="1"><span class="note">次</span></div><textarea id="own" rows="2" maxlength="4000"></textarea></div>
+ </div>
+</section>
+
+<details><summary>接入信息</summary>
+ <div class="copy"><span class="note">OpenAI 地址</span><code id="urlOpenai"></code><button data-copy="urlOpenai">复制</button></div>
+ <div class="copy"><span class="note">Anthropic 地址</span><code id="urlAnthropic"></code><button data-copy="urlAnthropic">复制</button></div>
+ <div class="copy"><span class="note">调用示例</span><code id="curl"></code><button data-copy="curl">复制</button></div>
+</details>
+</div>
+
+<div class="pane" id="view">
+<p class="empty" id="empty">点「开始」后，进度和结果显示在这里。</p>
+<section id="result" hidden>
+ <div class="head"><h2 id="stateText"></h2><span id="progress"></span><span id="failed"><span>失败</span> <b id="failText"></b></span><span id="elapsed"></span></div>
+ <div class="track" role="progressbar" id="track" aria-labelledby="stateText"><i id="okBar"></i><i id="failBar"></i><i id="restBar"></i></div>
+ <div class="share" id="share">
+  <div class="who"><span></span><span><i class="dot sub"></i><span>终端（订阅账号）</span> <span class="now" id="subNow"></span></span><span><span class="now" id="apiNow"></span> <i class="dot api"></i><span>API 通道</span></span><span id="goalText">终端 : API</span></div>
+  <div><span>Token</span><b id="subTokens"></b><span class="bar"><i class="sub" id="subTokenBar"></i><i class="api" id="apiTokenBar"></i></span><b id="apiTokens"></b><span class="rate" id="tokenRate"></span></div>
+  <div><span>调用次数</span><b id="subText"></b><span class="bar"><i class="sub" id="subBar"></i><i class="api" id="apiBar"></i></span><b id="apiText"></b><span class="rate" id="callRate"></span></div>
+  <div><span>平均用时</span><span id="subTime"></span><span></span><span id="apiTime"></span><span></span></div>
+ </div>
+ <p class="note" id="tokenNote">终端的 Token 包含执行程序自带的指令，题目越短，占比越高。</p>
+</section>
+<section id="detail" hidden>
+ <table id="rows"><thead><tr><th class="name">题目</th><th class="res">检测结果</th><th class="line">去向</th><th class="first">首字</th><th class="took">用时</th><th class="use">Token 入 / 出</th><th class="do"></th></tr></thead><tbody id="list"></tbody></table>
+</section>
+</div>
+</div>
+<div class="foot"><button id="start" class="main" disabled>开始</button><button id="stop" hidden>停止</button><span id="hint" class="help" role="status"></span><button id="export" hidden>导出结果</button></div>
+</main>
+
+<dialog id="answer" aria-labelledby="answerTitle"><div class="head"><h2 id="answerTitle"></h2><button data-close>关闭</button></div>
+ <p class="help" id="answerInfo" style="margin-bottom:8px"></p><pre id="answerText" tabindex="0"></pre></dialog>
+<dialog id="play" aria-labelledby="playTitle"><div class="head"><h2 id="playTitle"></h2><span id="playState" class="help" role="status"></span><button data-close>关闭</button></div><div id="stage"></div></dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+let english = false;
+const inEnglish = lang => !!lang && lang !== 'zh';     // there are two editions; Korean and Spanish readers get the English one
+try { english = inEnglish(localStorage.getItem('ar_lang')); } catch {}
+const t = (zh, en) => english ? en : zh;
+document.documentElement.lang = t('zh-CN', 'en');
+if (params.get('embed') === '1') document.body.classList.add('embed');
+<!--mirror-->
+// The console checks its own embedded test. A standalone tab follows the same menu setting.
+if (window === window.top) {
+  async function checkMenu() {
+    if (document.hidden) return;
+    try {
+      const r = await fetch('/v1/me', {cache: 'no-store', credentials: 'same-origin'});
+      if (r.ok && (await r.json()).api_entry === false) location.replace('/admin#overview');
+    } catch {}   // keep the current page while disconnected
+  }
+  setInterval(checkMenu, 4000);
+  document.addEventListener('visibilitychange', checkMenu);
+  addEventListener('pageshow', checkMenu);
+}
+<!--/mirror-->
+addEventListener('storage', e => {
+  if (e.key === 'ar_lang' && inEnglish(e.newValue) !== english && !control) location.reload();
+});
+// Translate only the initial interface. Names, prompts and answers are always plain text.
+const labels = {
+  '模型接口测试':'Model API test', '模拟外部调用，查看每次请求的去向和用时。':'Send test requests and see who answered and how long it took.',
+  '刷新':'Refresh', '新建密钥':'Create key', '密钥':'Key', '模型':'Model', '格式':'Format', '并发':'At once',
+  
+  '测试内容':'Choose a test', '会消耗额度':'Uses your quota', '测分配':'Check the split', '真实任务':'Real tasks',
+  '终端的 Token 包含执行程序自带的指令，题目越短，占比越高。':'Terminal tokens include the built-in instructions of the agent program. The shorter the question, the larger their share.',
+  '长表格查询':'Long table lookups', '每次约 5,000 Token':'about 5,000 tokens each', '次':'times', '自定义题目（选填）':'Your question (optional)', '自定义题目的重复次数':'Repeat your question',
+  '开始':'Start', '停止':'Stop', '设置':'Setup', '结果':'Results', '导出结果':'Export CSV', '失败':'Failed',
+  '点「开始」后，进度和结果显示在这里。':'Press Start. Progress and results appear here.',
+  '终端（订阅账号）':'Terminals (subscription)', 'API 通道':'API channel', '终端 : API':'Terminals : API', 'Token':'Tokens', '调用次数':'Requests', '平均用时':'Avg. time',
+  '题目':'Question', '检测结果':'Result', '说明':'Details', '去向':'Answered by', '首字':'First text', '用时':'Time', 'Token 入 / 出':'Tokens in / out',
+  '接入信息':'Connection details', 'OpenAI 地址':'OpenAI URL', 'Anthropic 地址':'Anthropic URL',
+  '调用示例':'Example (replace YOUR_API_KEY with your key)', '复制':'Copy', '关闭':'Close',
+  '编程':'Coding', '游戏':'Games', '其他':'Other', '次数占比':'Share of requests', 'Token 占比':'Share of tokens',
+  '首字（秒）':'First text (s)', '用时（秒）':'Time (s)', '平均首字（秒）':'Avg. first text (s)', '平均用时（秒）':'Avg. time (s)',
+  '输入 Token':'Input tokens', '输出 Token':'Output tokens', 'Token 是估算':'Estimated tokens', '重试次数':'Retries',
+  'HTTP 状态':'HTTP status', '请求编号':'Request ID'
+};
+const labelText = str => english ? labels[str] || str : str;
+if (english) {
+  document.title = labelText(document.title);
+  const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node; (node = nodes.nextNode());) {
+    const key = node.data.trim();
+    if (labels[key]) node.data = node.data.replace(key, labels[key]);
+  }
+  for (const attr of ['placeholder', 'aria-label']) {
+    for (const item of document.querySelectorAll(`[${attr}]`)) item.setAttribute(attr, labelText(item.getAttribute(attr)));
+  }
+}
+// Keep the translation keys, test prompts and HTTP headers independent of the site name.
+const siteName = document.querySelector('meta[name="ar-brand"]')?.content;
+if (siteName) {
+  document.title = siteName + ' · ' + document.title;
+  document.querySelector('h1').prepend(siteName + ' · ');
+}
+const FENCE = '`'.repeat(3);
+
+// ---------------------------------------------------------------- 题目
+const game = (name, keys) => `请写一个「${name}」小游戏。只返回一个完整的 HTML 文件，放在 ${FENCE}html 代码块里，不要写解释。
+要求：CSS 和 JavaScript 都写在这个文件里；不用任何外部库、图片、字体和网络请求；不要用 localStorage、alert 和 confirm；${keys}；有得分、结束提示和「重新开始」按钮；390 到 1440 宽的屏幕都能正常玩；打开就能直接运行。`;
+// check: '' when the answer is right, else what is wrong. fine: what was found right.
+const TASKS = [
+ {id: 'write', group: '编程', name: '写一个函数并自带测试', fine: () => t('4 组输入正确，自带测试通过', '4 inputs right, own tests passed'), check: a => checkFunction(a, 'mergeRanges', [
+   [[[[1, 3], [2, 6], [8, 10]]], [[1, 6], [8, 10]]], [[[]], []], [[[[4, 5], [1, 4]]], [[1, 5]]], [[[[1, 10], [2, 3], [12, 13]]], [[1, 10], [12, 13]]]], true),
+  prompt: `用 JavaScript 写一个函数 mergeRanges(ranges)：ranges 是 [开始, 结束] 组成的数组，把重叠的区间合并，按开始从小到大返回。首尾相接也算重叠，例如 [1,4] 和 [4,5] 合成 [1,5]。空数组返回空数组。
+在函数后面用 console.assert 写至少 3 条测试。代码在浏览器里直接运行，不要用 import、export 或 require。只返回一个 ${FENCE}js 代码块。`},
+ {id: 'fix', group: '编程', name: '找出并修好代码的错', fine: () => t('4 组输入正确，原数组未改动', '4 inputs right, input unchanged'), check: a => checkFunction(a, 'topScores', [
+   [[[5, 1, 10, 2], 2], [10, 5]], [[[3, 3, 1], 2], [3, 3]], [[[7], 3], [7]], [[[100, 20, 3], 3], [100, 20, 3]]], false),
+  prompt: `下面的 JavaScript 函数应该返回最大的 n 个数，从大到小排列，并且不能改动传进来的数组；不够 n 个就全部返回。它有错，请找出来并修好。
+${FENCE}js
+function topScores(list, n) {
+  list.sort();
+  return list.slice(0, n - 1);
+}
+${FENCE}
+函数名不变。只返回一个 ${FENCE}js 代码块，错在哪里写在注释里。`},
+ {id: 'sql', group: '编程', name: '写一条 SQL', fine: () => t('查询条件齐全', 'All conditions present'), check: checkSql,
+  prompt: `有两张表：customers(id, name)，orders(id, customer_id, amount, status, created_at)。
+写一条 SQL：查出已付款订单（status = 'paid'）总金额最高的 10 个客户，返回客户名和总金额，从高到低。只返回一个 ${FENCE}sql 代码块。`},
+ {id: 'snake', group: '游戏', name: '贪吃蛇', game: true, prompt: game('贪吃蛇', '电脑用方向键，手机用滑动或屏幕按钮')},
+ {id: 'bricks', group: '游戏', name: '打砖块', game: true, prompt: game('打砖块', '电脑用鼠标或左右键，手机用手指拖动')},
+ {id: 'g2048', group: '游戏', name: '2048 游戏', game: true, prompt: game('2048', '电脑用方向键，手机用滑动')},
+ {id: 'translate', group: '其他', name: '中译英客服回复', fine: () => t('要点齐全', 'All points present'), check: checkTranslation,
+  prompt: '把下面这段客服回复翻译成自然、礼貌的英文，只返回译文：\n您好，您的包裹因为天气原因晚到两天，给您添麻烦了，非常抱歉。我们已经为您申请了 20 元优惠券，下次下单时自动抵扣。如果周五前还没有收到，请直接回复这条消息，我们马上为您补发。'},
+ {id: 'json', group: '其他', name: '把一段话整理成 JSON', fine: () => t('字段和数值正确', 'Fields and values right'), check: checkJson,
+  prompt: `把下面这段话整理成 JSON：\n上海的顾客甲下单：蓝牙耳机 2 副、手机壳 3 个，合计 486 元，周末送货。
+格式：{"customer": 顾客代称, "city": 城市, "items": [{"name": 商品名, "qty": 数量}], "total": 合计金额, "note": 备注}。数量和金额用数字。只返回一个 ${FENCE}json 代码块。`},
+ {id: 'summary', group: '其他', name: '总结一段长文字', check: checkSummary,
+  prompt: '用不超过 3 句话总结下面的文字，保留关键数字：\n社区图书馆去年做了一次改造。改造以前，馆里只有 42 个座位，周末上午九点开门，九点半就坐满了，很多带孩子的家长只能借了书就走。馆方先花了两个月做调查，收到 1360 份问卷，其中 816 人希望晚上也能开门，544 人希望有一间可以小声说话的亲子房。预算只有 80 万元，所以没有扩建，而是把一楼的旧仓库腾出来，改成 60 平方米的亲子房，又把二楼的书架换成靠墙的高架，多摆了 38 个座位。开放时间从晚上六点延长到九点，多出来的三个小时由 25 名志愿者轮班。改造后的第一个季度，到馆人数比前一年同期多了 4700 人，晚间有 3000 人到馆，借书量只多了 1200 本。馆长说，这说明很多人来图书馆不只是为了借书，也是想找一个安静的地方待一会儿。接下来，馆里打算把志愿者增加到 40 人，并试着在暑假每周办两场儿童故事会。不过空调和电费比去年多了 9 万元，这笔钱从哪里来，还没有定下来。'}];
+if (english) {
+  const gameTask = (name, controls) => `Build a playable ${name} game in one self-contained HTML file with inline CSS and JavaScript. Use ${controls}. Include a score, a game over message and a restart button. Support phones and computers from 390 to 1440 pixels wide. No external libraries, assets, network, storage or pop-ups. Return only an HTML code block.`;
+  const tasks = {
+    write: ['Write a function with tests', 'Write JavaScript mergeRanges(ranges) to merge overlapping or touching [start, end] ranges. Return the results sorted by start. Return [] for empty input. Include at least three console.assert tests. Return only browser JavaScript in a single code block.'],
+    fix: ['Fix a bug', 'Fix function topScores(list, n) { list.sort(); return list.slice(0, n - 1); }. Return up to n largest numbers in descending order without changing the input array. Explain the bug in comments. Return only a JavaScript code block.'],
+    sql: ['Write a SQL query', "Using customers(id,name) and orders(id,customer_id,amount,status,created_at), show the 10 customers who spent the most on paid orders (status = 'paid'). Return customer name and total, highest first. Only one SQL code block."],
+    snake: ['Snake', gameTask('Snake', 'arrow keys and swipes')],
+    bricks: ['Brick breaker', gameTask('brick breaker', 'mouse or keyboard and touch controls')],
+    g2048: ['2048 game', gameTask('2048', 'arrow keys and swipes')],
+    translate: ['Translate a support reply', 'Translate this reply into polite English. Only return the translation.\n' + TASKS.find(q => q.id === 'translate').prompt.split('\n')[1]],
+    json: ['Make JSON from text', 'Customer A in Shanghai ordered 2 headphones and 3 phone cases for 486 in total. Deliver on the weekend. Return JSON only, with customer, city, items (each with name and numeric qty), numeric total and note.'],
+    summary: ['Summarize an article', 'Summarize this in three sentences or less. Keep the key numbers. A community library used to have 42 seats. It opened at nine on weekends and was full by nine thirty. Staff collected 1,360 surveys over two months. Of these, 816 asked for longer hours and 544 for a family room. Instead of an extension, the library turned a storage area into a family room and added 38 seats upstairs. With 25 volunteers it now stays open until nine at night, three hours later. In the first quarter it recorded 4,700 more visits than a year ago, but only 1,200 more loans. Staff want to recruit 15 more volunteers and hold two story sessions a week. They have yet to find funding for an extra 90,000 in utility costs.']
+  };
+  for (const task of TASKS) [task.name, task.prompt] = tasks[task.id];
+}
+// Checking the split: every question brings its own table of 120 rows, about 5,000 tokens, and asks for 8 of them. A short
+// question says little: the agent program on a terminal adds about 600 tokens of its own to every call. All are equally long,
+// and the answer is known, so it can be checked.
+const SHEETS = english ? [
+ ['orders', 'Order', 'OR', ['Customer', 'City', 'Item', 'Amount', 'Status'], [['Avery Lin', 'Morgan Zhou', 'Jamie Chen', 'Riley Song', 'Casey Wu', 'Taylor Xu', 'Jordan He', 'Quinn Ma'],
+  ['Shanghai', 'Chengdu', 'Seoul', 'Madrid', 'Austin', 'Osaka'], ['wireless headphones x2', 'desk lamp x1', 'phone case x3', 'travel mug x4', 'keyboard x1'], 'money', ['paid', 'shipped', 'delivered', 'refunded', 'waiting for payment']]],
+ ['device checks', 'Check', 'CK', ['Site', 'Device', 'Engineer', 'Reading', 'Result'], [['North warehouse', 'East workshop', 'Data room 2', 'Cold store', 'Loading dock', 'Main office'],
+  ['air compressor A3', 'conveyor belt B1', 'cooling fan C7', 'door sensor D4', 'water pump E2'], ['Avery Lin', 'Morgan Zhou', 'Jamie Chen', 'Riley Song', 'Casey Wu'], 'money', ['normal', 'needs oil', 'filter replaced', 'check again next week', 'part ordered']]],
+ ['support tickets', 'Ticket', 'TK', ['Channel', 'Customer', 'Problem', 'Minutes', 'Result'], [['phone', 'email', 'web chat', 'store desk'], ['Avery Lin', 'Morgan Zhou', 'Jamie Chen', 'Riley Song', 'Casey Wu', 'Taylor Xu'],
+  ['parcel arrived late', 'wrong color sent', 'invoice missing', 'cannot sign in', 'battery drains fast'], 'money', ['solved', 'replaced', 'coupon issued', 'passed to repair', 'waiting for customer']]]]
+: [
+ ['订单', '订单号', 'DD', ['顾客', '城市', '商品', '金额', '状态'], [['林小满', '周子航', '陈若兰', '宋一鸣', '吴思远', '许嘉宁', '何书瑶', '马天宇'],
+  ['上海', '成都', '杭州', '深圳', '西安', '青岛'], ['蓝牙耳机 2 件', '护眼台灯 1 件', '手机壳 3 件', '保温杯 4 件', '机械键盘 1 件'], 'money', ['已付款', '已发货', '已签收', '已退款', '待付款']]],
+ ['设备巡检', '巡检号', 'XJ', ['地点', '设备', '巡检人', '读数', '结论'], [['北区仓库', '东侧车间', '二号机房', '冷藏库', '装卸平台', '行政楼'],
+  ['空压机 A3', '传送带 B1', '散热风扇 C7', '门禁传感器 D4', '水泵 E2'], ['林小满', '周子航', '陈若兰', '宋一鸣', '吴思远'], 'money', ['运行正常', '需要加油', '已更换滤芯', '下周复查', '配件已订购']]],
+ ['客服工单', '工单号', 'GD', ['渠道', '顾客', '问题', '处理分钟', '结果'], [['电话', '邮件', '在线客服', '门店'], ['林小满', '周子航', '陈若兰', '宋一鸣', '吴思远', '许嘉宁'],
+  ['包裹晚到两天', '颜色发错', '发票未收到', '无法登录账号', '电池耗电过快'], 'money', ['已解决', '已换货', '已补发优惠券', '已转维修', '等待顾客回复']]]];
+const SHEET_ROWS = 120, SHEET_ASKED = 8;
+function sheet(i) {
+  const [name, id, mark, fields, values] = SHEETS[i % SHEETS.length];
+  let seed = (Date.now() + i * 7919) % 2147483646 + 1;
+  const below = n => (seed = seed * 48271 % 2147483647) % n;
+  const numbers = new Set();
+  while (numbers.size < SHEET_ROWS) numbers.add(mark + '-' + (10000 + below(90000)));
+  const rows = [...numbers].map(no => [no, ...values.map(v => v === 'money' ? (100 + below(90000) / 100).toFixed(2) : v[below(v.length)])]);
+  const wanted = [], left = [...rows];
+  while (wanted.length < SHEET_ASKED) wanted.push(left.splice(below(left.length), 1)[0]);
+  const list = wanted.map(r => r[0]).join(t('、', ', ')), line = r => r.join(' | ');
+  return {name: t(`${i + 1}. ${name}查询`, `${i + 1}. Look up ${name}`),
+    prompt: t(`下面是一份${name}表，共 ${SHEET_ROWS} 条。请查出这 ${SHEET_ASKED} 条：${list}。\n按上面的顺序逐条回答，每行一条，照抄原表整行，用 | 分隔，不要加说明。\n\n`,
+      `Below is a table of ${name} with ${SHEET_ROWS} rows. Find these ${SHEET_ASKED}: ${list}.\nAnswer in that order, one row a line. Copy the whole row with the | separators and add nothing else.\n\n`)
+      + [id, ...fields].join(' | ') + '\n' + rows.map(line).join('\n'),
+    check: a => sheetWrong(a, wanted), fine: () => t(`${SHEET_ASKED} 条全部正确`, `All ${SHEET_ASKED} rows are right`)};
+}
+function sheetWrong(answer, wanted) {
+  const plain = s => s.replace(/[\s,，*`]/g, '').toLowerCase(), lines = answer.split('\n').map(plain);
+  const wrong = wanted.filter(([no, ...cells]) => { const line = lines.find(l => l.includes(plain(no))); return !line || !cells.every(c => line.includes(plain(c))); });
+  return wrong.length ? t(`${wrong.length} 条有误：`, `${wrong.length} rows are wrong: `) + wrong.map(r => r[0]).join(t('、', ', ')) : '';
+}
+
+// ---------------------------------------------------------------- 检查答案
+function block(text, ...langs) {
+  const found = [...text.matchAll(/```([\w-]*)[^\n]*\n([\s\S]*?)```/g)].map(m => [m[1].toLowerCase(), m[2]]);
+  const hit = found.find(f => langs.includes(f[0])) || found.sort((a, b) => b[1].length - a[1].length)[0];
+  return (hit ? hit[1] : text).trim();
+}
+const short = (v, n = 80) => { v = String(v); return v.length > n ? v.slice(0, n) + '…' : v; };
+const inScript = v => JSON.stringify(v).replace(/</g, '\\u003c');
+const GAME_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:";
+const meta = csp => `<!doctype html><meta http-equiv="Content-Security-Policy" content="${csp}">`;
+function sandbox(html) {
+  const f = document.createElement('iframe');
+  f.setAttribute('sandbox', 'allow-scripts');
+  f.setAttribute('referrerpolicy', 'no-referrer');
+  f.srcdoc = html;
+  return f;
+}
+// 模型写的函数在隔离的 iframe 里再开一个 Worker 跑：不能联网，死循环也不会卡住这一页。
+function checkFunction(answer, name, cases, ownTests) {
+  const code = block(answer, 'js', 'javascript').replace(/^\s*export\s+(default\s+)?/gm, '');
+  const worker = `self.postMessage({began:1});var __n=0,__f=0;console.assert=function(ok){__n++;if(!ok)__f++};var module={exports:{}},exports=module.exports;
+${code}
+;(function(){var say=function(m){self.postMessage({said:m})},f=typeof ${name}==='function'?${name}:null;
+if(!f)return say('${t('未找到函数', 'Missing function')} ${name}');
+if(${ownTests}&&!__n)return say('${t('缺少内置测试', 'No tests included')}');
+if(${ownTests}&&__f)return say('${t('内置测试有 ', 'Failed tests: ')}'+__f+'${t(' 条未通过', '')}');
+var cases=${JSON.stringify(cases)};
+for(var i=0;i<cases.length;i++){var before=JSON.stringify(cases[i][0]),want=JSON.stringify(cases[i][1]),got;
+try{got=JSON.stringify(f.apply(null,cases[i][0]))}catch(e){return say('${t('输入 ', 'Input ')}'+before+'${t(' 时报错：', ' threw an error: ')}'+e.message)}
+if(got!==want)return say('${t('输入 ', 'Input ')}'+before+'${t('，应得 ', ', expected ')}'+want+'${t('，实际 ', ', got ')}'+got);
+if(JSON.stringify(cases[i][0])!==before&&${!ownTests})return say('${t('修改了传入的数组', 'Changed the input array')}')}
+say('')})()`;
+  const page = meta("default-src 'none'; script-src 'unsafe-inline'; worker-src blob:") + `<script>
+try{var w=new Worker(URL.createObjectURL(new Blob([${inScript(worker)}],{type:'text/javascript'})));
+w.onmessage=function(e){if(e.data&&e.data.began)return setTimeout(function(){w.terminate();parent.postMessage({said:'${t('运行超过 3 秒', 'Still running after 3 seconds')}'},'*')},3000);
+parent.postMessage(e.data,'*');w.terminate()};
+w.onerror=function(e){parent.postMessage({said:'${t('代码报错：', 'Code error: ')}'+(e.message||'${t('不能运行', 'Cannot run')}')},'*');w.terminate()};
+}catch(e){parent.postMessage({said:'${t('代码不能运行：', 'Cannot run code: ')}'+e.message},'*')}<\/script>`;
+  return new Promise(done => {
+    const f = sandbox(page);
+    f.hidden = true;
+    const signal = control?.signal;
+    const stop = () => end(t('已停止', 'Stopped'));
+    const end = why => { clearTimeout(timer); removeEventListener('message', hear); signal?.removeEventListener('abort', stop); f.remove(); done(why); };
+    const hear = e => { if (e.source === f.contentWindow && e.data && typeof e.data.said === 'string') end(short(e.data.said, 200)); };
+    const timer = setTimeout(() => end(t('启动失败，请重试', 'Could not start. Try again.')), 30000);
+    signal?.addEventListener('abort', stop, {once: true});
+    addEventListener('message', hear);
+    document.body.append(f);
+  });
+}
+function checkSql(answer) {
+  const sql = block(answer, 'sql').replace(/--.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+  if (!/^(select|with)\b/i.test(sql)) return t('不是一条查询语句', 'Expected a query');
+  if (sql.split(';').filter(x => x.trim()).length > 1) return t('应只有一条语句', 'Expected one statement');
+  let depth = 0;
+  for (const c of sql) { depth += (c === '(') - (c === ')'); if (depth < 0) break; }
+  if (depth) return t('括号不成对', 'Unmatched parentheses');
+  const need = [['customers', /\bcustomers\b/i], ['orders', /\borders\b/i], ['SUM(amount)', /\bsum\s*\([^)]*\bamount\b/i],
+    [t('客户名 name', 'customer name'), /\bname\b/i], ['customer_id', /\bcustomer_id\b/i], ["status = 'paid'", /\bstatus\b["`\]]?\s*=\s*'paid'/i],
+    ['GROUP BY', /\bgroup\s+by\b/i], ['ORDER BY … DESC', /\border\s+by\b[\s\S]*\bdesc\b/i], [t('前 10 条', 'top 10'), /\blimit\s+10\b|\btop\s*\(?\s*10\b|\bfetch\s+(first|next)\s+10\b/i]];
+  const missing = need.filter(n => !n[1].test(sql)).map(n => n[0]);
+  return missing.length ? t('缺少 ', 'Missing ') + missing.join(t('、', ', ')) : '';
+}
+function checkJson(answer) {
+  let v;
+  try { v = JSON.parse(block(answer, 'json')); } catch { return t('JSON 格式不正确', 'Invalid JSON'); }
+  if (!v || typeof v !== 'object') return t('JSON 格式不正确', 'Invalid JSON');
+  const wrong = (key, want) => t(`${key} 应为${want}，实际是 ${short(JSON.stringify(v[key]) ?? '空', 60)}`, `${key} should be ${want}, got ${short(JSON.stringify(v[key]) ?? 'nothing', 60)}`);
+  if (!(english ? /\ba\b/i : /甲/).test(String(v.customer))) return wrong('customer', t('顾客甲', 'Customer A'));
+  if (!(english ? /shanghai/i : /上海/).test(String(v.city))) return wrong('city', t('上海', 'Shanghai'));
+  if (Number(v.total) !== 486) return wrong('total', ' 486');
+  const items = Array.isArray(v.items) ? v.items : [];
+  const has = (name, qty) => items.some(i => i && name.test(String(i.name)) && Number(i.qty) === qty);
+  if (items.length !== 2 || !has(english ? /headphone|earphone|earbud/i : /耳机/, 2) || !has(english ? /case/i : /手机壳/, 3)) return wrong('items', t('耳机 2、手机壳 3', '2 headphones and 3 phone cases'));
+  return (english ? /weekend/i : /周末/).test(String(v.note)) ? '' : wrong('note', t('周末送货', 'weekend delivery'));
+}
+function checkTranslation(answer) {
+  if (/[\u3400-\u9fff]/.test(answer)) return t('译文里有中文', 'Chinese left in the translation');
+  const need = [[t('晚到两天', 'two days late'), /\b(two|2)\b/i], [t('天气', 'weather'), /weather/i], [t('道歉', 'an apology'), /sorry|apolog/i], [t('20 元', '20 yuan'), /\b20\b|twenty/i],
+    [t('优惠券', 'the coupon'), /coupon|voucher|discount|credit/i], [t('周五', 'Friday'), /friday/i], [t('补发', 'the replacement'), /re-?send|re-?ship|re-?deliver|replace|another|new (one|package|parcel)|send|ship/i]];
+  const missing = need.filter(n => !n[1].test(answer)).map(n => n[0]);
+  return missing.length ? t('缺少 ', 'Missing ') + missing.join(t('、', ', ')) : '';
+}
+const numbers = s => new Set(s.replace(/(\d)[,，](?=\d{3})/g, '$1').match(/\d+/g) || []);
+function checkSummary(answer, row) {
+  const parts = answer.split(/[。！？!?\n]+|\.(?=\s|$)/).filter(x => /[\p{L}\d]/u.test(x)).length, given = numbers(row.prompt);
+  given.delete('3');                              // the instruction's own
+  const kept = [...numbers(answer)].filter(n => given.has(n)).length;
+  if (parts > 3) return t(`应不超过 3 句，实际 ${parts} 句`, `Expected 3 sentences at most, got ${parts}`);
+  if (kept < 3) return t(`关键数字只有 ${kept} 个`, `Only ${kept} key numbers`);
+  row.fine = () => t(`${parts} 句，关键数字 ${kept} 个`, `${parts} sentences, ${kept} key numbers`);
+  return '';
+}
+function gameHtml(answer) {
+  const code = block(answer, 'html', 'htm'), from = code.search(/<!doctype|<html/i);
+  if (from < 0) return {why: t('缺少完整网页', 'Missing a complete HTML page')};
+  const to = code.toLowerCase().lastIndexOf('</html>');
+  return to < 0 ? {why: t('网页不完整', 'Incomplete HTML')} : {html: code.slice(from, to + 7)};
+}
+
+// ---------------------------------------------------------------- 连接
+let target = null, control = null, rows = [], mode = 'split', shown = null, playing = null, begun = 0, ended = 0;
+const ENTRY = '/v1/admin/openai-entry';
+const UNREACHABLE = t('无法连接站点，请检查网址和站点版本', 'Cannot connect. Check the address and the site version.');
+let loading, keys = [], models = [];
+function showModels(ids) {
+  $('model').replaceChildren(...ids.map(id => new Option(id === 'auto' ? t('auto（自动选）', 'Auto') : id, id)));
+  if (ids.includes('auto')) $('model').value = 'auto';
+  $('options').hidden = $('what').hidden = false;
+  count();
+}
+function selectKey() {
+  disconnect();
+  const key = keys.find(k => k.id === $('keyId').value);
+  if (!key) {
+    $('newKey').hidden = false;
+    return tell(t('本站暂无密钥。新建后即可测试。', 'This site has no API key yet. Create one to start testing.'), 'help');
+  }
+  const allowed = key.allowed_models || [];
+  const ids = allowed.length ? models.filter(id => allowed.includes(id)) : models;
+  // Say it before twenty requests fail for it.
+  if (!ids.length) return tell(allowed.length ? t(`密钥允许的模型现在不可用：${allowed.join('、')}。请更换密钥，或检查通道和终端。`, `This key's models are not available now: ${allowed.join(', ')}. Choose another key, or check the channels and terminals.`)
+    : t('本站现在没有可用的通道或终端。', 'This site has no channel or terminal available now.'), 'bad');
+  target = {keyId: key.id};
+  showModels(ids);
+}
+async function loadKeys() {
+  disconnect();
+  const previous = $('keyId').value;
+  $('keyId').disabled = true;
+  $('keyId').replaceChildren(new Option(t('正在加载…', 'Loading…'), ''));
+  const controller = loading = new AbortController();
+  try {
+    const response = await fetch(ENTRY, {credentials: 'same-origin', cache: 'no-store', signal: controller.signal});
+    if (!response.ok) {
+      $('keyId').replaceChildren();
+      return tell(explain(response.status, null, true), 'bad');
+    }
+    const data = await response.json();
+    if (controller.signal.aborted) return;
+    keys = data.keys.filter(k => !k.disabled_at);
+    models = data.models || [];
+    $('keyId').replaceChildren(...keys.map(k => new Option(k.name, k.id)));
+    if (keys.some(k => k.id === previous)) $('keyId').value = previous;
+    $('keyId').disabled = !keys.length;
+    selectKey();
+  } catch {
+    if (!controller.signal.aborted) tell(t('密钥列表加载失败，请刷新', 'Could not load keys. Click Refresh.'), 'bad');
+  }
+}
+
+const whole = (id, low, high, normal) => {
+  const n = Math.round(Number($(id).value)), v = $(id).value !== '' && Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : normal;
+  $(id).value = v;
+  return v;
+};
+// On a phone one of the two is on the screen.
+function pane(which) {
+  document.querySelector('main').dataset.on = which;
+  $('toSetup').setAttribute('aria-pressed', which === 'setup'); $('toView').setAttribute('aria-pressed', which === 'view');
+}
+function tell(text, kind) { const p = $('connected'); p.hidden = !text; p.textContent = text; p.className = kind; }
+function disconnect() {
+  loading?.abort(); loading = null;
+  $('newKey').hidden = true;
+  target = null; rows = [];
+  for (const id of ['options', 'what', 'result', 'detail', 'export']) $(id).hidden = true;
+  $('empty').hidden = false;
+  $('list').replaceChildren();
+  pane('setup'); count(); report();
+  $('hint').textContent = $('answerText').textContent = '';
+  tell('', '');
+}
+
+// ---------------------------------------------------------------- 发一个问题
+const retried = n => t(`重试 ${n} 次`, `Retries: ${n}`);
+const where = (status, rid) => [status ? 'HTTP ' + status : '', rid ? t('编号 ', 'ID ') + rid : ''].filter(Boolean).join(' · ');
+const dailyLimit = body => /daily token limit/i.test(body?.error?.message);
+const canRetry = (response, body, waits) => response.status === 429 && !dailyLimit(body) && !/^safety/.test(body?.error?.code) && waits < 3;
+function explain(status, body, local = false) {
+  if (local && status === 401) return t('登录已过期，请重新登录', 'Sign in again to continue.');
+  if (local && status === 403) return t('需要管理员权限，请重新登录', 'Sign in as an administrator.');
+  if (local && body?.error_code === 'KEY_UNAVAILABLE') return t('密钥已停用，请刷新后更换', 'Key disabled. Refresh and choose another key.');
+  const said = String(body?.error?.message || ''), code = String(body?.error?.code || '');
+  if (code === 'first_token_timeout') return t('等待首字超时，请稍后重试', 'Timed out waiting for the first word. Try again later.');
+  if (code === 'answer_timeout') return t('回答过程中超时，请稍后重试', 'The answer timed out after it started. Try again later.');
+  if (code === 'server_shutting_down') return t('服务正在更新，回答中断', 'The service is restarting. The answer was interrupted.');
+  if (status === 401) return t('密钥无效或已停用', 'Invalid or disabled key');
+  const kinds = {attack: t('攻击行为', 'attack'), distill: t('模型蒸馏', 'model distillation'), illegal: t('违法内容', 'illegal content')};
+  if (code === 'safety_provider') return t('服务商拦截了该请求，请修改内容。', 'The provider blocked this request. Please revise the content.');
+  if (code === 'safety_policy') return t('已被安全策略拦截：', 'Blocked by the safety policy: ') + (kinds[body.error.category] || body.error.category);
+  if (code === 'safety_paused') return t('多次触发安全策略，密钥已暂停，最长 1 小时', 'Key paused for up to 1 hour after repeated safety blocks.');
+  if (code === 'safety_limited') return t('同类请求过多，密钥已限流，请稍后重试', 'Key rate limited after many similar requests. Try again later.');
+  if (status === 400 && code === 'model_not_found') return t('该模型不可用，请更换模型', 'Choose a different model.');
+  if (status === 400) return t('请求被拒绝，请更换模型或格式', 'Request rejected. Try another model or format.');
+  if (status === 404) return t('该网址没有模型接口，请检查', 'No model API here. Check the URL.');
+  if (status === 424) return t('终端出错，请重试。仍失败请提供请求编号', 'Terminal error. Try again or share the request ID with your admin.');
+  if (status === 429 && dailyLimit(body)) return t('密钥已达每日上限，请明天再试或调高上限', 'Daily limit reached. Try tomorrow or raise the limit.');
+  if (status === 429) return t('并发已满，重试 3 次仍未成功，请调低并发数', 'Still busy after 3 retries. Send fewer requests at once.');
+  if (status === 503 && /subscription account is required|requires a subscription/i.test(said)) return t('旧密钥只能使用 API 通道，请新建密钥后再测', 'This old key only uses API channels. Create a new key in Public API and try again.');
+  if (status === 503) return t('暂无可用的通道或终端，请稍后再试', 'No channel or terminal available. Try again later.');
+  if (status === 504) return t('请求超时，请稍后再试', 'Request timed out. Try again later.');
+  return t('站点出错，请稍后再试', 'Site error. Try again later.');
+}
+const sleep = (s, signal) => new Promise(done => {
+  const finish = () => { clearTimeout(t); signal.removeEventListener('abort', finish); done(); };
+  const t = setTimeout(finish, s * 1000);
+  if (signal.aborted) finish();
+  else signal.addEventListener('abort', finish, {once: true});
+});
+function retryAfter(response) {
+  const value = response.headers.get('retry-after');
+  if (!value) return 2;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds);
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, (date - Date.now()) / 1000) : 2;
+}
+async function* events(body) {
+  const reader = body.getReader(), text = new TextDecoder();
+  let left = '';
+  try {
+    for (;;) {
+      const {done, value} = await reader.read();
+      left += done ? text.decode() + '\n\n' : text.decode(value, {stream: true});
+      const parts = left.split(/\r?\n\r?\n/);
+      left = parts.pop();
+      for (const part of parts) {
+        const data = part.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n');
+        if (!data) continue;
+        let event;
+        try { event = data === '[DONE]' ? {finished: true} : JSON.parse(data); } catch { continue; }
+        if (event) yield {event, id: Number(part.match(/^id:\s*(\d+)\s*$/m)?.[1])};
+      }
+      if (done) return;
+    }
+  } finally { reader.cancel().catch(() => {}); }
+}
+function fail(row, why) { row.state = 'failed'; row.why = why; }
+function trialPost(path, body, signal) {
+  return fetch(ENTRY + path, {
+    method: 'POST', credentials: 'same-origin', redirect: 'error', signal, keepalive: !signal,
+    headers: {'Content-Type': 'application/json', 'X-AR-Session': '1'}, body: JSON.stringify(body)
+  });
+}
+async function callModel(row, run) {
+  const {model, format, keyId} = run, signal = run.control.signal;
+  
+  return trialPost('/try', {mode: 'model', format, key_id: keyId, model, prompt: row.prompt, stream: true, resumable: true}, signal);
+}
+function streamFailure(error) {
+  const code = error.reason || error.code;
+  if (code === 'stream_lost') return t('连接中断，未收到完整回答，请按请求编号核对', 'Connection lost before the answer finished. Check the request ID.');
+  if (code === 'resume_denied') return explain(error.status, error.body, true);
+  if ([code, error.code].includes('safety_provider')) return explain(200, {error: {code: 'safety_provider'}});
+  if (code === 'executor_auth') return t('终端账号登录已失效，请检查登录状态', 'Check the terminal account sign-in.');
+  if (code === 'executor_quota') return t('终端账号额度已用完', 'The terminal account is out of quota.');
+  if (code === 'executor_unsafe') return t('终端未通过安全检查', 'The terminal failed its safety checks.');
+  if (code === 'executor_failed') return t('终端作答失败，请按请求编号检查终端日志', 'The terminal failed. Check its log using the request ID.');
+  if (code === 'no_available_route') return t('模型通道中断，请检查通道状态', 'The model channel stopped responding. Check the channel.');
+  if (['first_token_timeout', 'answer_timeout', 'server_shutting_down'].includes(code)) return explain(0, {error: {code}});
+  return t('模型服务返回错误，请核对请求编号', 'The model service reported an error. Check the request ID.');
+}
+async function readAnswer(row, run, response) {
+  const signal = run.control.signal, claude = run.format === 'anthropic';
+  // Only a local, opted-in test can continue. The handle never enters a URL, the result or the CSV.
+  const token = run.keyId && response.headers.get('x-roan-trial');
+  const stop = () => trialPost('/try/continue', {token, stop: true}).catch(() => {});
+  let after = 0, breaks = 0;
+  try {
+    for (;;) {
+      let renew = false;
+      try {
+        for await (const {event: e, id} of events(response.body)) {
+          if (token && e.type === 'roan.renew') { renew = true; break; }
+          if (token && id !== after + 1) break;   // never accept a gap, even if a later frame says [DONE]
+          if (token) after = id;
+          if (e.error) return e.error;
+          const text = claude ? (e.type === 'content_block_delta' ? e.delta?.text : '') : e.choices?.[0]?.delta?.content;
+          if (text) { row.first ??= performance.now() - row.begun; row.text += text; }
+          const u = e.usage || e.message?.usage;
+          if (u) {
+            row.input = u.input_tokens ?? u.prompt_tokens ?? row.input;
+            row.output = u.output_tokens ?? u.completion_tokens ?? row.output;
+            row.about ||= u.x_roan_usage === 'estimated';
+          }
+          if (e.finished || e.type === 'message_stop') return null;
+          draw(row);
+        }
+      } catch (err) { if (signal.aborted) throw err; }
+      if (!token) break;
+      // A planned hand-off is immediate. A read error or an early EOF gets bounded reconnects, never a fresh model call.
+      do {
+        if (!renew) {
+          if (++breaks > 3) { stop(); return {code: 'stream_lost'}; }
+          await sleep([0, .25, 1, 2][breaks], signal);
+        }
+        if (signal.aborted) throw 0;
+        renew = false;
+        response = await trialPost('/try/continue', {token, after}, signal).catch(() => null);
+      } while (!response || response.status >= 500);
+      if ([400, 401, 403].includes(response.status)) {
+        return {code: 'resume_denied', status: response.status, body: await response.json().catch(() => null)};
+      }
+      if (!response.ok || response.headers.get('x-roan-request-id') !== row.rid ||
+          response.headers.get('x-roan-trial') !== token) {
+        stop();
+        return {code: 'stream_lost'};
+      }
+    }
+    return {code: 'stream_lost'};
+  } finally { if (token && signal.aborted) stop(); }
+}
+async function backOnline(signal) {
+  // A release can take longer than Retry-After. Poll the free health check, not the metered model.
+  for (const pause of [2, 2, 3, 5, 8]) {
+    await sleep(pause, signal);
+    if (signal.aborted) throw 0;
+    try {
+      const r = await fetch('/openai/v1/health', {cache: 'no-store', credentials: 'omit', redirect: 'error',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(3000)])});
+      if (r.ok && (await r.json()).ok) return true;
+    } catch { if (signal.aborted) throw 0; }
+  }
+  return false;
+}
+async function ask(row, run) {
+  const signal = run.control.signal;
+  let restarted = false, busyRetries = 0;
+  try {
+    for (;;) {
+      row.state = 'running'; row.begun = performance.now(); draw(row);
+      let r;
+      try { r = await callModel(row, run); }
+      catch { if (signal.aborted) throw 0; row.http = 0; row.rid = ''; return fail(row, UNREACHABLE); }
+      row.http = r.status; row.rid = r.headers.get('x-roan-request-id') || '';
+      let error;
+      if (!r.ok) {
+        const said = await r.json().catch(() => null);
+        if (signal.aborted) throw 0;
+        if (canRetry(r, said, busyRetries)) {
+          busyRetries++; row.waits++; row.state = 'queued'; draw(row);
+          await sleep(retryAfter(r), signal);
+          if (signal.aborted) throw 0;
+          continue;
+        }
+        if (r.status !== 503 || said?.error?.code !== 'server_shutting_down') return fail(row, explain(r.status, said, !!run.keyId));
+        error = said.error;
+      } else {
+        if (!(r.headers.get('content-type') || '').includes('text/event-stream')) return fail(row, t('该网址没有模型接口，请检查', 'No model API here. Check the URL.'));
+        const worker = r.headers.get('x-roan-worker');
+        row.line = worker !== null ? 'sub' : 'api'; row.worker = worker || 'unnumbered';
+        row.about = r.headers.get('x-roan-usage') === 'estimated';
+        draw(row);                                 // who answers is known now, the first word can take minutes
+        error = await readAnswer(row, run, r);
+      }
+      row.took = performance.now() - row.begun;
+      if (signal.aborted) throw 0;
+      if (error?.code === 'server_shutting_down' && run.keyId && !restarted) {
+        // The server explicitly ended the old generation. A replacement must not inherit half its answer or its usage.
+        row.state = 'queued'; draw(row);
+        if (!await backOnline(signal)) return fail(row, streamFailure(error));
+        if (signal.aborted) throw 0;
+        restarted = true;
+        row.waits++;
+        Object.assign(row, {text: '', first: null, took: null, input: null, output: null, line: '', worker: '', about: false});
+        continue;
+      }
+      if (error) return fail(row, streamFailure(error));
+      row.state = 'done'; row.checking = true; draw(row);
+      let why = '';
+      if (row.game) { const g = gameHtml(row.text); row.html = g.html; why = g.why || await tryGame(row); }
+      else if (row.check) why = await row.check(row.text, row);
+      row.checking = false;
+      if (signal.aborted) throw 0;
+      row.pass = row.check || row.game ? !why : null;
+      row.note = why || row.fine?.() || '';
+      return;
+    }
+  } catch (e) {
+    if (signal.aborted) row.state = 'stopped';
+    else fail(row, t('回答中断，请重试', 'Answer interrupted. Try again.'));
+  } finally { draw(row); }
+}
+
+// ---------------------------------------------------------------- 开始和停止
+const make = (name, prompt, more = {}) => ({name, prompt, state: 'queued', text: '', waits: 0, line: '', worker: '', first: null, took: null,
+  input: null, output: null, http: 0, rid: '', why: '', note: '', pass: null, checking: false, ...more});
+function chosen(fix) {
+  const times = id => { const n = Math.round(Number($(id).value)) || 1, v = Math.min(10, Math.max(1, n)); if (fix) $(id).value = v; return v; };
+  const list = TASKS.filter(t => $('t-' + t.id).checked).map(t => [t, times('n-' + t.id)]);
+  const own = $('own').value.trim();
+  if (own) list.push([{name: t('自定义题目', 'Your question'), prompt: own}, times('ownCount')]);
+  return list;
+}
+function count() {
+  const n = mode === 'split' ? Math.min(50, Math.max(10, Math.round(Number($('count').value)) || 20)) : chosen().reduce((a, x) => a + x[1], 0);
+  $('start').textContent = t(`开始（${n} 次）`, `Start (${n})`);
+  $('start').disabled = !!control || !n || !target;
+}
+function choose(which) {
+  mode = which;
+  $('pickSplit').setAttribute('aria-pressed', which === 'split'); $('pickTasks').setAttribute('aria-pressed', which === 'tasks');
+  $('splitBox').hidden = which !== 'split'; $('taskBox').hidden = which !== 'tasks';
+  count();
+}
+function busy(on) {
+  for (const e of document.querySelectorAll('#localBox button,#localBox select,.sites button,#remoteBox input,#remoteBox button,#options input:not(.reference),#options select,#what input,#what textarea,.pick')) e.disabled = on;
+  $('start').hidden = on;                    // Stop takes its place: the click is answered where it was made
+  $('stop').hidden = !on; $('stop').disabled = false;
+  count();
+}
+async function start() {
+  if (control || !target) return;
+  let made;
+  if (mode === 'split') {
+    const n = whole('count', 10, 50, 20);
+    made = Array.from({length: n}, (_, i) => { const {name, prompt, check, fine} = sheet(i); return make(name, prompt, {check, fine}); });
+  }
+  else made = chosen(true).flatMap(([t, n]) => Array.from({length: n}, (_, i) => make(n > 1 ? `${t.name} ${i + 1}` : t.name, t.prompt, {check: t.check, game: t.game, fine: t.fine})));
+  if (!made.length) return;
+  rows = made;
+  control = new AbortController();
+  const run = {control, ...target, model: $('model').value, format: $('format').value}, lanes = whole('lanes', 1, 10, 3);
+  begun = performance.now(); ended = 0;
+  busy(true);
+  $('empty').hidden = true;
+  $('list').replaceChildren(...rows.map(build));
+  $('result').hidden = $('detail').hidden = $('export').hidden = false;
+  rows.forEach(paint); summary();
+  pane('view'); $('view').scrollTop = 0;
+  // A long answer says nothing for minutes. The seconds go on, so that it is seen to be at work.
+  const tick = setInterval(() => { for (const r of rows) if (r.state === 'running') paint(r); told(); }, 1000);
+  let next = 0;
+  await Promise.all(Array.from({length: lanes}, async () => { while (next < rows.length && !run.control.signal.aborted) await ask(rows[next++], run); }));
+  for (const r of rows) if (r.state === 'queued') { r.state = 'stopped'; draw(r); }
+  clearInterval(tick);
+  control = null; ended = performance.now();
+  flush();
+  $('hint').textContent = run.control.signal.aborted ? t('已停止', 'Stopped') : t('测试完成', 'Finished');
+  busy(false);
+}
+
+// ---------------------------------------------------------------- 画出来
+const STATE = {queued: t('排队中', 'Queued'), running: t('回答中', 'Answering'), failed: labelText('失败'), stopped: t('已停止', 'Stopped')};
+const outcome = r => STATE[r.state] || (r.checking ? t('检查中', 'Checking') : r.pass === false ? t('未通过', 'Not passed') : r.pass ? t('通过', 'Passed') : t('已回答', 'Answered'));
+const clock = ms => { const s = Math.floor(ms / 1000), m = Math.floor(s / 60); return m ? t(`${m} 分 ${s - 60 * m} 秒`, `${m} min ${s - 60 * m} s`) : t(`${s} 秒`, `${s} s`); };
+const time = ms => ms == null ? '—' : ms < 100 ? Math.round(ms) + t(' 毫秒', ' ms') : ms < 60000 ? (ms / 1000).toFixed(1) + t(' 秒', ' s') : clock(ms);
+const worker = r => r.worker === 'unnumbered' ? t('终端', 'Terminal') : t(`${r.worker} 终端`, `${r.worker} terminal`);
+const lineName = r => r.line === 'api' ? labelText('API 通道') : r.line === 'sub' ? worker(r) : r.state === 'running' ? t('分配中', 'Assigning') : '—';
+const figure = n => n == null ? '—' : n.toLocaleString('en-US');
+const tokens = r => r.input == null && r.output == null ? '—' : `${r.about ? t('约 ', '~') : ''}${figure(r.input)} / ${figure(r.output)}`;
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function build(r) {
+  const tr = el('tr'), cell = cls => tr.appendChild(el('td', cls)), res = (cell('name').append(r.name), cell('res'));
+  const what = res.appendChild(el('span')); res.append(' ');
+  r.ui = {tr, what, more: res.appendChild(el('span', 'more')), small: res.appendChild(el('span', 'note')),
+    line: cell('line'), first: cell('first'), took: cell('took'), tokens: cell('use')};
+  for (const [td, name] of [[r.ui.first, '首字'], [r.ui.took, '用时'], [r.ui.tokens, 'Token']]) td.dataset.l = labelText(name);
+  const act = cell('do');
+  r.ui.play = act.appendChild(el('button', '', t('试玩', 'Play'))); r.ui.see = act.appendChild(el('button', '', t('看结果', 'View')));
+  r.ui.play.onclick = () => play(r); r.ui.see.onclick = () => see(r);
+  return tr;
+}
+function paint(r) {
+  const u = r.ui, running = r.state === 'running';
+  u.what.textContent = outcome(r);
+  u.what.className = running || r.checking ? 'live' : r.state === 'failed' || r.pass === false ? 'bad' : r.pass ? 'good' : '';
+  u.more.textContent = r.state === 'failed' ? r.why : running ? r.text.slice(-40) : r.state === 'done' && !r.checking ? r.note || r.text.slice(0, 40) : '';
+  u.small.textContent = [r.waits ? retried(r.waits) : '', r.state === 'failed' ? where(r.http, r.rid) : ''].filter(Boolean).join(' · ');
+  u.line.textContent = lineName(r);
+  u.first.textContent = time(r.first);
+  u.took.textContent = running ? clock(performance.now() - r.begun) : time(r.took);
+  u.tokens.textContent = tokens(r);
+  u.play.hidden = !r.html; u.see.disabled = !r.text && !r.why;
+  if (shown === r) fill(r);
+}
+const dirty = new Set();
+function flush() {
+  for (const r of dirty) if (rows.includes(r)) paint(r);
+  dirty.clear();
+  summary();
+}
+function draw(r) {
+  if (!dirty.size) setTimeout(flush, 100);
+  dirty.add(r);
+}
+const timesLabel = n => t(`${n} 次`, String(n));
+function told() {
+  const over = rows.filter(r => ['done', 'failed', 'stopped'].includes(r.state)).length, stopped = rows.some(r => r.state === 'stopped');
+  $('stateText').textContent = control ? t('测试中', 'Testing') : stopped ? t('已停止', 'Stopped') : t('测试完成', 'Finished');
+  $('elapsed').textContent = t('用时 ', 'Time ') + clock((ended || performance.now()) - begun);
+  if (!control) return;
+  // The last ones may be far up in the list: name the one that keeps the test going.
+  const open = rows.filter(r => r.state === 'running' || r.checking), last = over + open.length >= rows.length && open.sort((a, b) => a.begun - b.begun)[0];
+  $('hint').textContent = last && performance.now() - last.begun > 10000
+    ? t(`还差 ${open.length} 次。第 ${rows.indexOf(last) + 1} 题 · ${lineName(last)} · 已等 ${clock(performance.now() - last.begun)}`,
+        `${open.length} to go. Question ${rows.indexOf(last) + 1} · ${lineName(last)} · ${clock(performance.now() - last.begun)}`)
+    : t(`测试中 ${over} / ${rows.length}`, `Testing ${over} of ${rows.length}`);
+}
+// The page around this one shows how far the test is, also with its window closed.
+function report() {
+  if (parent === window) return;
+  const n = s => rows.filter(r => r.state === s).length;
+  parent.postMessage({type: 'api-test-progress', total: rows.length, done: n('done') + n('failed'), failed: n('failed'), running: !!control}, location.origin);
+}
+// Who took how much. A request counts as soon as it has been given to somebody, its tokens when it is done.
+function shares() {
+  const mean = (list, k) => { const v = list.map(r => r[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const sum = (list, k) => list.reduce((a, r) => a + (r[k] || 0), 0);
+  return Object.fromEntries(['sub', 'api'].map(line => {
+    const all = rows.filter(r => r.line === line), done = all.filter(r => r.state === 'done'), input = sum(done, 'input'), output = sum(done, 'output');
+    return [line, {calls: all.length, now: all.filter(r => r.state === 'running').length, input, output, tokens: input + output,
+      first: mean(done, 'first'), took: mean(done, 'took'), about: done.some(r => r.about)}];
+  }));
+}
+const share = (a, b) => a + b ? Math.round(a * 100 / (a + b)) : null;
+function summary() {
+  const n = s => rows.filter(r => r.state === s).length, done = n('done'), failed = n('failed'), of = shares();
+  $('progress').textContent = `${done + failed} / ${rows.length}` + t(' 次', ' requests');
+  $('failText').textContent = timesLabel(failed); $('failText').className = failed ? 'bad' : '';
+  $('okBar').style.flexGrow = done; $('failBar').style.flexGrow = failed; $('restBar').style.flexGrow = rows.length - done - failed;
+  $('track').setAttribute('aria-valuemax', rows.length); $('track').setAttribute('aria-valuenow', done + failed);
+  for (const [line, x] of Object.entries(of)) {
+    $(line + 'Now').textContent = x.now ? t(`回答中 ${x.now}`, `${x.now} answering`) : '';
+    $(line + 'Text').textContent = timesLabel(x.calls); $(line + 'Bar').style.flexGrow = x.calls;
+    $(line + 'Tokens').textContent = (x.about ? t('约 ', '~') : '') + figure(x.tokens); $(line + 'TokenBar').style.flexGrow = x.tokens;
+    $(line + 'Tokens').title = t(`输入 ${figure(x.input)}，输出 ${figure(x.output)}`, `${figure(x.input)} in, ${figure(x.output)} out`);
+    $(line + 'Time').textContent = time(x.took);
+  }
+  for (const [id, k] of [['callRate', 'calls'], ['tokenRate', 'tokens']]) {
+    const p = share(of.sub[k], of.api[k]);
+    $(id).textContent = p == null ? '—' : `${p} : ${100 - p}`;
+  }
+  
+  told(); report();
+}
+function fill(r) {
+  $('answerTitle').textContent = r.name;
+  $('answerInfo').textContent = [outcome(r), r.note, lineName(r), where(r.http, r.rid)].filter(Boolean).join(' · ');
+  const content = [r.why, r.text].filter(Boolean).join('\n\n');
+  if ($('answerText').textContent !== content) $('answerText').textContent = content;
+}
+function see(r) { shown = r; fill(r); $('answer').showModal(); }
+$('answer').addEventListener('close', () => { shown = null; });
+
+// 先放安全规则和报错上报，再放模型写的网页。里面读不到外层页面，也不能联网。say('')：能运行；say(原因)：不能，也可能过一会儿才报错。
+function run(r, say) {
+  const probe = `<script>(function(){var say=function(d){parent.postMessage(d,'*')},mem={},box={getItem:function(k){return k in mem?mem[k]:null},setItem:function(k,v){mem[k]=String(v)},removeItem:function(k){delete mem[k]},clear:function(){mem={}}};
+try{Object.defineProperty(window,'localStorage',{value:box});Object.defineProperty(window,'sessionStorage',{value:box})}catch(e){}
+addEventListener('error',function(e){say({broke:e.message||'${t('报错', 'Error')}'})});
+addEventListener('unhandledrejection',function(e){say({broke:String(e.reason&&e.reason.message||e.reason)})});
+document.addEventListener('securitypolicyviolation',function(e){if(/^script/.test(e.effectiveDirective))say({broke:'${t('用了外部脚本', 'External scripts are blocked')}'})});
+setTimeout(function(){say({alive:!!(document.body&&document.body.children.length)})},3000)})()<\/script>`;
+  const f = sandbox(meta(GAME_CSP) + probe + r.html.replace(/^\s*<!doctype[^>]*>/i, ''));
+  f.title = r.name;
+  let broke = false;
+  const hear = e => {
+    if (e.source !== f.contentWindow || !e.data || typeof e.data !== 'object' || broke) return;
+    clearTimeout(timer);
+    if (typeof e.data.broke === 'string') { broke = true; say(short(e.data.broke, 200)); }
+    else if ('alive' in e.data) say(e.data.alive ? '' : t('页面为空', 'Empty page'));
+  };
+  const timer = setTimeout(() => say(t('无响应', 'No response')), 20000);
+  addEventListener('message', hear);
+  return [f, () => { clearTimeout(timer); removeEventListener('message', hear); f.remove(); }];
+}
+// 每个游戏先试跑 3 秒。放在窗口范围内但看不见：移到窗口外浏览器就不给它动画。
+function tryGame(r) {
+  return new Promise(done => {
+    const signal = control?.signal, over = why => { end(); signal?.removeEventListener('abort', stop); r.fine = () => t('能运行', 'Runs'); done(why); };
+    const stop = () => over(t('已停止', 'Stopped')), [f, end] = run(r, over);
+    f.className = 'trial'; f.tabIndex = -1; f.setAttribute('aria-hidden', 'true');
+    signal?.addEventListener('abort', stop, {once: true});
+    document.body.append(f);
+  });
+}
+function play(r) {
+  const [f, end] = run(r, why => {
+    r.pass = !why; r.note = why || t('能运行', 'Runs');
+    $('playState').textContent = r.note; $('playState').className = why ? 'bad' : 'good';
+    draw(r);
+  });
+  playing = () => { end(); playing = null; };
+  $('playTitle').textContent = r.name; $('playState').textContent = t('正在运行…', 'Running…'); $('playState').className = 'help';
+  $('stage').replaceChildren(f);
+  $('play').showModal();
+  f.addEventListener('load', () => f.focus(), {once: true});
+}
+$('play').addEventListener('close', () => playing?.());
+
+// ---------------------------------------------------------------- 导出和接入信息
+function csv() {
+  const cell = v => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+  const sec = ms => ms == null ? '' : (ms / 1000).toFixed(2), of = shares(), about = rows.some(r => r.about);
+  const pct = (k, line) => { const p = share(of.sub[k], of.api[k]); return p == null ? '' : (line === 'sub' ? p : 100 - p) + '%'; };
+  const who = [['sub', '终端（订阅账号）'], ['api', 'API 通道']].map(([line, name]) => { const x = of[line];
+    return [labelText(name), x.tokens, pct('tokens', line), x.calls, pct('calls', line), x.input, x.output, sec(x.first), sec(x.took)]; });
+  const say = r => r.state === 'failed' ? r.why : r.note || (r.state !== 'done' ? '' : r.pass ? t('答案正确', 'Right answer') : t('没有标准答案', 'No single right answer'));
+  const lines = rows.map(r => [r.name, outcome(r), say(r), r.line ? lineName(r) : '', sec(r.first), sec(r.took), r.input, r.output,
+    ...(about ? [r.about ? t('是', 'Yes') : t('否', 'No')] : []), r.waits, r.http || '', r.rid]);
+  const all = [['去向', 'Token', 'Token 占比', '调用次数', '次数占比', '输入 Token', '输出 Token', '平均首字（秒）', '平均用时（秒）'].map(labelText), ...who, [],
+    ['题目', '检测结果', '说明', '去向', '首字（秒）', '用时（秒）', '输入 Token', '输出 Token', ...(about ? ['Token 是估算'] : []), '重试次数', 'HTTP 状态', '请求编号'].map(labelText), ...lines];
+  const text = all.map(l => l.map(cell).join(',')).join('\r\n');
+  const secret = target?.key;
+  return '\ufeff' + (secret ? text.split(secret).join('***') : text);
+}
+function save() {
+  const a = el('a'), d = new Date(), two = n => String(n).padStart(2, '0');
+  a.href = URL.createObjectURL(new Blob([csv()], {type: 'text/csv;charset=utf-8'}));
+  a.download = `${t('接口测试', 'api-test')}-${d.getUTCFullYear()}${two(d.getUTCMonth() + 1)}${two(d.getUTCDate())}-${two(d.getUTCHours())}${two(d.getUTCMinutes())}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+function info() {
+  let base = location.origin;
+  
+  $('urlOpenai').textContent = base + '/openai/v1';
+  $('urlAnthropic').textContent = base + '/anthropic';
+  $('curl').textContent = `curl '${base}/openai/v1/chat/completions' \\
+  -H "Authorization: Bearer YOUR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"auto","messages":[{"role":"user","content":"${t('你好', 'Hello')}"}]}'`;
+}
+async function copy(b) {
+  const box = $(b.dataset.copy);
+  let ok = true;
+  try { await navigator.clipboard.writeText(box.textContent); }
+  catch { getSelection().selectAllChildren(box); ok = document.execCommand('copy'); }
+  b.textContent = ok ? t('已复制', 'Copied') : t('请手动复制', 'Copy manually');
+  setTimeout(() => { b.textContent = labelText('复制'); }, 1500);
+}
+
+for (const group of ['编程', '游戏', '其他']) {
+  const box = el('div', 'group'); box.append(el('h3', '', labelText(group)));
+  for (const t of TASKS.filter(x => x.group === group)) {
+    const line = el('div', 'task'), label = el('label'), tick = el('input'), n = el('input');
+    tick.type = 'checkbox'; tick.checked = true; tick.id = 't-' + t.id;
+    n.type = 'number'; n.min = 1; n.max = 10; n.value = 1; n.id = 'n-' + t.id; n.setAttribute('aria-label', t.name + (english ? ' repetitions' : '：重复几次'));
+    label.append(tick, t.name); line.append(label, n, el('span', 'note', labelText('次'))); box.append(line);
+  }
+  $('groups').append(box);
+}
+$('keyId').onchange = selectKey;
+$('refresh').onclick = loadKeys;
+// Keys are made on the page around this one. It says when its list has changed.
+$('newKey').onclick = () => {
+  if (parent !== window) parent.postMessage({type: 'api-test-new-key'}, location.origin);
+  else location.href = '/admin#apientry';
+};
+addEventListener('message', e => {
+  if (e.origin === location.origin && e.source === parent && e.data?.type === 'api-test-keys' && !target && !control
+      && $('localBox').checkVisibility()) loadKeys();
+});
+addEventListener('pagehide', () => { control?.abort(); disconnect(); });
+addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+
+$('pickSplit').onclick = () => choose('split'); $('pickTasks').onclick = () => choose('tasks');
+$('what').addEventListener('input', count);
+$('start').onclick = () => { $('hint').textContent = ''; start(); };
+$('stop').onclick = () => { $('stop').disabled = true; control?.abort(); };
+$('toSetup').onclick = () => pane('setup'); $('toView').onclick = () => pane('view');
+$('export').onclick = save;
+for (const b of document.querySelectorAll('[data-copy]')) b.onclick = () => copy(b);
+for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+info(); count(); loadKeys();
+</script>
+</body>
+</html>

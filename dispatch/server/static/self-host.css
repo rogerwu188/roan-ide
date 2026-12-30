@@ -1,0 +1,82 @@
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+:root {--ink:#1c2334; --muted:#536077; --line:#dce2ec; --accent:#4f46e5; --soft:#eeefff}
+body {margin:0; background:#f7f8fb; color:var(--ink); font:15px/1.6 system-ui,"Noto Sans CJK SC",sans-serif; overflow-wrap:anywhere}
+header {display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px max(20px, (100% - 1040px)/2); border-bottom:1px solid var(--line); background:white}
+header b {font-size:20px; letter-spacing:.05em}
+button, input, select, .button {font:inherit; min-width:0; max-width:100%; border:1px solid #cdd4df; background:white; color:inherit; border-radius:8px; padding:9px 14px}
+input, select {width:100%}
+header select {font-size:14px; padding:7px 10px; width:auto}
+button, .button {display:flex; justify-content:center; align-items:center; gap:8px; font-weight:550; text-align:center; line-height:1.4; min-height:44px; text-decoration:none}
+button, select, .button, summary {cursor:pointer}
+button:hover, .button:hover {border-color:var(--accent); color:var(--accent)}
+.primary, .primary:hover {background:var(--accent); border-color:var(--accent); color:white}
+.primary:hover {filter:brightness(.94)}
+button:disabled {opacity:.5; cursor:default}
+:focus-visible {outline:3px solid #a6afff; outline-offset:2px}
+h1, h2, h3, p, ol, ul, fieldset {margin:0}
+h1, h2, h3 {line-height:1.35; text-wrap:balance}
+h1 {font-size:clamp(24px,3vw,32px); letter-spacing:-.025em}
+h2 {font-size:20px}
+h3 {font-size:16px}
+p, small {color:var(--muted)}
+main {width:min(1040px,100% - 40px); margin:40px auto 72px}
+.panel {background:white; border:1px solid var(--line); border-radius:16px; padding:28px}
+.actions {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+.eyebrow {color:var(--accent); font-size:13px; font-weight:650; letter-spacing:.06em}
+.status {font-size:14px; color:#076948}
+.status:empty {display:none}
+.error {color:#b52a39}
+.intro {display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); align-items:center; gap:32px; margin-bottom:24px}
+.intro p {margin-top:10px}
+.intro h1 {margin-top:6px}
+.intro .actions {margin-top:22px}
+.intro svg {flex:none; width:18px; height:18px}
+.requirements {padding:22px 24px; background:#eef1fa; border-radius:14px}
+.requirements ul {padding-left:20px; margin-top:10px}
+.requirements li+li {margin-top:4px}
+.steps {list-style:none; padding:0; margin-top:20px; counter-reset:step}
+.steps li {position:relative; padding:0 0 22px 48px}
+.steps li:last-child {padding-bottom:0}
+.steps li::before {counter-increment:step; content:counter(step); position:absolute; left:0; top:-3px; background:var(--soft); color:var(--accent); border-radius:50%; width:32px; height:32px; display:grid; place-items:center; font-weight:650}
+.steps li:not(:last-child)::after {content:""; position:absolute; left:15px; top:33px; bottom:8px; border-left:2px solid var(--soft)}
+.steps p, details p {margin-top:6px}
+.command {display:flex; align-items:center; gap:12px; padding:12px 16px; background:#1e263b; color:#f8faff; border-radius:10px; margin-top:12px}
+code {display:block; flex:1; white-space:pre-wrap; font:14px/1.6 ui-monospace,monospace; user-select:all}
+.command button {background:#303a54; color:white; border-color:#586582; font-size:14px; padding:6px 12px; min-height:36px}
+details {border-bottom:1px solid var(--line); padding:18px 0}
+summary {display:flex; justify-content:space-between; align-items:center; gap:18px; font-size:17px; font-weight:600; list-style:none}
+summary::after {content:"+"; font-size:20px; line-height:1; color:var(--accent)}
+details[open] summary::after {content:"−"}
+details h3 {margin-top:14px}
+.setup {max-width:660px}
+.setup .panel {padding:32px; display:grid; grid-template-columns:minmax(0,1fr); gap:20px}
+.progress {display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; list-style:none; padding:0; font-size:13px; color:var(--muted)}
+.progress li {border-top:4px solid var(--line); padding-top:8px}
+.progress .done, .progress [aria-current] {border-color:var(--accent)}
+.progress [aria-current] {color:var(--accent); font-weight:650}
+fieldset, .inputs {display:grid; grid-template-columns:minmax(0,1fr); min-width:0; padding:0; border:0; gap:14px}
+label {display:grid; gap:5px; font-weight:550; font-size:14px; min-width:0}
+label input, label select {font-weight:400; font-size:16px; line-height:1.45}
+.pair {display:grid; grid-template-columns:minmax(0,2fr) minmax(100px,1fr); gap:12px}
+.setup .actions {grid-template-columns:repeat(3,minmax(0,1fr))}
+.setup .actions:has([hidden]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+.setup h1 {font-size:26px; margin-top:6px}
+.setup h2 {font-size:21px}
+.setup .status {background:#edfaf4; padding:10px 12px; border-radius:8px}
+.setup .error {background:#fff1f2}
+@media(max-width:720px) {
+  main {width:calc(100% - 32px); margin:22px auto 40px}
+  .intro {grid-template-columns:minmax(0,1fr); gap:20px}
+  .panel, .setup .panel, .requirements {padding:18px}
+  .steps li {padding-left:38px}
+  .steps li::before {height:26px; width:26px; top:0}
+  .steps li:not(:last-child)::after {left:12px}
+  .command {display:grid; grid-template-columns:minmax(0,1fr); padding:12px}
+  .command button {width:100%}
+  .setup .actions button, .button {padding:8px; font-size:14px}
+  .progress {font-size:12px; gap:5px}
+  .pair {grid-template-columns:minmax(0,1fr)}
+  .setup h1 {font-size:23px}
+  .intro .actions:not(:lang(zh)), .setup .actions:not(:lang(zh)) {grid-template-columns:minmax(0,1fr)}
+}

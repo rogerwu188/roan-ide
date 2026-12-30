@@ -1,0 +1,15 @@
+# direct dependencies (versions as installed on worker, 2026-12-10)
+fastapi==0.167.0 ; python_version >= "3.11"
+uvicorn==0.56.0 ; python_version >= "3.11"
+httpx==0.29.0 ; python_version >= "3.11"
+sse-starlette==3.7.1 ; python_version >= "3.11"
+# Python 3.10 仍要能安装并运行带结算路由的服务端。
+fastapi==0.162.5 ; python_version < "3.11"
+uvicorn==0.54.0 ; python_version < "3.11"
+httpx==0.28.1 ; python_version < "3.11"
+sse-starlette==3.5.1 ; python_version < "3.11"
+mcp==2.3.0
+# AES-256-GCM for the encrypted 个人接入密钥 recovery copy (already installed via mcp -> pyjwt[crypto])
+cryptography==51.0.1
+# Keep the transitive multipart parser above the CVE-2026-42561 affected range.
+python-multipart>=0.0.27

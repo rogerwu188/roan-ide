@@ -1,0 +1,56 @@
+<!doctype html>
+<html class="native-shell">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="img-src 'self' data: blob: http: https: file: roan-media: roan-preview: roan-jira-image: roan-plugin-image: roan-connector-avatar:"
+    />
+    <title>ROAN IDE</title>
+    <!-- CSP is relaxed during development; electron-vite injects a stricter policy for production builds -->
+    <style>
+      #roan-splash {
+        position: fixed; inset: 0; z-index: 2147483647;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+        background: #ffffff; color: #111827;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+        transition: opacity 0.25s ease;
+      }
+      #roan-splash.is-leaving { opacity: 0; pointer-events: none; }
+      @media (prefers-color-scheme: dark) { #roan-splash { background: #0f0f12; color: #f3f4f6; } }
+      #roan-splash .roan-splash-mark {
+        width: 72px; height: 72px; border-radius: 18px;
+        background: linear-gradient(#171826, #090A10);
+        display: flex; align-items: center; justify-content: center;
+        box-shadow: 0 10px 30px rgba(9, 10, 16, 0.25);
+      }
+      #roan-splash .roan-splash-name { font-size: 18px; font-weight: 600; letter-spacing: 0.24em; }
+      #roan-splash .roan-splash-bar {
+        width: 112px; height: 3px; border-radius: 999px;
+        background: rgba(79, 70, 229, 0.16); overflow: hidden;
+      }
+      #roan-splash .roan-splash-bar::after {
+        content: ""; display: block; width: 40%; height: 100%; border-radius: 999px;
+        background: #4f46e5; animation: roan-splash-slide 1.1s ease-in-out infinite;
+      }
+      @keyframes roan-splash-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+    </style>
+  </head>
+
+  <body>
+    <div id="roan-splash" aria-label="ROAN IDE">
+      <div class="roan-splash-mark">
+        <svg width="49" height="43" viewBox="210 247 604 530" aria-hidden="true">
+          <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="84">
+            <path d="M294 693 V331 H435 a99 99 0 0 1 0 198 H294 M419 529 L540 693" stroke="#ffffff" />
+            <path d="M652 693 H730" stroke="#6F66FF" />
+          </g>
+        </svg>
+      </div>
+      <div class="roan-splash-name">ROAN IDE</div>
+      <div class="roan-splash-bar"></div>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
