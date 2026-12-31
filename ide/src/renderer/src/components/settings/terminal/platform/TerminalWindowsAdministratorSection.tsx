@@ -1,3 +1,4 @@
+import { roanSitePage } from '@/components/roan/roan-auth-state'
 import { useEffect, useState } from 'react'
 import { Badge } from '../../../ui/badge'
 import { Button } from '../../../ui/button'
@@ -204,7 +205,7 @@ export function TerminalWindowsAdministratorSection(): React.JSX.Element {
                   variant="link-muted"
                   size="inline"
                   onClick={(event) =>
-                    openAppHttpLink('https://agents.roan.example.com/v1/ide/downloads', {
+                    openAppHttpLink(roanSitePage(), {
                       event
                     })
                   }

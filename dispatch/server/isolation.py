@@ -1,6 +1,6 @@
 """「命令隔离」 in words: the line in a machine's 能力 on 终端池 and the line in an order's detail, Chinese and English.
-What it means is measured in worker/isolation.py. It only tells: dispatch never reads it, and it is not one of the
-capability faults (onboard.blocked_view), which say that orders are kept off a machine."""
+Dispatch checks failures reported by worker/isolation.py for protected jobs and local snapshot follow-ups.
+The terminal page hides warnings on full-access machines where app.sandbox_used is false."""
 import json
 import re
 from typing import Any, Optional
@@ -37,6 +37,11 @@ TASK = {
     "unverified": ("隔离由执行器管理，尚未核实", "Left to the executor, not verified"),
     "unknown": ("启动时无环境检查结果", "Not known. The machine had no check result when the task started"),
 }
+
+
+def protected_job(task: dict) -> bool:
+    """Tasks that must stay isolated even on a full-access project."""
+    return bool(task.get("local_snapshot") or task.get("controller_job") or task.get("internal_job") == "answer")
 
 
 def reason(code: Optional[str], why: Optional[str]) -> Optional[tuple[str, str]]:

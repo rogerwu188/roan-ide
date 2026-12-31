@@ -1,3 +1,4 @@
+import { poolAcquisition } from '../../../roan/live/live-source'
 import { deliverHostMcpServers } from '../../../mcp-servers/session-host-mcp-delivery'
 import { codexPooledRunOf } from '../../app-server/shared-servers/codex-shared-server-kept-runs'
 import { pinProviderRelayFront } from '../../../provider-relay/provider-relay-front-pins'
@@ -155,6 +156,52 @@ export function codexStructuredLaunchPart(
   return async (basis) => {
     const { record } = basis
     const recordHome = requireLegacyAgentSessionAccountHome(record.accountHome)
+    const access = poolAcquisition('codex')
+    if (access) {
+      const { projectContext } = await import('../../../roan/live/context')
+      const head = agentSessionProviderHandleChainHead(record.providerHandleChain)
+      const resumeThreadId = head?.handle.nativeId ?? null
+      const cwd = await basis.launchDirectory()
+      const linked = await basis.linkedSkills()
+      const instructions = await basis.instructions(linkedSkillsSection(linked.projects, []))
+      const context = await projectContext(
+        cwd,
+        'codex',
+        access.signal,
+        instructions,
+        recordHome.path
+      )
+      const tools = await basis.toolServers(false)
+      return {
+        launch: {
+          live: {
+            access,
+            prompts: context.prompts,
+            tools,
+            sessionId: record.sessionId,
+            resume: resumeThreadId ? record.sessionId : undefined,
+            effort: record.options?.effort,
+            readOnly: !!basis.readOnly,
+            toolFree: basis.toolFree
+          },
+          permissionPolicy: codexStructuredPermissionPolicy(
+            basis.readOnly || !basis.permissionMode || basis.permissionMode === 'own'
+              ? 'ask'
+              : basis.permissionMode
+          ),
+          appBoundGrants: true as const,
+          command: process.execPath,
+          args: [],
+          codexHome: recordHome.path,
+          resumeThreadId,
+          ...(record.options?.model ? { model: record.options.model } : {}),
+          developerInstructions: context.instructions,
+          ...(basis.readOnly ? { readOnly: basis.readOnly, ephemeral: true as const } : {})
+        },
+        env: withSessionMcpToolsEnv(await basis.environment(), tools),
+        inheritedEnvToDelete: []
+      }
+    }
     const { command, prefixArgs, configuredProgram } = await resolveCodexStructuredInvocation({
       ...(deps.resolveCommand ? { resolveCommand: deps.resolveCommand } : {}),
       refreshEnvironmentAfterMiss: basis.refreshAfterMissingProgram,

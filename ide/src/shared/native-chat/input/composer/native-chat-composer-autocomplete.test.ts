@@ -17,7 +17,7 @@ describe('mention trigger', () => {
   )
 
   it.each([
-    'test@gmail.com',
+    'test@mail.example.com',
     'git@github.com:x',
     'react@19',
     'x.com/@u',

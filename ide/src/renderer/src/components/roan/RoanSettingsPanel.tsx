@@ -2,6 +2,7 @@ import { useTranslate, type Translate } from '@/i18n/use-translate'
 import { uiNumberFormat } from '@/i18n/ui-intl-formatters'
 import React, { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { RoanAccountChoices } from './RoanAccountChoices'
 import { roanIdentityLabel } from './roan-auth-state'
 import { Switch } from '@/components/ui/switch'
 import type { RoanAuthStatus, RoanSettings } from '../../../../shared/roan/types'
@@ -73,16 +74,19 @@ export function RoanSettingsPanel({
     }
   }, [])
 
-  const patch = useCallback(async (p: Partial<RoanSettings>) => {
-    setError(null)
-    try {
-      const next = await window.api.roan.updateSettings(p)
-      setSettings(next)
-      setMessage(t('roan.saved', 'Saved'))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    }
-  }, [])
+  const patch = useCallback(
+    async (p: Partial<RoanSettings>) => {
+      setError(null)
+      try {
+        const next = await window.api.roan.updateSettings(p)
+        setSettings(next)
+        setMessage(t('roan.saved', 'Saved'))
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err))
+      }
+    },
+    [t]
+  )
 
   const logout = useCallback(async () => {
     await window.api.roan.logout()
@@ -130,9 +134,10 @@ export function RoanSettingsPanel({
                 {auth.errorMsg}
               </div>
             ) : null}
+            <RoanAccountChoices inline />
             <div className="flex gap-2 pt-1">
               <Button type="button" size="xs" variant="outline" onClick={() => roanUi.openLogin()}>
-                {t('roan.switchServerOrAccount', 'Switch server or account')}
+                {t('roan.addSiteAccount', 'Add another account')}
               </Button>
               <Button type="button" size="xs" variant="ghost" onClick={() => void logout()}>
                 {t('roan.signOut', 'Sign out')}

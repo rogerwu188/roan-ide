@@ -5,8 +5,13 @@ const { existsSync } = require('node:fs')
 const { isAbsolute, join, resolve } = require('node:path')
 const { notaryCredentials } = require('../scripts/roan-mac.cjs')
 const { createMacSigner } = require('../scripts/roan-mac-sign.cjs')
-const { packRoanSpeech } = require('./packaged-transcribe-cpp.cjs')
+const { verifyRoanSpeech } = require('./packaged-transcribe-cpp.cjs')
 const { verifyPackagedCli } = require('./roan-packaged-cli.cjs')
+const {
+  UNPACKED_NODE_ENTRIES,
+  verifyPackagedLiveChannel,
+  verifyPackagedNodeEntries
+} = require('./roan-packaged-node-entries.cjs')
 
 const root = resolve(__dirname, '..')
 const pkg = require(join(root, 'package.json'))
@@ -65,92 +70,88 @@ if (release) {
 
 const macSigner = release ? createMacSigner() : undefined
 
-const extraResources = []
-for (const [from, to] of [
-  ['resources/skills', 'skills'],
-  ['resources/plugins/launch', 'plugins/launch'],
-  ['resources/licenses', 'licenses']
-]) {
-  if (existsSync(join(root, from))) {
-    extraResources.push({ from, to })
+// The upstream module captures release mode when it loads, before signing nested apps.
+if (macHost) {
+  process.env.ROAN_MAC_RELEASE = release ? '1' : '0'
+  if (dev) {
+    process.env.CSC_NAME = '-'
+    process.env.ROAN_COMPUTER_MACOS_SIGN_IDENTITY = '-'
   }
 }
+process.env.ROAN_REQUIRE_ROAND_TEMPLATE = '1'
+const {
+  verifyResourceCopies,
+  verifyRuntimeResources,
+  verifyPackagedWatcher
+} = require('./roan-packaged-resources.cjs')
+const upstream = require('./electron-builder.config.cjs')
+const { normalizeElectronArchitecture } = require('./packaged-runtime-node-modules.cjs')
+const {
+  deriveWindowsShortVersionMetadata
+} = require('./scripts/desktop-distribution/windows/windows-pe-short-version.cjs')
+const { withRoanProviderExec } = require('./roan-provider-exec-packaging.cjs')
+const checked = withRoanProviderExec(upstream, { upstreamBuildsProviderExec: true })
 
 /** @type {import('electron-builder').Configuration} */
 module.exports = {
+  ...checked,
   appId: 'life.roan.ide',
   productName: 'ROAN IDE',
   copyright: 'Copyright © 2026 ROAN',
   protocols: [{ name: 'ROAN IDE', schemes: ['roan'] }],
-  directories: {
-    buildResources: 'resources/build',
-    output: 'dist'
+  directories: { ...upstream.directories, output: 'dist' },
+  asarUnpack: [...new Set([...upstream.asarUnpack, ...UNPACKED_NODE_ENTRIES])],
+  extraResources: [
+    ...(upstream.extraResources ?? []),
+    { from: 'resources/licenses', to: 'licenses' }
+  ],
+  extraMetadata: {
+    ...upstream.extraMetadata,
+    ...deriveWindowsShortVersionMetadata(VERSION),
+    version: VERSION
   },
-  files: [
-    'package.json',
-    'out/**/*',
-    '!out/**/*.map',
-    '!out/**/*.test.js',
-    '!out/electron-dev{,/**/*}',
-    '!out/native{,/**/*}',
-    '!out/packages{,/**/*}',
-    // The worker loads the target-specific copy in Resources/node_modules.
-    '!node_modules/{transcribe-cpp,@transcribe-cpp,koffi,@koromix}/**/*'
-  ],
-  asarUnpack: [
-    // The CLI, terminal daemon and relay run under plain Node, outside Electron's ASAR loader.
-    'out/package.json',
-    'out/cli/**',
-    'out/shared/**',
-    // The CLI compiler emits imports from main alongside the bundled Electron entries.
-    'out/main/!(chunks)/**',
-    'out/main/daemon-entry.js',
-    'out/main/daemon-relay-entry.js',
-    'out/main/chunks/node-*.js',
-    'node_modules/zod/**',
-    'node_modules/{i18next,jsonc-parser,smol-toml,tweetnacl,undici,ws,yaml}/**',
-    'node_modules/node-pty/**',
-    'node_modules/@parcel/watcher/**',
-    'node_modules/@roan/**'
-  ],
-  extraResources,
-  // 依赖已随 pnpm 安装；不让 electron-builder 在打包时重建原生模块，避免无签名/无编译环境失败。
-  npmRebuild: false,
-  buildDependenciesFromSource: false,
-  nodeGypRebuild: false,
-  electronLanguages: ['en-US', 'zh-CN'],
-  extraMetadata: { version: VERSION },
   forceCodeSigning: release,
   afterPack: async (context) => {
     verifyPackagedCli(context)
-    await packRoanSpeech(context)
+    verifyPackagedNodeEntries(context)
+    const { electronPlatformName: platform, appOutDir, packager, arch } = context
+    const resources =
+      platform === 'darwin'
+        ? join(appOutDir, `${packager.appInfo.productFilename}.app`, 'Contents', 'Resources')
+        : join(appOutDir, 'resources')
+    verifyResourceCopies(module.exports, context, resources)
+    await checked.afterPack(context)
+    verifyPackagedLiveChannel(resources)
+    verifyRuntimeResources(resources, platform)
+    await verifyPackagedWatcher(resources, platform, arch)
+    if (platform === 'darwin' || platform === 'win32') {
+      verifyRoanSpeech(resources, platform, normalizeElectronArchitecture(arch))
+    }
   },
-  afterSign: macSigner?.afterSign,
+  afterSign: async (context) => {
+    await checked.afterSign(context)
+    await macSigner?.afterSign(context)
+  },
   mac: {
+    ...checked.mac,
     artifactName: 'ROAN-IDE-${version}-mac-${arch}.${ext}',
     icon: 'resources/build/icon.icns',
     category: 'public.app-category.developer-tools',
-    // dmg 给用户下载安装；zip 是 electron-updater 在 macOS 上实际下载的更新包。
-    target: [
-      { target: 'dmg', arch: ['x64', 'arm64'] },
-      { target: 'zip', arch: ['x64', 'arm64'] }
-    ],
     type: 'distribution',
     binaries: release ? ['Contents/MacOS/roan-provider-exec'] : undefined,
     // codesign 对主程序签名等于给整个 .app 封签，而它按文件名排在 roan-provider-exec 前面，
     // 那时 helper 还没签就会失败。跳过它，由最后签 .app 时一并签上。
-    signIgnore: ['/Contents/MacOS/ROAN IDE$'],
+    signIgnore: ['/Contents/MacOS/ROAN IDE$', ...upstream.mac.signIgnore],
     // 先签 helper，再签整个 .app，最后逐个检查 Mach-O；不合格就不会提交公证。
     sign: macSigner?.sign,
     identity: dev && macHost ? '-' : undefined,
     timestamp: release ? 'http://timestamp.apple.com/ts01' : undefined,
     hardenedRuntime: release,
     gatekeeperAssess: false,
-    entitlements: 'resources/build/entitlements.mac.plist',
-    entitlementsInherit: 'resources/build/entitlements.mac.plist',
     // electron-builder 签名后公证并装订 .app，再打 zip / dmg，所以更新包里的 .app 带票据。
     notarize: release,
     extendInfo: {
+      ...upstream.mac.extendInfo,
       CFBundleName: 'ROAN IDE',
       CFBundleDisplayName: 'ROAN IDE',
       CFBundleShortVersionString: VERSION,
@@ -162,16 +163,23 @@ module.exports = {
     }
   },
   dmg: {
+    ...upstream.dmg,
     sign: release,
     artifactName: 'ROAN-IDE-${version}-mac-${arch}.${ext}',
     format: 'ULFO'
   },
   win: {
+    ...upstream.win,
     icon: 'resources/build/icon.ico',
     executableName: 'ROAN IDE',
+    // A configured PFX uses electron-builder's signtool instead of the SignPath relay.
+    ...(process.env.WIN_CSC_LINK || (process.platform === 'win32' && process.env.CSC_LINK)
+      ? { signtoolOptions: {} }
+      : {}),
     target: [{ target: 'nsis', arch: ['x64'] }]
   },
   nsis: {
+    ...upstream.nsis,
     artifactName: 'ROAN-IDE-${version}-win-${arch}.${ext}',
     oneClick: false,
     perMachine: false,
@@ -185,6 +193,3 @@ module.exports = {
     ? [{ provider: 'generic', url: process.env.ROAN_UPDATE_FEED_URL }]
     : null
 }
-
-// roan-provider-exec：逐架构构建并放进 Contents/MacOS，缺失/架构不对/签名不一致/ZIP 与 DMG 里缺失都阻断出包。
-module.exports = require('./roan-provider-exec-packaging.cjs').withRoanProviderExec(module.exports)

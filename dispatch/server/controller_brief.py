@@ -28,14 +28,14 @@ MESSAGES = {
         "已有主控，请等交班或报到期限届满。", "A controller is active. Wait for handover or expiry.",
         "담당 AI가 있습니다. 인계 또는 만료를 기다리세요.", "Hay una IA activa. Espera el relevo o el vencimiento."),
     "CONTROLLER_STALE": (
-        "席位或序号已失效，请停止操作，查看当前主控并用 get_project_brief 读取交接说明。",
-        "Stop. Check the current controller and read the handover with get_project_brief.",
-        "작업을 중지하세요. 현재 담당 AI를 확인하고 get_project_brief로 인계 내용을 읽으세요.",
-        "Detente. Comprueba la IA actual y lee el relevo con get_project_brief."),
+        "主控已更换或席位已过期。请停止操作，查看最新交接记录。",
+        "The AI in charge has changed or the seat has expired. Stop and check the latest handover.",
+        "담당 AI가 바뀌었거나 권한이 만료되었습니다. 작업을 멈추고 최신 인계 기록을 확인하세요.",
+        "La IA responsable ha cambiado o el turno ha caducado. Detente y consulta el último relevo."),
     "CONTROLLER_SCOPE": (
-        "主控不能执行此操作，请记入等用户决定。", "This action is outside controller scope. Record it for user review.",
-        "담당 AI의 권한 밖입니다. 사용자 결정 대기 항목에 기록하세요.",
-        "La IA no puede hacerlo. Anótalo para que el usuario decida."),
+        "主控不能执行此操作。请记入等负责人处理。", "The AI cannot do this. Leave it for the project lead.",
+        "담당 AI가 할 수 없는 작업입니다. 책임자 처리 대기 목록에 적으세요.",
+        "La IA no puede hacerlo. Anótalo para el responsable del proyecto."),
     "CONTROLLER_INVALID": (
         "请检查请求字段和格式。", "Check the request fields and format.",
         "요청 필드와 형식을 확인하세요.", "Revisa los campos y el formato de la solicitud."),
@@ -118,7 +118,7 @@ def check_text(s, field, value, *, required=False, opaque=True):
 
 
 def visible(s, user, member):
-    local, args = s.local_projects.list_filter(s, user)
+    local, args = s.ide_remote.list_filter(s, user)
     return (f"""({local}) AND created_at>=? AND NOT EXISTS (
         SELECT 1 FROM inbox_delivery d WHERE d.ticket_id=tasks.id AND d.system=0 AND d.member_id IS NOT ?)""",
             [*args, s.db.conn.display_since or "", member])

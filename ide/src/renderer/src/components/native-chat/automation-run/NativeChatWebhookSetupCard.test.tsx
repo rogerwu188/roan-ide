@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EVENT_ONLY_SCHEDULE } from '../../../../../shared/automation-event-triggers'
 import { webhookRuleId } from '../../../../../shared/connector-webhook-contract'
+import { ConfirmationDialogContext } from '../../dismiss/confirmation/confirmation-dialog-context'
 import { automationWebhookUrlCopy } from '../../bots/webhooks/automation-webhook-url'
 import { setWebhookHostTransportForTests } from '../../bots/webhooks/webhook-host-client'
 import { webhookSummaryFixture } from '../../bots/webhooks/webhook-summary.test-fixture'
@@ -13,6 +14,7 @@ import { NativeChatAutomationSavedRow } from './NativeChatAutomationSavedRow'
 
 const HOOK = 'wh_SetupCardTest001'
 // A hook the host no longer has: its read fails.
+const SITE = 'wh_SetupCardSite001'
 const GONE = 'wh_SetupCardGone001'
 const URL = `https://agents.roan.example.com/hooks/${HOOK}/secret-key`
 const writes: string[] = []
@@ -27,6 +29,14 @@ beforeEach(() => {
   setWebhookHostTransportForTests(async (target, method, params) => {
     if ('hookId' in params && params.hookId === GONE) {
       throw new Error('webhook_not_found')
+    }
+    if (method === 'webhooks.card' && 'hookId' in params && params.hookId === SITE) {
+      return webhookSummaryFixture({
+        hookId: SITE,
+        url: 'https://hooks.example.test/v1/hooks',
+        adapter: 'github',
+        siteAdapters: ['standard', 'github']
+      }) as never
     }
     if (method === 'webhooks.card') {
       // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: answers webhooks.card, whose result is a WebhookSummary.
@@ -79,19 +89,21 @@ const settle = (): Promise<void> =>
 function renderSaved(hookId: string): void {
   act(() =>
     root.render(
-      <NativeChatVisualOwnerContext.Provider value={OWNER}>
-        <NativeChatAutomationSavedRow
-          saved={{
-            change: 'created',
-            resultsTo: 'chat',
-            automation: {
-              ...automation,
-              on: [{ id: webhookRuleId(hookId), source: 'webhook', event: 'call' }]
-            }
-          }}
-          timestamp={0}
-        />
-      </NativeChatVisualOwnerContext.Provider>
+      <ConfirmationDialogContext.Provider value={async () => false}>
+        <NativeChatVisualOwnerContext.Provider value={OWNER}>
+          <NativeChatAutomationSavedRow
+            saved={{
+              change: 'created',
+              resultsTo: 'chat',
+              automation: {
+                ...automation,
+                on: [{ id: webhookRuleId(hookId), source: 'webhook', event: 'call' }]
+              }
+            }}
+            timestamp={0}
+          />
+        </NativeChatVisualOwnerContext.Provider>
+      </ConfirmationDialogContext.Provider>
     )
   )
 }
@@ -141,4 +153,18 @@ it('offers no key panel when the hook cannot be read', async () => {
   await settle()
   expect(copyButton()).toBeDefined()
   expect(container.textContent).not.toContain('Key and signing secret')
+})
+
+it('offers site sender setup and pause without advertising an unavailable sample call', async () => {
+  renderSaved(SITE)
+  await settle()
+  const expand = container.querySelector<HTMLButtonElement>('[aria-expanded="false"]')
+  expect(expand?.textContent).toContain('Sender and signing key')
+  act(() => expand!.click())
+  await settle()
+  expect(container.textContent).toContain('GitHub')
+  expect(container.textContent).toContain('Pause')
+  expect(container.textContent).not.toContain('Sample call')
+  expect(container.textContent).not.toContain('Authorization: Bearer')
+  expect(reveals).toEqual([])
 })

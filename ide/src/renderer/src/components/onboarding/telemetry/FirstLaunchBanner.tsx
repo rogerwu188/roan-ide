@@ -1,3 +1,4 @@
+import { roanSitePage } from '@/components/roan/roan-auth-state'
 // Pre-telemetry users with unresolved consent get this notice; new users receive install-time disclosure. Got it/close opt in, Turn off opts out (telemetry-plan.md §First-launch experience).
 
 import { useState } from 'react'
@@ -6,7 +7,6 @@ import { X } from 'lucide-react'
 import { Button } from '../../ui/button'
 import {
   acknowledgeBanner,
-  PRIVACY_URL,
   setOptIn as telemetrySetOptIn
 } from '../../../diagnostics/telemetry/telemetry'
 import { useMountedRef } from '@/hooks/useMountedRef'
@@ -87,7 +87,7 @@ export function FirstLaunchBanner({
           <button
             type="button"
             className="underline underline-offset-2 hover:text-foreground"
-            onClick={(event) => openAppHttpLink(PRIVACY_URL, { event })}
+            onClick={(event) => openAppHttpLink(roanSitePage(), { event })}
           >
             {t('auto.components.FirstLaunchBanner.d1deebb050', 'Privacy policy')}
           </button>

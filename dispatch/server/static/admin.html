@@ -1545,6 +1545,7 @@ const $t = (() => {
   .poolBalance { max-width: 100%; padding-right: var(--s8); color: var(--ok); overflow-wrap: anywhere; }
   #slotCard .poolBalance.warn { color: var(--warn); } #slotCard .poolBalance.bad { color: var(--bad); }
   .poolBalance > .brief { display: none; }
+  .poolLogin, .poolSandbox { display: grid; gap: var(--s4); margin-top: var(--s8); min-width: 0; overflow-wrap: anywhere; }
   /* a terminal without a line in the slot data */
   .poolRest { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--s12) var(--s16); padding: var(--s12) var(--s16); border-radius: 10px; background: var(--bar); }
   #devCard .dev.open > .poolBody { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s8) var(--s24); min-height: 87px; padding: var(--s12) 118px var(--s12) 0; }
@@ -2067,7 +2068,7 @@ const $t = (() => {
   .cfWhen { color: var(--muted); }
   .isoRow { font-size: var(--caption); margin: 4px 0; }
   .isoRow[data-iso="off"] > .cfText, .isoRow[data-iso="refused"] > .cfText { color: var(--warn); font-weight: 600; }
-  .isoImpact { flex-basis: 100%; }
+  .isoImpact, .isoScope { flex-basis: 100%; }
   .cfBtns { display: inline-flex; gap: 6px; flex-wrap: wrap; }
   button.cfBtn { height: 26px; padding: 0 10px; border-radius: var(--r); font-size: var(--caption); border: .5px solid var(--line); background: var(--panel); }
   .cfPanel { flex-basis: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 2px 0 4px; background: var(--panel); }
@@ -2359,6 +2360,9 @@ const $t = (() => {
   #incoming .mailBody { white-space: pre-wrap; line-height: 1.55; margin: 0 0 8px; }
   #incoming .wbLine { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
   #incoming :is(textarea,input) { width: 100%; min-width: 0; }
+  #incoming #lettersLateN { margin: 0; line-height: 30px; font-weight: 600; color: var(--bad); }
+  #incoming .letterState.late { color: var(--bad); }
+  #lettersLate:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   #personalPrefs { overflow-wrap: anywhere; }
   #incoming .wbLine > :first-child { flex: 0 1 auto; }
   #incoming .wbLine > b:first-child { flex: 1 1 220px; }
@@ -2371,6 +2375,17 @@ const $t = (() => {
   }
   #mergePolicy textarea, #mergePolicy select { width: 100%; min-width: 0; display: block; margin: 6px 0; }
   #mergePolicy textarea { resize: vertical; padding: 8px; }
+  #wbController { padding:16px; border:1px solid var(--line); border-radius:12px; overflow-wrap:anywhere; }
+  #wbController h3 { margin:0; font-size:15px; }
+  #wbController label { cursor:pointer; }
+  #wbController .wbLine { flex-wrap:wrap; }
+  #wbController input[type=number] { width:88px; }
+  #wbController .wbLabel { line-height:1.55; }
+  #wbController .shift { padding-top:12px; border-top:1px solid var(--line); gap:8px; }
+  #wbController .shift p { margin:0; white-space:pre-wrap; max-height:140px; overflow:auto; }
+  #wbController .shift strong { font-size:14px; }
+  #wbController .shift ul { margin:0; padding-inline-start:20px; }
+  #wbController .shift button { flex:none; }
   #mergePolicy h3 { margin: 0; font-size: 15px; }
   #mergePolicy .wbLine { flex-wrap: wrap; }
   /* 待合并 list in 项目设置 */
@@ -2625,6 +2640,12 @@ const $t = (() => {
   .tdTitleRow button, #tdRoute button, .tdSend button { height: 36px; padding-inline: 14px; font-size: 14px; }
   .tdMetaLine { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s16); margin-top: var(--s4); color: var(--muted); }
   .tdBody { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; padding: var(--s16) var(--s24); align-items: start; }
+  #tdIdeLog { max-height: min(45vh, 480px); overflow: auto; }
+  #tdIde .ideLine, #tdIde .ideAsk { padding: 10px 12px; border-radius: var(--r2); margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #tdIde .mine, #tdIde .ideAsk { background: var(--bg); }
+  #tdIde .ideAsk button { margin: 10px 10px 0 0; }
+  #tdIdeText { resize: vertical; width: 100%; margin: 8px 0; box-sizing: border-box; }
+  #tdIdeForm .appendActions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .tdPrompt { background: #f1f2f5; border-radius: var(--r2); padding: var(--s12) var(--s16); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
   .tdCard { padding: 20px; margin-top: 16px; border: 1px solid var(--line); }
   .tdSide .tdCard:first-child { margin-top: 0; }
@@ -2677,7 +2698,8 @@ const $t = (() => {
     #tdStatus { min-width: 0; margin-right: auto; max-width: 100%; }
     .tdMetaLine { overflow-wrap: anywhere; }
   }
-  /* 概览 (docs/design/mirror-1225/overview2.html) */
+  /* 概览：宽屏按列表设计图的内容宽度和两栏比例排版。 */
+  #app[data-page="overview"] { max-width: calc(1280px + 2 * var(--gutter)); }
   body.v1 .page[data-page="overview"] > #stats { display: none; }
   body:has(#app[data-page="overview"]) #detail:not(.on) { visibility: hidden; }
   /* the tinted marks and line icons of 概览; drawn as masks, so they take the colour of the text */
@@ -2691,34 +2713,34 @@ const $t = (() => {
     --icArrow: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M5 12h14m-6-6 6 6-6 6'/></svg>");
     --icOut: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M7 17 17 7M9 7h8v8'/></svg>");
     --icNext: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m9 6 6 6-6 6'/></svg>"); }
-  #ovBoard { --ovPad: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s24); line-height: 20px; }
+  #ovBoard { --ovPad: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; line-height: 20px; }
   #ovBoard .card { border-width: 1px; }
   #ovBoard .bHead { align-items: center; min-height: 36px; margin: 0; flex-wrap: wrap; gap: var(--s8); }
   #ovBoard .bHead > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s12); min-width: 0; }
-  #ovBoard .bHead h1 { line-height: 30px; }
+  #ovBoard .bHead h1 { font-size: 32px; line-height: 42px; letter-spacing: -.02em; }
   #ovBoard #projSel { max-width: min(78vw, 320px); }
   #ovUpdated { flex: none; margin: 0 0 0 auto; line-height: 16px; color: var(--faint); }
-  #ovBoard .bHead > .cta { order: 1; gap: var(--s8); height: var(--h); padding: 0 var(--s16); font-size: var(--body); font-weight: 600; }
+  #ovBoard .bHead > .cta { order: 1; gap: var(--s8); height: 42px; padding: 0 20px; font-size: var(--body); font-weight: 600; }
   #ovBoard .bHead > .cta::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--icPlug) center / contain no-repeat; mask: var(--icPlug) center / contain no-repeat; }
   #ovBoard:has(#guide:not([hidden])) .bHead > .cta { display: none; }   /* the list of first steps has its own */
   #ovBoard .bHead #ovUpdated { margin-right: var(--s8); font-size: var(--second); }
   #ovBoard #ovOk { padding: var(--s4) var(--s12); border-radius: 999px; background: var(--okTint); }
-  #ovBoard .storageDown:not([hidden]) { display: flex; align-items: center; gap: var(--s12); margin: 0; padding: var(--s12) var(--ovPad); border: 1px solid #f3dcae; border-radius: var(--r2); background: #fff8ec; color: #8a4d00; font-size: var(--second); line-height: 18px; }
+  #ovBoard .storageDown:not([hidden]) { display: flex; align-items: center; gap: var(--s12); margin: 0; padding: 14px var(--ovPad); border: 1px solid #f3dcae; border-radius: var(--r2); background: #fff8ec; color: #8a4d00; font-size: var(--body); line-height: 20px; }
   #ovBoard .storageDown::before { content: ""; flex: none; width: 18px; height: 18px; background: currentColor; --ic: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M12 4 2.5 20h19zM12 10v4M12 17h.01'/></svg>"); -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
   #ovBoard .storageDown > a { display: inline-flex; flex: none; align-items: center; gap: 6px; margin-left: auto; color: inherit; }
   #ovBoard .storageDown > a::after { content: ""; width: 14px; height: 14px; background: currentColor; -webkit-mask: var(--icOut) center / contain no-repeat; mask: var(--icOut) center / contain no-repeat; }
   #ovBoard:has(#ovStorage[hidden]) .storageDown > a { display: none; }
   /* what runs on the left, the figures of today on the right */
-  .ovLayout { display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: var(--s16); min-width: 0; }
-  .ovMain { display: flex; flex-direction: column; gap: var(--s24); min-width: 0; }
-  .ovSide { display: flex; flex-direction: column; gap: var(--s16); min-width: 0; }
+  #ovBoard .ovLayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(292px, 26%); gap: 20px; min-width: 0; }
+  #ovBoard .ovMain, #ovBoard .ovSide { display: flex; flex-direction: column; gap: var(--s16); min-width: 0; }
   .ovMain > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s12); min-width: 0; }
   .ovMain > section:last-child { flex: 1; grid-template-rows: auto minmax(0, 1fr); }
   #ovMachines + #ovRes { margin-top: var(--s4); }
   .ovHd, .ovTop { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--s8); min-height: 28px; }
-  .ovHd h2 { margin: 0; font-size: var(--section); line-height: 22px; font-weight: 600; }
+  #ovBoard .ovHd h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; }
+  #ovDevN, #ovNeedN { font-size: var(--body); vertical-align: 2px; }
   .ovTop { padding: var(--s12) var(--ovPad); }
-  .ovTop h3 { font-size: var(--body); line-height: 20px; font-weight: 600; margin: 0; }
+  #ovBoard .ovTop h3 { font-size: var(--section); line-height: 22px; font-weight: 600; margin: 0; }
   #ovAlertN { margin-left:8px; font-size:13px; }
   .ovTop > span, #ovNeedN, #ovAlertN, #ovDevN { color: var(--faint); font-weight: 400; }
   .ovTop > span { font-size: var(--caption); }
@@ -2765,8 +2787,8 @@ const $t = (() => {
   #ovKpis .card > a { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s8); align-content: start; padding: var(--s16) var(--ovPad); flex: 1; text-decoration: none; color: var(--muted); border-radius: inherit; }
   #ovUsage::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
   #ovKpis .card:hover { border-color: var(--accent); }
-  .ovLabel, .ovFacts, #ovCost { line-height: 18px; font-size: var(--second); }
-  .ovLabel { display: flex; align-items: center; gap: var(--s12); color: var(--text); font-weight: 600; }
+  .ovFacts, #ovCost { line-height: 18px; font-size: var(--second); }
+  #ovKpis .ovLabel { display: flex; align-items: center; gap: var(--s12); color: var(--text); font-size: var(--section); line-height: 22px; font-weight: 600; }
   .ovLabel::after { content: ""; width: 16px; height: 16px; margin-left: auto; background: var(--accent); -webkit-mask: var(--icNext) center / contain no-repeat; mask: var(--icNext) center / contain no-repeat; }
   .ovLabel { position: relative; min-height: 32px; }
   .ovLabel::before { content: ""; position: absolute; left: 0; width: 32px; height: 32px; border-radius: var(--r); background: var(--tint); }
@@ -2775,8 +2797,8 @@ const $t = (() => {
   #ovDevices .ovLabel::before { background: var(--panel); }
   .ovLabel svg { color: var(--accent); stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; fill: none; stroke-width: 1.7; }
   .ovBig { display: flex; gap: 6px var(--s8); align-items: baseline; flex-wrap: wrap; }
-  .ovBig b { color: var(--text); font-size: var(--num); line-height: 36px; font-weight: 600; white-space: nowrap; }
-  .ovBig b.word { font-size: var(--section); }
+  #ovKpis .ovBig b { color: var(--text); font-size: 36px; line-height: 44px; font-weight: 600; letter-spacing: -.025em; overflow-wrap: anywhere; }
+  #ovKpis .ovBig b.word { font-size: var(--section); line-height: 36px; letter-spacing: normal; }
   #ovTokens.word + span { display: none; }
   .ovFacts b { color: var(--text); font-weight: 500; white-space: nowrap; }
   .ovFacts span { display: inline-block; }
@@ -2869,7 +2891,7 @@ const $t = (() => {
   .ovMach .ovFin { padding: 0; height: auto; background: transparent; border: 0; text-align: left; white-space: normal; }
   #ovMore > summary { display: flex; align-items: center; gap: var(--s12); min-height: 48px; padding: var(--s12) var(--ovPad); list-style: none; font-size: var(--second); line-height: 18px; }
   #ovMore > summary::-webkit-details-marker { display: none; }
-  #ovMore > summary > b { display: inline-flex; align-items: center; gap: var(--s12); font-size: var(--body); line-height: 20px; }
+  #ovMore > summary > b { display: inline-flex; align-items: center; gap: var(--s12); font-size: var(--section); line-height: 22px; }
   #ovMore > summary > b::before { content: ""; width: 16px; height: 16px; background: currentColor; --ic: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='4' cy='12' r='2'/><circle cx='12' cy='12' r='2'/><circle cx='20' cy='12' r='2'/></svg>"); -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
   #ovTools, #ovSlotWarn, #ovSlotWaiting, #ovStorageInfo, #ovMore #projLine { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s12); padding: var(--s8) var(--ovPad); margin: 0; color: var(--muted); font-size: var(--second); overflow-wrap: anywhere; }
   #ovMore summary { cursor: pointer; }
@@ -2923,13 +2945,49 @@ const $t = (() => {
   #speedRows .slowList { margin-top: var(--s4); max-height: 260px; overflow: auto; font-size: var(--second); color: var(--muted); }
   #speedRows .slowList button { width: 100%; height: auto; padding: var(--s8) 0; border: 0; border-top: 1px solid var(--line2); border-radius: 0; background: none; font-size: var(--second);
     line-height: 18px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  /* Two columns: keep the table and the figures readable down to the single-column breakpoint. */
+  @media (min-width: 1181px) {
+    #app[data-page="overview"] { padding-block: 40px var(--s16); }
+    #ovBoard { --ovPad: 22px; }
+    #ovMore { margin-top: var(--s4); }
+    #ovBoard .ovHd { min-height: 36px; }
+    #ovBoard .ovHd .ovLink { font-size: var(--body); line-height: 20px; }
+    #ovMachines :is(.ovMach, .ovTh) {
+      grid-template-columns: minmax(0, 2.35fr) minmax(68px, 1.1fr) minmax(62px, 1fr) minmax(90px, 1.4fr) minmax(100px, 1.65fr);
+    }
+    #ovMachines .ovTh { min-height: 40px; font-size: var(--second); line-height: 18px; }
+    #ovMachines .ovMach { min-height: 58px; }
+    #ovRes .ovRow { min-height: 82px; }
+    #ovRes .ovRow b { font-size: var(--section); line-height: 22px; }
+    #ovRes .ovRow small { margin-top: var(--s4); font-size: var(--second); line-height: 18px; }
+    #ovFails:not([data-filter=failed]) .ovTask { grid-template-columns: minmax(64px, auto) minmax(0, 1fr) auto 16px; min-height: 84px; padding-block: var(--s16); }
+    #ovKpis .card > a { gap: var(--s12); padding-block: 20px; }
+    #ovKpis .ovLabel { min-height: 36px; }
+    #ovKpis .ovLabel::before { width: 36px; height: 36px; }
+    #ovBoard .ovLabel svg { width: 20px; height: 20px; margin-inline: var(--s8); }
+    #ovTerm { row-gap: var(--s16); }
+    #ovTerm > .ovMeter { height: 8px; }
+    #ovCapacity { row-gap: var(--s16); }
+    #ovCapacity > .ovSpare { padding-top: var(--s16); }
+    #ovBoard .ovPanel { padding-block: 20px; }
+    #ovSpeed > .ovTop { padding-top: 20px; padding-bottom: var(--s8); }
+    #ovMetrics > div { min-height: 32px; }
+    #ovMetrics { padding-bottom: var(--s12); }
+  }
+  @media (min-width: 1181px) and (max-width: 1359px) {
+    #ovMachines :is(.ovMach, .ovTh) { column-gap: var(--s8); padding-inline: var(--s16); }
+  }
   @media (min-width: 769px) and (max-width: 1180px) {
     #ovKpis { --ovPad: var(--s16); }
+    #ovBoard .bHead h1 { font-size: 28px; line-height: 36px; }
+    #ovKpis .ovBig b { font-size: 28px; line-height: 36px; }
+    #ovCounts > .sep { margin-inline: var(--s4); }
   }
   /* one column: today's figures first, then what waits for a person */
   @media (max-width: 1180px) {
-    .ovLayout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s24) var(--s16); }
-    .ovMain, .ovSide { display: contents; }
+    #ovBoard .bHead > .cta { height: 36px; padding-inline: var(--s16); }
+    #ovBoard .ovLayout { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s24) var(--s16); }
+    #ovBoard .ovMain, #ovBoard .ovSide { display: contents; }
     .ovLayout > * > * { grid-column: 1 / -1; order: 2; }
     .ovLayout #ovKpis { order: 0; grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .ovLayout #ovNeedBox { order: 1; }
@@ -2940,15 +2998,23 @@ const $t = (() => {
   }
   @media (max-width: 900px) {
     .ovCols { grid-template-columns: minmax(0, 1fr); }
-    .ovTh, .ovMach { grid-template-columns: minmax(0, 1.5fr) 72px 90px minmax(0, 1fr) minmax(0, 1fr); }
-    .ovRoom { display: block; }
+  }
+  @media (min-width: 769px) and (max-width: 900px) {
+    #ovKpis { --ovPad: var(--s12); }
+    #ovKpis .ovLabel { gap: var(--s8); }
+    #ovMachines :is(.ovTh, .ovMach) { grid-template-columns: minmax(0, 1.5fr) 64px 62px minmax(88px, 1fr) minmax(96px, 1fr);
+      column-gap: var(--s8); padding-inline: var(--s12); }
+    #ovMachines .ovRoom { display: block; }
   }
   @media (max-width: 768px) {
-    #ovBoard { --ovPad: 16px; gap: 20px; }
-    #ovBoard .bHead > .cta { height: 36px; min-height: 36px; }   /* the title keeps its place on every page */
+    #ovBoard { --ovPad: 16px; }
+    #ovBoard .bHead h1 { font-size: 24px; line-height: 32px; }
+    #ovBoard .bHead > .cta { min-height: 36px; }
+    #ovBoard .bHead #ovUpdated { margin-right: 0; }
+    #ovBoard .ovHd h2 { font-size: 18px; line-height: 26px; }
     #ovBoard .bHead > div:has(#projSel) { display: grid; grid-template-columns: auto auto; }
     #ovBoard #projSel { grid-column: 1/-1; }
-    .ovLayout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    #ovBoard .ovLayout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
     .ovLayout #ovKpis { grid-template-columns: minmax(0, 1fr); gap: var(--s12); }
     .ovLayout #ovSpeed:not([hidden]) + #ovBreak { margin-top: calc(-1 * var(--s4)); }
     .ovMain > section { gap: var(--s12); }
@@ -2956,7 +3022,7 @@ const $t = (() => {
     #ovKpis .card > a { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s4) var(--s12); }
     .ovLabel, .ovBig:has(> .ovMeter), #ovCapacity { width: 100%; }
     .ovBig { line-height: 32px; }
-    .ovBig b { line-height: 32px; }
+    #ovKpis .ovBig b { font-size: 30px; line-height: 38px; }
     .ovFacts { text-align: right; margin-left: auto; }
     .ovTh, .ovRoom { display: none; }
     .ovMach { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s12); padding-block: 14px; }
@@ -4435,6 +4501,8 @@ const $t = (() => {
   .sfield .sl, .srow > :first-child { flex: 1; min-width: 0; }
   .sfield .su { flex: 0 0 var(--unit); font-size: 12px; line-height: 16px; color: var(--faint); }
   .sfield select { width: 148px; }
+  #ideShareRows { max-height: 420px; overflow: auto; overflow-wrap: anywhere; }
+  #ideShareRows button { flex-shrink: 0; }
   .srow b { display: block; font-weight: 400; }
   .srow :is(small, .why), .sfield .shelp { display: block; font-size: 12px; line-height: 16px; color: var(--faint); margin: var(--s4) 0 0; }
   label.srow { cursor: pointer; }
@@ -4475,6 +4543,7 @@ const $t = (() => {
   #settingsView button.link:disabled { color: var(--faint); }
   #settingsView :is(.siteAct, .stable, .waDetails, .slist, .relayList) button { height: 28px; padding: 0 10px; font-size: 13px; line-height: 18px; }
   #settingsView .sfield:has(> button) button { min-width: 64px; }
+  #diskLimits .haStorage { display: grid; gap: var(--s8); line-height: 1.55; overflow-wrap: anywhere; }
   #diskLimits .sl:has(> button) { flex-wrap: wrap; overflow-wrap: anywhere; }
   #settingsView #diskLimits .sl > button { height: auto; min-height: 36px; padding-block: var(--s4); white-space: normal; overflow-wrap: anywhere; }
   #settingsView .sfield .sl .shelp { text-wrap: pretty; }
@@ -4541,6 +4610,7 @@ const $t = (() => {
   #settingsView dialog .err:empty, #csDlgErr:empty { display: none; }
   #settingsView dialog .actions, #csDlg .actions { align-items: center; gap: var(--s8); }
   #settingsView .planPause { display: flex; align-items: center; justify-content: space-between; min-height: 52px; border-block: 1px solid var(--line2); }
+  
   #settingsView #planHistory { justify-self: start; }
   #csForm label { font-size: 13px; line-height: 18px; color: var(--muted); gap: 6px; }
   #csForm input, #settingsView dialog :is(input, select):not([type=checkbox], [type=radio]) { color: var(--text); }
@@ -5194,9 +5264,9 @@ const $t = (() => {
     .pbWho > .last { grid-row: 2; grid-column: 1 / -1; }
     .pbWho::after { grid-column: 7; grid-row: 1; }
   }
-  #pbMergeRows { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s12); padding: var(--s4) var(--s16) var(--s12); }
-  #pbMergeRows > .mrRow:first-child { border-top: 0; }
-  #pbMergeRows > .empty { padding: var(--s16) 0 var(--s4); }
+  :is(#pbMergeRows,#pbReturnedRows) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s12); padding: var(--s4) var(--s16) var(--s12); }
+  :is(#pbMergeRows,#pbReturnedRows) > .mrRow:first-child { border-top: 0; }
+  :is(#pbMergeRows,#pbReturnedRows) > .empty { padding: var(--s16) 0 var(--s4); }
   #pbNote:empty { display: none; }
   @media (max-width: 768px) {
     .page[data-page="project"] > .mast { flex-wrap: nowrap; align-items: flex-start; }
@@ -5212,7 +5282,7 @@ const $t = (() => {
     .pbWho > .tt, .pbWho > .last { flex: 1 1 100%; padding-right: var(--s16); }
     .pbWho > .n:empty { display: none; }
     .pbWho::after { position: absolute; right: var(--s16); top: var(--s16); }
-    #pbMergeRows { padding-inline: var(--s12); }
+    :is(#pbMergeRows,#pbReturnedRows) { padding-inline: var(--s12); }
   }
   body.v1 #menu button[data-v="plan"], body.v1 #menu button[data-v="usage"] { --mi: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 8h6M9 12h2m4 0h.1'/></svg>"); }
   body:has(#app:is([data-page="usage"],[data-page="storage"],[data-page="apientry"],[data-page="security"],[data-page="plan"])) #detail:not(.on) { visibility:hidden; }
@@ -5530,10 +5600,10 @@ const $t = (() => {
   #wbTotals button:hover, .taskPanel .item:hover, .activityRow:hover { background:var(--bg); }
   .taskHead { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; min-height:28px; margin-bottom:12px; }
   .taskHead h2 { margin:0 auto 0 0; font-size:15px; font-weight:600; line-height:22px; }
-  :is(#bNeedN,#bDoingN,#bExpiredN) { color:var(--muted); font-weight:400; }
-  #wbExpired summary { cursor:pointer; }
-  #wbExpired summary h2::after { content:"▸"; margin-left:6px; color:var(--faint); font-size:12px; }
-  #wbExpired details[open] summary h2::after { content:"▾"; }
+  :is(#bNeedN,#bDoingN,#bExpiredN,#bReturnedN) { color:var(--muted); font-weight:400; }
+  :is(#wbExpired,#wbReturned,.mrBack) summary { cursor:pointer; }
+  :is(#wbExpired,#wbReturned) summary h2::after { content:"▸"; margin-left:6px; color:var(--faint); font-size:12px; }
+  :is(#wbExpired,#wbReturned) details[open] summary h2::after { content:"▾"; }
   .taskHead button, #loadOlder { border:0; padding:0; height:28px; background:transparent; color:var(--accent); font-size:14px; }
   #wbAll::after { content:"›"; margin-left:4px; }
   .taskPanel :is(.item,.activityRow,.todoRow) { display:grid; align-items:center; column-gap:16px; width:100%; min-width:0;
@@ -5547,7 +5617,7 @@ const $t = (() => {
   .taskPanel .title { display:block; color:var(--text); font-size:14px; line-height:20px; font-weight:500; }
   .taskPanel :is(.time,.reason) { display:block; font-size:12px; line-height:16px; color:var(--faint); }
   .todoText .reason { margin-top:2px; }
-  .taskPanel :is([data-source="merge"],#bDoing .todoRow,#bExpired .todoRow) .todoText > .reason { white-space:normal; overflow-wrap:anywhere; }
+  .taskPanel :is([data-source="merge"],#bDoing .todoRow,#bExpired .todoRow,#bReturned .todoRow) .todoText > .reason { white-space:normal; overflow-wrap:anywhere; }
   .todoActs { display:flex; gap:8px; }
   .todoActs button { height:28px; min-height:0; font-size:13px; padding:0 10px; }
   .taskPanel .st { gap:6px; font-size:13px; line-height:18px; color:var(--faint); }
@@ -5573,6 +5643,7 @@ const $t = (() => {
   #feedMore select { width:100%; max-width:268px; }
   .feedDay { display:flex; align-items:center; gap:8px; padding:0 20px; height:36px; background:#f9fafb; color:var(--faint); font-size:12px; line-height:16px; }
   #feed .item { grid-template-columns:52px 92px 108px minmax(0,1fr) 132px; }
+  #feed .item.readOnly { cursor:default; background:transparent; }
   #feed .item:has(.ownWait) { padding-block: 10px; row-gap: 4px; }
   #feed .item > .ownWait { grid-column: 4/-1; white-space: normal; overflow-wrap: anywhere; }
   #feed .taskEntry { display:flex; align-items:center; padding-right:16px; }
@@ -5984,6 +6055,7 @@ const $t = (() => {
     <section class="card" id="pbMembers"><div class="head"><h2>成员动态</h2><span class="cnt"></span>
       <div class="seg" id="pbWindow" role="group" aria-label="时间范围"><button type="button" value="24h">24 小时</button><button type="button" value="3d">3 天</button><button type="button" value="7d">7 天</button></div></div><div class="pbList"></div></section>
     <section class="card" id="pbMerge"><div class="head"><h2></h2></div><div id="pbMergeRows"></div></section>
+    <section class="card" id="pbReturned" hidden><div class="head"><h2></h2></div><div id="pbReturnedRows"></div></section>
     <section class="card" id="pbDone"><div class="head"><h2>已结束的任务</h2><span class="cnt"></span></div><div class="pbList"></div></section>
   </div>
 
@@ -6004,6 +6076,7 @@ const $t = (() => {
             <button role="menuitem" type="button" id="pbOpen" aria-expanded="false">查看项目</button>
             <button role="menuitem" type="button" id="wbEditName">修改显示名称</button>
             <button role="menuitem" type="button" id="wbFriends" hidden>邀请朋友</button>
+            <button role="menuitem" type="button" id="wbLetters" hidden>来信</button>
             <button role="menuitem" type="button" id="wbNotices" hidden>系统通知</button>
             <button role="menuitem" type="button" id="personalBtn" hidden></button>
             <button role="menuitem" type="button" id="wbToolsOpen">接入工具</button>
@@ -6011,6 +6084,7 @@ const $t = (() => {
           <div id="pbMenu" class="bMenu" role="menu" hidden></div>
         </div>
       </div>
+      <div class="swarn" id="lettersLate" role="status" hidden><span></span><button type="button">查看</button></div>
       <section class="taskPanel tn" id="wbTotals" aria-label="今日概况"></section>
       <section id="wbPending" hidden>
         <div class="taskHead"><h2>待处理 <span id="bNeedN"></span></h2></div>
@@ -6023,6 +6097,10 @@ const $t = (() => {
       <section id="wbExpired" hidden>
         <details><summary class="taskHead"><h2>已过期 <span id="bExpiredN" class="n"></span></h2></summary>
           <div class="taskPanel" id="bExpired"></div></details>
+      </section>
+      <section id="wbReturned" hidden>
+        <details><summary class="taskHead"><h2>已退回 <span id="bReturnedN" class="n"></span></h2></summary>
+          <div class="taskPanel" id="bReturned"></div></details>
       </section>
       <section id="wbRecent">
         <div class="taskHead"><h2>任务动态</h2>
@@ -6111,6 +6189,7 @@ const $t = (() => {
       <div id="wbProjectHint" class="wbLabel" hidden></div>
       <div class="wbLine"><h2 id="wbProjectTitle"></h2><button id="wbRename" type="button">重命名</button><button type="button" class="q" data-tip="project" aria-label="项目说明">?</button></div>
       <div id="wbLead" class="wbStack" hidden></div>
+      <section class="wbStack" id="wbController" hidden></section>
       <div class="wbLine" id="wbAllocation">
         <div class="wbNumbers tn" id="wbNumbers"></div>
         <button type="button" id="wbLimit">调整并发</button>
@@ -6996,6 +7075,12 @@ const $t = (() => {
           <input id="asMb" type="number" min="1" max="5120" aria-label="单个文件上限 MB"><span class="su">MB</span></label>
       </div>
       <div class="sfoot"><span id="asHint" class="hint shint" role="status">仅适用于新上传的附件。</span><button id="asSave" type="button" class="primary" disabled>保存</button></div>
+      <div class="srow adminOnly">
+        <h3>IDE 分享链接</h3>
+        <button type="button" id="ideShareLoad" aria-controls="ideShareRows">查看链接</button>
+      </div>
+      <div id="ideShareRows" class="adminOnly" role="region" aria-label="IDE 分享链接"></div>
+      <p id="ideShareStatus" role="status" class="shint adminOnly"></p>
     </div>
   </div>
   <div class="sset adminOnly" id="lpAdmin" role="region" aria-labelledby="lpAdminHeading" hidden>
@@ -7194,6 +7279,17 @@ const $t = (() => {
     </div>
     <div class="tdBody">
       <div class="tdCenter">
+        <section id="tdIde" class="bCard tdCard" hidden aria-labelledby="tdIdeTitle">
+          <h3 id="tdIdeTitle">IDE 对话</h3>
+          <div class="bHint" role="status" id="tdIdeState"></div>
+          <div id="tdIdeLog" role="log"></div>
+          <div id="tdIdeApprovals"></div>
+          <form id="tdIdeForm" autocomplete="off">
+            <textarea id="tdIdeText" rows="2" maxlength="16000" placeholder="继续对话" aria-label="继续对话" disabled></textarea>
+            <div class="appendActions"><span class="bHint" id="tdIdeHint" role="status"></span>
+              <button id="tdIdeSend" type="submit" class="primary" disabled>发送</button></div>
+          </form>
+        </section>
         <div id="tdRoute"></div>
         <div id="tdOutputs"></div>
         <div class="tdPrompt" id="tdPrompt"></div>
@@ -7726,6 +7822,10 @@ $t.start();   // the page's own HTML, before any data is in it
   const KEY_MODE = new URLSearchParams(location.search).get("key") === "1";
   // only the ROAN IDE 授权页 may ask to be returned to after sign-in (same origin, fixed path)
   const AFTER_LOGIN = (n => /^\/(?:(admin\/)?connect\/ide|admin\/connect\/mobile)\?[A-Za-z0-9._~%&=+:\/-]*$/.test(n) ? n : "")(new URLSearchParams(location.search).get("next") || "");
+  if (!KEY_MODE && AFTER_LOGIN.includes("/connect/ide?")) {
+    const hint = new URL(AFTER_LOGIN, location.origin).searchParams.get("email");
+    if (hint && hint.length <= 254) $("#emailInput").value = hint;
+  }
   if (!KEY_MODE) localStorage.removeItem(KEY);
   let apiKey = KEY_MODE ? localStorage.getItem(KEY) || "" : "";
   let signedIn = false, myRole = "admin", myEmail = "";
@@ -9682,6 +9782,7 @@ $t.start();   // the page's own HTML, before any data is in it
       "project.trust":$t`更改完全访问权限`,
       "project.key":$t`更改密钥所属项目`,
       "key.create":$t`创建接入密钥`,
+      "ide.unshare":$t`下架 IDE 分享链接`,
       "key.view":$t`查看接入密钥`,
       "key.reset":$t`重置接入密钥`,
       "key.revoke":$t`撤销接入密钥`,
@@ -9698,6 +9799,7 @@ $t.start();   // the page's own HTML, before any data is in it
       "settings.mail":$t`更改邮件设置`,
       "settings.brand":$t`更改品牌设置`,
       "settings.plan":$t`更改套餐设置`,
+      
       "task.dispatch":$t`派出任务`,
       "task.lease":$t`终端接单`,
       "task.finish":$t`任务结束`,
@@ -9727,7 +9829,8 @@ $t.start();   // the page's own HTML, before any data is in it
       const names = {web:$t`网页`,ide:"IDE",claude:"Claude",codex:"Codex",api:$t`对外 API`,terminal:$t`终端`,
         system:$t`系统`,admin:$t`管理员`,member:$t`成员`,owner:$t`项目负责人`,worker:$t`终端`,anonymous:$t`未登录`,
         session:$t`登录会话`,audit:$t`审计日志`,policy:$t`派单策略`,mail:$t`邮件`,storage:$t`存储`,site:$t`本站`,
-        platform:$t`平台`,modified:$t`已修改`,subscription:$t`订阅`,relay:$t`第三方中转`,merge:$t`合并`,publish:$t`发布`};
+        platform:$t`平台`,modified:$t`已修改`,subscription:$t`订阅`,relay:$t`第三方中转`,merge:$t`合并`,publish:$t`发布`,
+        };
       const outcome = {success:$t`成功`,failure:$t`失败`,requested:$t`已发起`};
       const fields = {dispatcher:$t`派单人`,project:$t`项目`,terminal:$t`终端`,account:$t`账号类型`,start:$t`开始时间`,
         end:$t`结束时间`,branch:$t`分支`,commit:$t`提交号`};
@@ -11290,7 +11393,11 @@ $t.start();   // the page's own HTML, before any data is in it
       default: return typeof status?.text === "string" ? poolLabel(status.text) : "";
     }
   }
+  function isCloudHost(host) {
+    return /^cloud-[0-9a-f]{32}$/.test(host);
+  }
   function gemSetup(w, src = "devices", m = null) {
+    if (isCloudHost(m?.host || w?.host)) return null;
     const u = w?.usage?.find(gemItem);
     if (gemOwner(w) && gemDisabled(u)) return null;
     // Do not infer permission to manage accounts from dispatch access.
@@ -11347,7 +11454,7 @@ $t.start();   // the page's own HTML, before any data is in it
     const byHost = new Map();
     const put = (host) => {
       const h = String(host || "");
-      if (!h) return null;
+      if (!h || isCloudHost(h)) return null;
       if (!byHost.has(h)) byHost.set(h, { host: h, slot: null, workers: [], title: "", online: null, inScope: false });
       return byHost.get(h);
     };
@@ -11537,10 +11644,10 @@ $t.start();   // the page's own HTML, before any data is in it
   async function aiCopy(cmd, pre, btn) {
     await copyValue(cmd, pre, btn, () => btn.isConnected && aiDlg.open);
   }
-  function aiCmdBlock(label, cmd, note) {
+  function aiCmdBlock(label, cmd, note, copy = aiCopy) {
     const pre = el("pre", { tabindex: "0" }, cmd);
     const btn = el("button", { type: "button", title: $t`复制命令` }, $t`复制`);
-    btn.addEventListener("click", () => aiCopy(cmd, pre, btn));
+    btn.addEventListener("click", () => copy(cmd, pre, btn));
     return el("div", {}, label ? el("div", { class: "aiNote" }, label) : null,
       el("div", { class: "aiCmd" }, pre, btn), note ? el("small", {}, note) : null);
   }
@@ -11592,10 +11699,12 @@ $t.start();   // the page's own HTML, before any data is in it
     const opener = target.opener === "~/.local/bin/winopen" ? target.opener : "/usr/local/bin/winopen";
     return wslCommand(target, (target.opener === "" ? "" : "BROWSER=" + opener + " ") + cmd);
   }
+  const aiLoginCommands = (service, wsl) => wsl ? [wslLogin(wsl, AI_CLI[service].wslLogin || AI_CLI[service].login[0])]
+    : AI_CLI[service].login;
   function aiGuide(box, service, remoteId, missing, worker, wsl) {
-    const { cli, tool, login: commands, install, wslInstall, status } = AI_CLI[service];
+    const { cli, tool, install, wslInstall, status } = AI_CLI[service];
     const run = cmd => wsl ? wslCommand(wsl, cmd) : cmd;
-    const loginCommands = wsl ? [wslLogin(wsl, AI_CLI[service].wslLogin || commands[0])] : commands;
+    const loginCommands = aiLoginCommands(service, wsl);
     const link = () => el("a", { href: AI_OFFICIAL[service], target: "_blank", rel: "noopener noreferrer" },
       $t`${tool} 官方安装说明`);
     const open = wsl ? el("div", { class: "aiRemote" }, $t`在这台 Windows 电脑的 PowerShell 中运行`)
@@ -11754,6 +11863,7 @@ $t.start();   // the page's own HTML, before any data is in it
     aiRender(list);
   }
   function openAiAccount(opts = {}) {
+    if (isCloudHost(opts.host)) return;
     const dlg = $("#gemGuide");
     const host = typeof opts.host === "string" ? opts.host : "";
     ai.source = opts.source || (view === "workbench" ? "workbench" : "devices");
@@ -11881,7 +11991,7 @@ $t.start();   // the page's own HTML, before any data is in it
     }
     if (u.health === "missing") return "缺少组件：请安装 agy 1.5.22 或更高版本。";
     if (u.health === "model") return "模型错误：账号不支持当前 Gemini 模型";
-    if (u.health === "error") return "环境检查失败，请核对账号和配置。";
+    if (u.health === "error") return "环境检查失败，请查看终端的执行器日志。";
     if (u.health === "timeout") return "环境检查超时";
     if (u.setup_hint) return "环境检查无结果，请核对接入设置。";
     for (const label of [u.stop_label, u.health_label]) {
@@ -12002,7 +12112,7 @@ $t.start();   // the page's own HTML, before any data is in it
     }
     const fault = poolFault(u), sick = isSick(u) || fault?.balance || (fault && u.usable === false);
     if (sick) {
-      bits.push(el("span", { class: "p bad" + (!fault && quotaOut(u) ? " quota" : ""), title: (poolLabel(u.health_reason) || "") + (u.health_at ? $t` · 环境检查 ${fmtShort(u.health_at)}` : "") },
+      bits.push(el("span", { class: "p bad" + (!fault && quotaOut(u) ? " quota" : ""), title: healthWhy(u) + (u.health_at ? $t` · 环境检查 ${fmtShort(u.health_at)}` : "") },
                    fault?.label || (quotaOut(u) ? quotaLabel(u) : poolLabel(u.health_label) || $t`不可用`)));
     }
     if (!payPerUse(u) && (u.windows?.length || (!sick && (acct === "subscription" || u.pct != null)))) {
@@ -12024,7 +12134,7 @@ $t.start();   // the page's own HTML, before any data is in it
     }
     // a probe that failed without naming quota / login: shown, tasks are still sent
     if (u.health && u.health !== "ok" && !sick && !u.blocked)
-      bits.push(el("span", { class: "p warn", title: $t`${(poolLabel(u.health_reason) || "") + (u.health_at ? $t` · 环境检查 ${fmtShort(u.health_at)}` : "")} · 可继续调度` },
+      bits.push(el("span", { class: "p warn", title: $t`${healthWhy(u) + (u.health_at ? $t` · 环境检查 ${fmtShort(u.health_at)}` : "")} · 可继续调度` },
                    $t`环境检查${poolLabel(u.health_label) || $t`异常`}`));
     const meter = u.pct != null && !sick && !payPerUse(u) ? el("div", { class: u.stale ? "meter stale" : "meter" },
       el("i", { style: "width:" + Math.max(2, Math.min(100, u.pct)) + "%" })) : null;
@@ -12074,7 +12184,7 @@ $t.start();   // the page's own HTML, before any data is in it
     if (gemItem(u)) return el("span", { class: "cell tn gemInfo" + (quotaOut(u) || isSick(u) ? " bad" : "") }, gemInfo(u, capacity));
     const fault = poolFault(u);
     const tip = [u.exec_label || "CLI", u.account_label || u.platform || u.account_raw || "", usedText(u),
-                 u.health && u.health !== "ok" && !quotaOut(u) ? (poolLabel(u.health_reason) || poolLabel(u.health_label) || "") : "",
+                 u.health && u.health !== "ok" && !quotaOut(u) ? (healthWhy(u) || poolLabel(u.health_label) || "") : "",
                  u.health_at ? $t`环境检查 ${fmtShort(u.health_at)}` : "", !fault && quotaOut(u) ? quotaLabel(u) : u.reset ? $t`${fmtShort(u.reset)} 重置` : ""].filter(Boolean).join(" · ");
     let text = $t`可用`, cls = "ok";
     if (u.unused) { text = NOT_CONNECTED(); cls = "na"; }
@@ -12127,7 +12237,9 @@ $t.start();   // the page's own HTML, before any data is in it
       case "timeout": return { label: $t`环境检查超时` };
       case "api_temporary": return { label: $t`API 临时故障` };
       case "error": {
-        const why = safeTxt(poolLabel(u.health_reason || u.health_label));
+        if (u.health_kind === "sandbox") return { label: $t`无法启动沙箱`, hint: $t`与账号无关，不用重新登录。` };
+        const whole = safeTxt(u.health_detail || poolLabel(u.health_reason || u.health_label));
+        const why = whole.length > 80 ? whole.slice(0, 79) + "…" : whole;
         const specific = why && !/https?:|@|环境检查未通过|环境检查失败|^异常$|^Error$/i.test(why);
         return { label: specific ? why : $t`未返回检查结果`, hint: $t`请查看终端的执行器日志。` };
       }
@@ -12295,7 +12407,7 @@ $t.start();   // the page's own HTML, before any data is in it
     const out = { total, running, title: gem ? gemInfo(probe || { adapter }, g || cap) : "" };
     const day = at => poolTime(at).replace(/^(\d+\/\d+) .*/, "$1");
     if (fault) {
-      const reason = safeTxt(poolLabel(probe?.health_reason));
+      const reason = probe && healthWhy(probe);
       return { ...out, tone: fault.hint ? "bad" : "warn", label: fault.label,
         title: out.title || (reason && !fault.balance && reason !== fault.label ? fault.label + " · " + reason : fault.label) };
     }
@@ -12403,7 +12515,31 @@ $t.start();   // the page's own HTML, before any data is in it
       el("div", { class: "poolSub" }, el("h3", {}, poolIcon("M5 20v-7M10 20V5M15 20V9M20 20v-9"), $t`任务与用量`)),
       usage ? machineUsage(usage, opened.has("usage")) : el("p", { class: "muted" }, $t`其他记录见「其他用量」。`));
   }
-  function poolQuota({ws}) {
+  // A subscription nobody is signed in to on this terminal. The desktop app keeps a login of its own.
+  function poolLogin(u, w, m) {
+    if (u.health !== "auth" || payPerUse(u) || !["claude_code", "codex"].includes(u.adapter)) return null;
+    const wsl = wslTarget({ workers: [w], slot: m }), copy = (cmd, pre, btn) => copyValue(cmd, pre, btn, () => btn.isConnected);
+    return el("div", { class: "poolLogin" },
+      el("div", {}, $t`这台终端还没有登录 ${AI_CLI[u.adapter].tool}。桌面软件的登录不算，请在这台终端运行下面的命令登录。`),
+      wsl ? el("div", {}, $t`在这台 Windows 电脑的 PowerShell 中运行`) : null,
+      aiLoginCommands(u.adapter, wsl).map(cmd => aiCmdBlock("", cmd, null, copy)));
+  }
+  // The whole line where the terminal sent one, the short one from an older terminal.
+  const healthWhy = u => safeTxt(u.health_detail || poolLabel(u.health_reason));
+  // Whose orders a sandbox problem reaches. The server sends such a problem only where some order can run in one.
+  const sandboxOnly = w => w.trust_mode === "internal" ? $t`只影响沙箱模式的项目。`
+    : w.trust_mode === "sandbox" ? $t`只影响沙箱模式的项目。这台终端设为沙箱模式，在这里运行的项目都受影响。`
+    : $t`只影响沙箱模式的项目。这台终端未上报运行模式，按沙箱模式处理。`;
+  function poolSandbox(u, w) {
+    if (u.health_kind !== "sandbox") return null;
+    const why = healthWhy(u);
+    return el("div", { class: "poolSandbox" },
+      el("b", { class: "warn" }, $t`Codex 无法启动沙箱，与账号无关，不用重新登录。`),
+      el("div", { class: "sandboxOnly" }, sandboxOnly(w)),
+      why ? el("div", {}, $t`原因：${why}`) : null,
+      w.worker_version_label ? el("div", {}, $t`终端程序版本：${w.worker_version_label}`) : null);
+  }
+  function poolQuota({ws, m}) {
     if (scopedView()) return el("div", {}, el("p", {}, $t`当前范围无账号明细`),
       ws.map(w => gemSetup(w, "devices")));
     return el("div", { class: "poolAccounts" }, ws.map(w => {
@@ -12411,11 +12547,15 @@ $t.start();   // the page's own HTML, before any data is in it
       return el("div", {}, ws.length > 1 ? el("b", {}, w.worker_label || w.id) : null,
         el("div", { class: "exs" }, usage.length ? [...usage].sort((a,b) => adapterRank(a.adapter) - adapterRank(b.adapter)).map(u => {
           const block = usageBlock(u);
-          if (gemItem(u) || u.unused) return block;
+          if (gemItem(u)) return block;
+          const login = poolLogin(u, w, m), sandbox = poolSandbox(u, w);
+          if (login) block.append(login);
+          if (u.unused) return block;
+          if (sandbox) { block.append(sandbox); return block; }
           const version = selfUI === "self" ? w.worker_version_label : u.version || u.cli_version || w.worker_version_label;
           if (version) block.append(el("div", {}, $t`版本 ${version}`));
           if (u.health || u.health_at) block.append(el("div", { class: "muted" },
-            [$t`环境检查`, quotaOut(u) ? quotaLabel(u) : poolLabel(u.health_label) || u.health, safeTxt(poolLabel(u.health_reason)), fmtShort(u.health_at)].filter(Boolean).join(" · ")));
+            [$t`环境检查`, quotaOut(u) ? quotaLabel(u) : poolLabel(u.health_label) || u.health, healthWhy(u), fmtShort(u.health_at)].filter(Boolean).join(" · ")));
           return block;
         }) : el("span", { class: "tag" }, $t`无执行器`)), gemSetup(w, "devices"));
     }));
@@ -12489,13 +12629,15 @@ $t.start();   // the page's own HTML, before any data is in it
     }
     return reasons.join(" ");
   }
+  const memoryGuardImpact = () => $t`不影响派单和正在运行的任务，只是内存用满时终端更容易掉线。`;
   function memoryGuardBlock(check) {
     if (!check) return null;
     if (check.state === "ok") return el("div", { class: "code" }, $t`工位内存保护已生效`);
     const command = el("code", { style: "display:block;white-space:pre-wrap;overflow-wrap:anywhere" }, check.command);
     return el("div", { class: "code" },
       el("b", { class: "warn" }, $t`工位内存保护未生效`),
-      el("div", {}, memoryGuardText(check)), command,
+      el("div", {}, memoryGuardText(check)), el("div", {}, memoryGuardImpact()),
+      el("div", {}, $t`请有 sudo 权限的人在这台终端上运行下面的命令，不用重启。`), command,
       poolButton($t`复制命令`, e => copyText(command, e.currentTarget, () => command.isConnected)));
   }
   function workerSettings(w) {
@@ -13100,6 +13242,7 @@ $t.start();   // the page's own HTML, before any data is in it
   function slotGroups(m, admin) {
     const groups = m.groups || [];
     const lines = groups.map((g) => [adapterRank(g.adapter), slotGroup(m, g, admin)]);
+    if (isCloudHost(m.host)) return lines.sort((x, y) => x[0] - y[0]).map((x) => x[1]);
     // a Gemini account unavailable to the caller is never drawn as a group: an admin keeps its slot control,
     // everyone else only gets the setup shortcut (never cells, counts or another member's figures)
     const control = gemSlotControl(m, admin);
@@ -13243,9 +13386,11 @@ $t.start();   // the page's own HTML, before any data is in it
     local_slow: $t`终端响应缓慢，恢复后自动接收任务`, slots_paused: $t`暂停接收任务`, multiple_blockers: $t`暂无可接收任务的终端`,
     append_unsupported: $t`等待支持追加内容的工位`, project_session_unavailable: $t`等待可用的项目会话`, worker_offline: $t`目标终端离线`,
     both_excluded: $t`工作盘构建限制和编码故障重派限制`, build_excluded: $t`工作盘不足 2 GB，构建与编译任务暂停`,
+    merge_disk_low: $t`磁盘剩余不足 5 GB，暂停接收自动合并任务`,
     build_disk_pending: $t`该终端等待有效工作盘心跳后再判断构建或编译任务`, failover_excluded: $t`该终端不接收故障转移的编码任务`,
     checkout_unsupported: $t`等待支持指定检出范围的工位`, branch_repair_unsupported: $t`等待支持独立分支补救验证的工位`,
-    local_snapshot_unsupported: $t`等待支持本地项目快照的工位`, no_matching_executor: $t`暂无匹配的执行器`, awaiting_lease: $t`等待工位接收任务`,
+    sandbox_unavailable: $t`没有沙箱可用的终端。请联系管理员修复终端的命令隔离并重新检查，恢复后任务会自动开始。`,
+    local_snapshot_unsupported: $t`等待支持本地项目快照的工位`, workspace_unsupported: $t`等待支持 ROAN IDE 本地项目的工位`, no_matching_executor: $t`暂无匹配的执行器`, awaiting_lease: $t`等待工位接收任务`,
     draining: $t`暂停接收任务`
   }));
   // Match queueLabels by reason code. Do not trust text from a different project.
@@ -15051,6 +15196,7 @@ $t.start();   // the page's own HTML, before any data is in it
       }
       kids.push(el("span", { class: "cfBtns" }, btns), msg);
     }
+    if (iso.state !== "on") kids.push(el("div", { class: "isoScope sandboxOnly" }, sandboxOnly(w)));
     if (iso.impact) kids.push(el("div", { class: "isoImpact" }, said(iso.impact, iso.impact_en)));
     if (open && iso.steps?.length) kids.push(el("div", { class: "cfPanel" }, el("ol", { class: "cfSteps" }, iso.steps.map((st) =>
       el("li", {}, el("div", {}, said(st.text, st.text_en)), st.cmd ? cfCmd(st.cmd) : null)))));
@@ -15509,6 +15655,7 @@ $t.start();   // the page's own HTML, before any data is in it
   }
   // why a queued order is not going out: a few words in the line, the whole sentence on hover
   const WHY = $t.live(() => ({
+    SANDBOX_UNAVAILABLE: [$t`没有沙箱可用的终端`, queueLabels.sandbox_unavailable],
     BRANCH_REPAIR_UNSUPPORTED: [$t`等待补救工位`, $t`等待支持独立分支验证的工位`],
     ADAPTER_API_TEMPORARY: [$t`API 临时故障`, $t`等待冷却结束并通过环境检查`],
     ADAPTER_API_AUTH: [$t`API 密钥无效或被拒`, $t`更新密钥后自动恢复`], ADAPTER_API_BALANCE: [$t`API 余额不足`, $t`充值后自动恢复`],
@@ -15516,6 +15663,7 @@ $t.start();   // the page's own HTML, before any data is in it
     ADAPTER_MODEL: [$t`模型不可用`, $t`执行器模型不可用`], low_resource: [$t`资源不足`, $t`等待终端资源释放`], heavy_limit: [$t`高负载任务已达上限`, $t`高负载任务已达上限`], QUOTA: [$t`额度不足`, $t`额度不足，已暂停调度`], ATTACH: [$t`等待支持附件的终端`, $t`等待支持附件的终端上线`],
                 BOTH_EXCLUDED: [$t`调度限制`, queueLabels.both_excluded],
                 BUILD_DISK_PENDING: [$t`等待工作盘心跳`, queueLabels.build_disk_pending],
+                MERGE_DISK_LOW: [$t`磁盘空间不足`, queueLabels.merge_disk_low],
                 BUILD_EXCLUDED: [$t`构建调度限制`, queueLabels.build_excluded],
                 FAILOVER_EXCLUDED: [$t`故障重试限制`, queueLabels.failover_excluded],
                 REPO_AUTH: [$t`终端无仓库访问权限`, $t`终端无仓库访问权限，请查看任务详情。`],
@@ -15549,11 +15697,25 @@ $t.start();   // the page's own HTML, before any data is in it
     return el("span", {class:"st " + (run ? "run" : confirm ? "warn" : t.status === "failed" ? "bad" : t.status === "succeeded" ? "ok" : ""), title:label}, label);
   };
   const cell = (cls, text) => el("span", {class:cls, title:text}, text);
+  function listTaskTitle(t) {
+    if (!t.ide_live) return t.title || t.id;
+    const label = $t`IDE 对话`;
+    return t.title && t.title !== label ? label + " · " + t.title : label;
+  }
   const terminalWait = t => t.queue_reason?.startsWith("own_") && t.queue_reason_text ? taskQueueText(t) : "";
   function feedItem(t) {
+    if (t.redacted) {
+      const tokens = t.token_usage?.total_tokens;
+      const usage = Number.isFinite(tokens) ? tokens.toLocaleString($t.locale) + " Token" : "";
+      const facts = [t.worker_label || t.worker_id, t.actual_model || t.task_model || t.adapter, usage].filter(Boolean);
+      return el("div", {class:"item readOnly", "data-kind":t.kind, "data-ui":"row", "data-id":t.id},
+        cell("time tn", taskTime(t.created_at)), cell("who", t.submitter || t.created_by || ""),
+        cell("project", projectLabel(t.project)), cell("title", t.title), taskState(t, true),
+        facts.length ? cell("reason ownWait", facts.join(" · ")) : null);
+    }
     const row = el("button", {type:"button", class:"item", "data-kind":t.kind, "data-ui":"row", "data-id":t.id, onclick:() => openTask(t.id)},
       cell("time tn", taskTime(t.created_at)), cell("who", t.submitter || t.created_by || "—"),
-      cell("project", projectLabel(t.project)), cell("title", t.title || t.id), taskState(t, true));
+      cell("project", projectLabel(t.project)), cell("title", listTaskTitle(t)), taskState(t, true));
     const wait = terminalWait(t);
     if (wait) row.append(cell("reason ownWait", wait));
     const action = t.kind === "inbox" && reviewButton(t.merge_reviews?.[0]);
@@ -15764,7 +15926,8 @@ $t.start();   // the page's own HTML, before any data is in it
       feedRows = tasks.concat(tail);
     }
     const sig = JSON.stringify([feedCounts, Math.floor(Date.now()/60000), feedRows.map(t =>
-      [t.id,t.status,t.title,t.submitter,t.started_at,t.project,t.status_text,t.merge_reviews,terminalWait(t)])]);
+      [t.id,t.status,t.title,t.submitter,t.started_at,t.project,t.status_text,t.merge_reviews,terminalWait(t),
+       t.redacted && [t.worker_label,t.worker_id,t.actual_model,t.task_model,t.adapter,t.token_usage]])]);
     if (sig === feedSig) return;
     feedSig = sig;
     const edge = DESKTOP.matches ? scroll.getBoundingClientRect().top : 0;
@@ -16258,7 +16421,8 @@ $t.start();   // the page's own HTML, before any data is in it
          [$t`后台推送`, t.push_note], [$t`代码交付`, codeText(t)], [$t`文件交付`, filesText(t)], [$t`错误`, [t.error_code, t.error_msg].filter(Boolean).join(" ")]];
     repoAccess.order($("#dRepoAccess"), t);
     if (t.failure) meta.push([quiet(t) ? $t`未交付说明` : $t`失败原因`, failureText(t)], [$t`下一步`, nextText(t)]);
-    if (t.queue_reason_text && (t.queue_reason === "adapter_quota_exhausted" || t.handoff_reason === "quota" || t.queue_reason?.startsWith("own_")))
+    if (t.queue_reason_text && (t.queue_reason === "adapter_quota_exhausted" || t.queue_reason === "sandbox_unavailable"
+        || t.handoff_reason === "quota" || t.queue_reason?.startsWith("own_")))
       meta.push([$t`排队原因`, taskQueueText(t)]);
     if (t.task_type) meta.push([$t`任务分流`, routeText(t)]);
     if (t.resource_class) meta.push([$t`资源等级`, $t`${t.resource_class === "heavy" ? $t`高负载任务` : $t`低负载任务`}（${{ explicit: $t`指定`, keyword: $t`关键词`, default: $t`默认` }[t.resource_class_from] || t.resource_class_from || ""}）`]);
@@ -16374,7 +16538,7 @@ $t.start();   // the page's own HTML, before any data is in it
     redirectTicket({ to_run: true });
   });
   // 识别错了一键换: another order with the same words and files as the other type; this one is left alone
-  const switchKind = (t) => !t.local_snapshot && ["run","media"].includes(t.kind) && t.task_type ? (t.task_type === "design" ? "coding" : "design") : "";
+  const switchKind = (t) => !t.ide_live && !t.local_snapshot && ["run","media"].includes(t.kind) && t.task_type ? (t.task_type === "design" ? "coding" : "design") : "";
   const switchLabel = (kind) => kind === "design" ? $t`改为图像` : $t`改为编程`;
   async function switchType(t, btn, opened, choose = false) {
     let kind = switchKind(t);
@@ -17190,7 +17354,7 @@ $t.start();   // the page's own HTML, before any data is in it
   const policyKinds = $t.live(() => ({ coding: $t`编程类`, other: $t`非编程类`, design: $t`图像` }));
   const TYPE_NAMES = $t.live(() => ({ design: $t`图像`, video: $t`视频`, coding: $t`编程`, other: $t`其他` }));
   // 任务详情: a picture order says so in words
-  const typeText = (t) => t.task_type === "design" ? (t.task_type_from === "given" ? $t`图像（指定）` : $t`已识别为图像`)
+  const typeText = (t) => t.ide_live ? $t`IDE 对话` : t.task_type === "design" ? (t.task_type_from === "given" ? $t`图像（指定）` : $t`已识别为图像`)
     : (policyKinds[t.task_type] || TYPE_NAMES[t.task_type] || t.task_type) + (t.task_type_from === "given" ? $t`（指定）` : $t`（推断）`);
   function routeText(t) {
     if (mirrorSite) return typeText(t);
@@ -18606,7 +18770,8 @@ $t.start();   // the page's own HTML, before any data is in it
       if (unsent) box.prepend(el("div", { role: "status", class: "notice err", id: "haMailFailed" },
         el("p", {}, $t`${unsent.total} 封告警邮件多次重试仍未发出，已停止重试。请检查发信设置。`),
         el("ul", {}, ...unsent.items.map(m => el("li", {}, new Date(m.at * 1000).toLocaleString($t.locale) + " · " + m.text)))));
-      if (data.ha?.warning) box.prepend(el("p", { role: "alert", class: "notice" }, data.ha.warning));
+      if (data.ha?.warning) box.prepend(el("div", { role: data.ha.split_sites ? "alert" : "status", class: "notice haStorage" },
+        ...data.ha.warning.split("\n").map(line => el("div", {}, line))));
       // 低盘保留小时数: a machine short of disk keeps finished, pushed-or-clean task directories this long
       const keep = el("input", { type: "number", min: 1, max: data.keep_hours, step: 1, required: true, value: data.low_keep_hours });
       keep.setAttribute("aria-label", $t`空间不足时的保留时间（小时）`);
@@ -18626,6 +18791,48 @@ $t.start();   // the page's own HTML, before any data is in it
         keep, el("span", { class: "su" }, $t`小时`), keepSave));
     } catch { box.replaceChildren(el("p", { class: "sempty" }, $t`磁盘告警阈值加载失败，请重试。`)); }
   }
+  function clearIdeShares() {
+    $("#ideShareRows").replaceChildren();
+    $("#ideShareStatus").textContent = "";
+    $("#ideShareLoad").disabled = false;
+  }
+  $("#ideShareLoad").addEventListener("click", async () => {
+    const account = accountEpoch, list = $("#ideShareRows"), status = $("#ideShareStatus");
+    const path = "/v1/admin/ide-shares";
+    clearIdeShares();
+    $("#ideShareLoad").disabled = true;
+    status.textContent = $t`加载中…`;
+    try {
+      const {shares} = await api(path);
+      if (account !== accountEpoch) return;
+      status.textContent = shares.length ? "" : $t`暂无有效的分享链接。`;
+      for (const share of shares) {
+        const kind = share.kind === "artifact" ? $t`产物` : $t`技能`;
+        const remove = el("button", {type: "button", class: "danger"}, $t`下架链接`);
+        const row = el("div", {class: "srow"}, el("div", {}, el("b", {}, kind, " · ", share.name),
+          el("small", {}, share.email, " · ", fmtTime(share.created_at), " UTC"), el("small", {}, share.url)), remove);
+        remove.onclick = async () => {
+          if (account !== accountEpoch || !confirm($t`下架此链接后，拿到链接的人将无法再访问。确定下架吗？`)) return;
+          remove.disabled = true;
+          try {
+            await api(path + "/" + encodeURIComponent(share.id), {method: "DELETE"});
+            if (account !== accountEpoch || !row.isConnected) return;
+            row.remove();
+            status.textContent = $t`链接已下架。`;
+          } catch {
+            if (account !== accountEpoch || !row.isConnected) return;
+            remove.disabled = false;
+            status.textContent = $t`下架失败，请刷新链接列表后重试。`;
+          }
+        };
+        list.append(row);
+      }
+    } catch {
+      if (account === accountEpoch) status.textContent = $t`分享链接加载失败，请重试。`;
+    } finally {
+      if (account === accountEpoch) $("#ideShareLoad").disabled = false;
+    }
+  });
   async function loadAttachCfg() {
     if (scopedView()) return;   // Upload limits came with /v1/me.
     const note = $("#attachmentSettings .notice");
@@ -19319,8 +19526,11 @@ $t.start();   // the page's own HTML, before any data is in it
     const push = el("input", { type: "checkbox", disabled: readonly });
     push.checked = !!project?.default_push;
     push.onchange = () => save({ default_push: push.checked });
+    const letters = el("input", { type: "checkbox", disabled: readonly });
+    letters.checked = !!project?.auto_letters;
+    letters.onchange = () => save({ auto_letters: letters.checked });
     const branches = el("input", { disabled: readonly, value: (project?.inbox_branches || []).join(", "),
-      "aria-label": $t`允许直接更新的信箱分支`, placeholder: "pm-inbox" });
+      "aria-label": $t`允许直接更新的信箱分支`, placeholder: "project-inbox" });
     const saveBranches = el("button", { type: "button", hidden: readonly, onclick: () =>
       save({ inbox_branches: branches.value.split(/[,，\s]+/).filter(Boolean) }) }, $t`保存`);
     // 默认仓库: a list of the project's associated repositories, or typed by hand (it is not an association)
@@ -19350,6 +19560,9 @@ $t.start();   // the page's own HTML, before any data is in it
         el("div", { class: "wbLabel" }, $t`留空使用仓库默认分支。`)),
       el("div", { class: "wbChecks wbStack" },
         el("label", {}, push, $t`编程任务完成后自动推送到任务分支`)),
+      el("div", { class: "wbChecks wbStack" },
+        el("label", {}, letters, $t`自动处理来信`),
+        el("div", { class: "wbLabel" }, $t`收到消息后自动安排处理并答复。涉及花钱、停机器、删数据、密钥和对客户承诺的事项，转项目负责人决定。`)),
       el("div", { class: "wbStack" }, el("span", { class: "wbLabel" }, $t`允许直接更新的信箱分支`),
         el("div", { class: "wbLine" }, branches, saveBranches),
         el("div", { class: "wbLabel" }, $t`使用逗号分隔。系统仅向默认仓库快进推送，留空禁止更新。`))
@@ -19406,7 +19619,7 @@ $t.start();   // the page's own HTML, before any data is in it
     }
   }
   const localProject = window.roanLocalProject?.({
-    $, el, api, uploadOne: (...args) => duringWrite(() => uploadOne(...args)), fmtSize, projectLabel, ask, fmtTime,
+    $, el, api, queueLabels, uploadOne: (...args) => duringWrite(() => uploadOne(...args)), fmtSize, projectLabel, ask, fmtTime,
     adminView: () => signedIn && myRole === "admin" && view === "settings" ? viewGeneration : null,
     account: () => signedIn && !apiKey && keyOwn() && (!wbData || wbData.email === myEmail) ? { email: myEmail, epoch: accountEpoch } : null,
     project: () => curProject,
@@ -20623,6 +20836,7 @@ $t.start();   // the page's own HTML, before any data is in it
     $("#wbProject").hidden = !data.projects.length;
     $("#wbProjectHint").hidden = !!current;
     $("#wbProjectHint").textContent = $t`选择项目后可查看设置。`;
+    if (!own || !current || $("#wbController").dataset.project !== current.name) $("#wbController").hidden = true;
     if (!current) { updateDeleteButton(); return; }
     // in the drawer (titled 项目设置) the heading is the project's name
     $("#wbProjectTitle").replaceChildren(el("span", { class: "v0only" }, $t`项目设置 · `), projectLabel(current.name),
@@ -20653,7 +20867,13 @@ $t.start();   // the page's own HTML, before any data is in it
     let info, list, team;
     try {
       info = await api("/v1/projects/" + enc + "/lead");
-      list = await api("/v1/projects/" + enc + "/merge-requests?state=all&limit=30" + (info.can_resolve ? "" : "&mine=true"));
+      if (epoch !== mrEpoch) return;
+      paintController(name, info, epoch);   // needs neither list below: a slow one must not hold it back
+      const get = state => api("/v1/projects/" + enc + "/merge-requests?limit=30&state=" + state + (info.can_resolve ? "" : "&mine=true"));
+      if (info.can_resolve) {     // each state has its own heading and number
+        const [pending, returned, all] = await Promise.all([get("pending"), get("returned"), get("all")]);
+        list = { pending, returned, items: all.items.filter(m => m.state === "merged" || m.state === "void") };
+      } else list = await get("all");
       team = await api("/v1/projects/" + enc + "/members").catch(() => null);   // example-change
     } catch (e) {
       if (epoch === mrEpoch) { $("#wbLead").hidden = $("#wbMerge").hidden = true; }
@@ -20663,6 +20883,83 @@ $t.start();   // the page's own HTML, before any data is in it
     paintMergePolicy(name, info, epoch);
     paintLead(name, info, team);
     paintMerge(name, info, list);
+  }
+  async function paintController(name, info, epoch) {
+    const box = $("#wbController");
+    const owner = info.my_role === "owner";
+    if (!info.can_edit || wbData?.email !== myEmail) { box.hidden = true; return; }
+    const path = "/v1/projects/" + encodeURIComponent(name) + "/controller";
+    let seat;
+    try { seat = await api(path); } catch (e) { return; }
+    if (epoch !== mrEpoch || wbCurrent?.name !== name || wbData?.email !== myEmail) return;
+    if (!owner && !seat.can_reclaim) { box.hidden = true; return; }
+    if (box.dataset.project === name && box.dataset.editing && owner) return;
+    const title = $t`主控自动接手`;
+    const toggle = el("input", {type:"checkbox", role:"switch", checked:seat.auto_takeover, "aria-label":title});
+    const waitLabel = $t`等待时间（分钟）`;
+    const wait = el("input", {type:"number", min:15, max:180, required:true, value:seat.wait_minutes, "aria-label":waitLabel});
+    const msg = el("span", {class:"wbLabel", role:"status"});
+    const save = inboxButton($t`保存`, async () => {
+      if (!wait.reportValidity()) return;
+      save.disabled = toggle.disabled = wait.disabled = true;
+      try {
+        await api(path + "/settings", {method:"PUT", body:{auto_takeover:toggle.checked, wait_minutes:Number(wait.value)}});
+        if (!box.contains(save)) return;
+        delete box.dataset.editing;
+        msg.textContent = $t`已保存`;
+      } catch (e) { msg.textContent = e.message; }
+      finally { toggle.disabled = wait.disabled = false; save.disabled = !box.dataset.editing; }
+    });
+    save.disabled = true;
+    toggle.onchange = wait.oninput = () => {
+      box.dataset.editing = "1";
+      save.disabled = false;
+      msg.textContent = "";
+    };
+    box.dataset.project = name;
+    delete box.dataset.editing;
+    box.replaceChildren(...(owner ? [el("label", {class:"wbLine"}, el("h3", {}, title), toggle),
+      el("div", {class:"wbLabel"}, $t`主控没有动静时，先提醒一次。再过 5 分钟仍无回应，就安排其他 AI 接手。`),
+      el("label", {class:"wbLine"}, el("span", {}, waitLabel), wait),
+      el("div", {class:"wbLine"}, msg, save)] : [el("h3", {}, title), msg]));
+    const shift = seat.last_takeover;
+    const handback = inboxButton($t`拿回席位`, async () => {
+      handback.disabled = true;
+      try {
+        await api(path + "/reclaim", {method:"POST", body:{expected_sequence:seat.sequence}});
+        if (!box.contains(handback)) return;
+        handback.replaceWith(dot("ok", $t`已拿回席位`));
+        renderMergeBox(name, true);
+      } catch (e) {
+        msg.textContent = e.code === "CONTROLLER_STALE" ? $t`主控已更换，请查看最新状态。` : e.message;
+        handback.disabled = false;
+      }
+    });
+    if (seat.pending_task) {
+      const pending = seat.pending_failed ? dot("warn", $t`接手任务未完成`) : dot("", $t`正在安排接手`);
+      box.append(el("div", {class:"wbLine"}, pending, seat.can_reclaim ? handback : null));
+      if (!seat.pending_failed) api("/v1/tasks/" + encodeURIComponent(seat.pending_task)).then(task => {
+        if (epoch === mrEpoch && box.contains(pending) && task.queue_reason === "sandbox_unavailable")
+          pending.replaceWith(el("span", {class:"wbLabel", role:"status"}, queueLabels.sandbox_unavailable));
+      }).catch(() => {});
+    } else if (seat.warned_at) box.append(dot("warn", $t`已提醒，等待主控回应`));
+    if (shift) {
+      const counts = shift.actions, changes = [
+        [counts.submit_task, $t`派单`], [counts.append_task, $t`追加任务`],
+        [counts.request_merge_release, $t`请求合并并发布`], [counts.resolve_merge_request, $t`处理合并请求`],
+        [counts.update_project_brief, $t`更新项目档案`], [counts.send_ticket, $t`发送收件单`]
+      ].filter(([n]) => n).map(([n, label]) => label + " " + n);
+      const line = seat.sequence === shift.sequence && seat.state === "active"
+        ? $t`${shift.model} 已接手` : $t`上次由 ${shift.model} 接手`;
+      box.append(el("div", {class:"wbStack shift"},
+        el("div", {class:"wbLine"}, el("strong", {}, line), seat.can_reclaim && !seat.pending_task ? handback : null),
+        el("span", {class:"wbLabel"}, [fmtTime(shift.at) + " UTC", ...changes].join(" · ")),
+        shift.tasks.length ? el("ul", {class:"wbLabel"}, shift.tasks.map(t => el("li", {}, t.title))) : null,
+        shift.summary ? el("p", {}, shift.summary) : null));
+    }
+    if (seat.awaiting_user) box.append(el("div", {class:"wbStack shift"},
+      el("strong", {}, $t`等负责人处理`), el("p", {}, seat.awaiting_user)));
+    box.hidden = false;
   }
   async function paintMergePolicy(name, info, epoch) {
     const box = $("#mergePolicy");
@@ -20776,9 +21073,9 @@ $t.start();   // the page's own HTML, before any data is in it
   // Beside the button, before anyone agrees to the same thing again.
   const failNote = m => m.fail_count ? $t`此前已失败 ${m.fail_count} 次：${failWords[m.fail_kind] || failWords.other}` : "";
   function reviewButton(m) {
-    if (!m?.can_approve && !m?.can_retry && !m?.can_renew && !(m?.can_view && m.approved_by)) return null;
+    if (!m?.can_approve && !m?.can_retry && !m?.can_renew && !m?.can_backfill && !(m?.can_view && m.approved_by)) return null;
     return el("button", {type:"button", class:"reviewAction", onclick:() => openReview(m)},
-      m.can_retry ? $t`重试` : m.can_approve ? $t`审批` : m.can_renew ? $t`重新合并` : $t`查看进度`);
+      m.can_retry ? $t`重试` : m.can_approve ? $t`审批` : m.can_backfill ? $t`处理` : m.can_renew ? $t`重新合并` : $t`查看进度`);
   }
   function reviewSteps(m) {
     const stages = ["approved", "merging", "merged"];
@@ -20861,6 +21158,8 @@ $t.start();   // the page's own HTML, before any data is in it
         ["waiting","returned","void","expired"].includes(m.phase) ? dot("warn", reviewLabels[m.phase]) : null,
         facts, reason ? el("div",{class:"mrSection"}, el("b",{}, m.can_retry ? $t`失败原因` : m.phase === "returned" ? $t`退回原因` : m.phase === "expired" ? $t`过期原因` : $t`上次处理结果`),
           el("div",{class:m.can_retry ? "mrReason" : "mrReport"},reason)) : null,
+        m.failed_tests?.length ? el("details",{class:"mrSection"}, el("summary",{}, $t`没过的测试和报错`),
+          m.failed_tests.slice().reverse().flatMap(r => [el("b",{},taskTime(r.at)), el("div",{class:"mrReport"},r.tests.join("\n"))])) : null,
         report ? el("div",{class:"mrSection"}, el("div", {}, el("b", {}, $t`交付报告`),report !== excerpt && toggle), preview) : null));
       async function send(action, note = "") {
         if (!current() || busy) return;
@@ -20901,8 +21200,14 @@ $t.start();   // the page's own HTML, before any data is in it
             button($t`仅合并`, () => send("merge"), m.release_requested ? "" : "primary"));
           if (m.release_requested) actions.append(button($t`同意并发布`, () => send("publish"),"primary"));
         } else if (m.can_retry) actions.append(button($t`重试`, () => send("retry"), "primary"));
-        else if (m.can_renew) actions.append(button($t`关闭`, () => send("close")),
-          button($t`重新合并`, () => send("renew"), "primary"));
+        else if (m.can_renew || m.can_backfill) {
+          if (m.can_backfill) footer.append(backfill(m, () => {
+            if (account === accountEpoch) updateReviews();
+            if (current()) load({...m,can_approve:false});
+          }));
+          else actions.append(button($t`关闭`, () => send("close")));
+          if (m.can_renew) actions.append(button($t`重新合并`, () => send("renew"), "primary"));
+        }
         else if (!message) footer.replaceChildren();
         if (checking) for (const b of actions.querySelectorAll("button:not(.danger)")) b.disabled = true;
       }
@@ -20931,14 +21236,57 @@ $t.start();   // the page's own HTML, before any data is in it
     load(initial);
   }
   $("#mrClose").onclick = () => reviewDialog.close();
+  // What became of a returned request, filled in afterwards. Only the record changes.
+  function backfill(m, done) {
+    const err = el("span", { class: "wbLabel", role: "status" });
+    const field = (label, max) => el("input", { type: "text", placeholder: label, "aria-label": label, maxlength: max });
+    const commit = field($t`合并后的提交号（选填）`, "64"), note = field($t`说明（选填）`, "2000");
+    const confirm = el("button", { type: "button", class: "primary" }, $t`确认`);
+    const cancel = el("button", { type: "button", onclick: () => { form.hidden = true; err.textContent = ""; } }, $t`取消`);
+    const hint = el("span", { class: "mrMeta" });
+    const form = el("div", { class: "mrAct mrReturn", hidden: "" }, hint, commit, note, confirm, cancel);
+    const box = el("div", { class: "mrFill" });
+    let state;
+    const open = (next, text) => () => {
+      state = next; hint.textContent = text; commit.hidden = next !== "merged"; form.hidden = false; err.textContent = "";
+      (commit.hidden ? note : commit).focus();
+    };
+    confirm.onclick = async () => {
+      err.textContent = "";
+      box.querySelectorAll("button,input").forEach(x => x.disabled = true);
+      try {
+        await api("/v1/merge-requests/" + encodeURIComponent(m.task_id) + "/resolve", { method: "POST", body: {
+          state, note: note.value.trim() || null, expected_commit: m.commit_sha,
+          merged_commit: state === "merged" && commit.value.trim() || null } });
+        done();
+      } catch (e) {
+        err.textContent = $t`操作失败，${e.message}`;
+        box.querySelectorAll("button,input").forEach(x => x.disabled = false);
+      }
+    };
+    box.append(el("div", { class: "mrAct" },
+      el("button", { type: "button", onclick: open("merged", $t`只更正记录，不会再次合并。`) }, $t`已合并`),
+      el("button", { type: "button", onclick: open("void", $t`只更正记录，代码分支保留。`) }, $t`不再需要`)), form, err);
+    return box;
+  }
   const mergeNote = note => note.replace(/* i18n-skip */ /主分支原有失败 (\d+) 条，未新增/g, (_, n) => $t`主分支原有失败 ${n} 条，未新增`)
     .replace(/* i18n-skip */ "翻译和文案检查没有运行", () => $t`翻译和文案检查没有运行`);
   const MR_CLASS = { pending: "warn", merged: "ok", returned: "bad", void: "off" };
+  const mrClosed = new Set();
   function paintMerge(name, info, list) {
     const box = $("#wbMerge");
     const head = el("div", { class: "wbLine" }, el("h3", {}, info.can_resolve ? $t`待合并 ${info.pending}` : $t`我的任务 · 合并状态`));
-    const rows = list.items.map(m => mergeRow(name, m, info.can_resolve, info.can_reopen));
-    box.replaceChildren(head, ...(rows.length ? rows : [el("div", { class: "wbLabel" }, $t`暂无记录`)]));
+    const paint = items => items.map(m => mergeRow(name, m, info.can_resolve, info.can_reopen));
+    const none = el("div", { class: "wbLabel" }, $t`暂无记录`);
+    if (!info.can_resolve) box.replaceChildren(head, ...(list.items.length ? paint(list.items) : [none]));
+    else {
+      // Open, so a row just handled can still be corrected; one the reader closed stays closed.
+      const group = (key, label, items) => items.length
+        ? [el("details", { class: "mrBack", open: !mrClosed.has(key),
+            ontoggle: e => mrClosed[e.target.open ? "delete" : "add"](key) }, el("summary", {}, el("b", {}, label)), ...paint(items))] : [];
+      box.replaceChildren(head, ...(list.pending.items.length ? paint(list.pending.items) : [none]),
+        ...group("returned", $t`已退回 ${list.returned.count}`, list.returned.items), ...group("done", $t`已处理的合并请求`, list.items));
+    }
     box.hidden = false;
   }
   function mergeRow(name, m, canResolve, canReopen, done = () => renderMergeBox(name, true)) {
@@ -20962,8 +21310,10 @@ $t.start();   // the page's own HTML, before any data is in it
         el("div", {}, r.ticket_id, " · ", r.release_requested ? $t`请求发布` : $t`未要求发布`),
         r.title && !r.message.startsWith(r.title) ? el("b", {}, r.title + "\n") : null, r.message)),
       el("div", { class: "mrAct" }, dot(m.in_progress ? "run" : MR_CLASS[m.state], state), m.new_commits ? dot("run", $t`有新提交`) : null,
-        m.overdue ? dot("bad", $t`已等待超过 30 分钟`) : null, reviewButton(m.review)));
+        m.overdue ? dot("bad", $t`已等待超过 30 分钟`) : null,
+        reviewButton(m.review && { ...m.review, can_backfill: false })));
     const reopen = m.state !== "pending";
+    if (canResolve && m.state === "returned" && !m.review?.can_approve) row.append(backfill(m, done));
     if (!canResolve || (reopen && !canReopen) || m.review && !reopen && !m.review.can_approve) return row;
     const label = reopen ? $t`更正原因` : $t`退回原因`;
     const reason = el("input", { type: "text", placeholder: $t`${label}（必填）`, "aria-label": label, maxlength: "2000" });
@@ -21086,6 +21436,10 @@ $t.start();   // the page's own HTML, before any data is in it
     const panel = $("#incoming"), prefs = $("#personalPrefs");
     $("#personalBtn").hidden = !inbox;
     $("#wbNotices").hidden = !inbox?.system?.length;
+    const letters = inbox?.letters || [], late = inbox?.letters_overdue || 0;
+    $("#wbLetters").hidden = !letters.length;
+    $("#lettersLate").hidden = !late;
+    $("#lettersLate span").textContent = late ? $t`超时未答复 ${late}` : "";
     if (!inbox) {
       panel.hidden = true; panel.replaceChildren(); prefs.replaceChildren(); incomingKey = ""; return;
     }
@@ -21117,10 +21471,13 @@ $t.start();   // the page's own HTML, before any data is in it
       switchRow("ai_first", $t`AI 优先处理消息`),
       el("p", {class:"wbLabel"}, $t`AI 只读核查并标注代回复，敏感事项转本人。`),
       msg, el("p", {class:"wbLabel"}, $t`我的工号 · ${inbox.member_id}`));
-    panel.hidden = !incomingCount && !inbox.system.length;
+    panel.hidden = !incomingCount && !inbox.system.length && !letters.length;
     const groups = [];
+    if (late) groups.push(el("p", {id:"lettersLateN"}, $t`超时未答复 ${late}`));
     if (incomingCount) groups.push(el("section", {id:"sentToMe"}, el("h2", {}, incomingLabel, el("span", {class:"bN r tn"}, incomingCount)),
       inbox.items.map(incomingRow)));
+    if (letters.length) groups.push(el("section", {id:"letterInbox"}, el("h2", {}, $t`来信`,
+      el("span", {class:"bN r tn"}, letters.length)), letters.map(letterRow)));
     if (inbox.system.length) groups.push(el("details", {id:"systemInbox"},
       el("summary", {}, $t`系统通知`), inbox.system.map(incomingRow)));
     // A background refresh must not discard a reply in progress.
@@ -21130,8 +21487,10 @@ $t.start();   // the page's own HTML, before any data is in it
       for (const row of group.querySelectorAll("[data-ticket]")) {
         const previous = Array.from(old?.querySelectorAll("[data-ticket]") || []).find(x => x.dataset.ticket === row.dataset.ticket);
         if (!previous?.open) continue;
-        if (previous.dataset.controls === row.dataset.controls) row.replaceWith(previous);
-        else row.open = true;
+        if (previous.dataset.controls === row.dataset.controls) {
+          previous.querySelector(".letterState")?.replaceWith(row.querySelector(".letterState"));
+          row.replaceWith(previous);
+        } else row.open = true;
       }
     }
     panel.replaceChildren(...groups);
@@ -21140,14 +21499,33 @@ $t.start();   // the page's own HTML, before any data is in it
     const minutes = Math.max(0, Math.floor((Date.now() - parseTs(ts)) / 60000));
     return minutes ? $t`已等待 ${minutes} 分钟` : $t`刚刚`;
   }
+  const letterState = t => el("span", {class:"wbLabel letterState" + (t.overdue ? " late" : "")}, t.status_text);
+  // A message the platform handles by itself: how far it is, for its sender and for the project's lead.
+  function letterRow(t) {
+    const waits = t.state !== "answered";
+    const row = el("details", {"data-ticket":t.id},
+      el("summary", {}, letterState(t), el("span", {class:"wbLabel"}, " · ",
+        [t.number, t.sender, t.display_name || t.project].filter(Boolean).join(" · "), waits && " · ",
+        waits && el("time", {datetime:t.arrived}, waitingText(t.arrived))), el("b", {}, t.title)),
+      waits && t.reason_text && el("p", {class:"wbLabel"}, t.reason_text),
+      el("p", {class:"mailBody"}, t.prompt),
+      t.receipt && el("p", {class:"wbLabel"}, $t`答复`), t.receipt && el("p", {class:"mailBody letterAnswer"}, t.receipt));
+    row.dataset.controls = JSON.stringify([t.state, t.arrived, t.prompt, t.receipt, t.reason_text]);
+    return row;
+  }
   function incomingRow(t) {
     const msg = el("span", {role:"status", class:"wbLabel"});
     const form = el("div", {class:"wbLine"}), details = el("details", {"data-ticket":t.id},
       el("summary", {}, el("span", {class:"wbLabel"}, [t.submitter, t.display_name || t.project].join(" · "), " · ",
-        el("time", {datetime:t.arrived}, waitingText(t.arrived))), el("b", {}, t.title)),
+        el("time", {datetime:t.arrived}, waitingText(t.arrived)), t.letter && " · "), t.letter && letterState(t.letter), el("b", {}, t.title)),
+      t.letter?.reason_text && el("p", {class:"wbLabel"}, t.letter.reason_text),
       el("p", {class:"mailBody"}, t.prompt));
+    for (const file of t.feedback_files || []) {
+      const href = "/v1/feedback/" + encodeURIComponent(t.id) + "/files/" + file.number;
+      details.append(el("p", {}, el("a", {href, download:file.name}, file.name)));
+    }
     const route = t.inbox_delivery || {};
-    details.dataset.controls = JSON.stringify([t.links, t.review, t.merge_hold, t.ai_id, t.attention, route.waiting_on, t.arrived]);
+    details.dataset.controls = JSON.stringify([t.links, t.review, t.merge_hold, t.ai_id, t.attention, route.waiting_on, t.arrived, t.letter?.state]);
     if (t.review) details.append(el("div", {class:"wbLine"}, reviewButton(t.review)));
     if (t.links.length && route.waiting_on) details.append(el("p", {class:"wbLabel"},
       $t`当前处理人 · ${route.waiting_on}`));
@@ -21178,7 +21556,7 @@ $t.start();   // the page's own HTML, before any data is in it
         m.can_handle && reviewButton({...m,can_approve:true})));
     }
     if (t.attention) details.append(el("p", {class:"mailBody"}, $t`待处理事项 · ${t.attention}`));
-    if (t.ai_id) details.append(el("p", {class:"wbLabel"}, $t`AI 正在只读查证`));
+    else if (t.ai_id) details.append(el("p", {class:"wbLabel"}, $t`AI 正在只读查证`));
     if (t.merge_hold) {
       const m = t.merge_hold;
       details.append(el("div", {class:"wbLine"},
@@ -21460,11 +21838,11 @@ $t.start();   // the page's own HTML, before any data is in it
   let wbRequest = 0, wbReading = 0;
   function clearWorkbench() {
     wbRequest++; boardReq++; board = null; boardAt = 0; wbDispEdit = null; paintIncoming(null);
-    $("#inboxDialog").close(); $("#friendsDialog").close(); $("#wbPending").hidden = $("#wbDoing").hidden = $("#wbExpired").hidden = true;
+    $("#inboxDialog").close(); $("#friendsDialog").close(); $("#wbPending").hidden = $("#wbDoing").hidden = $("#wbExpired").hidden = $("#wbReturned").hidden = true;
     lastHostsData = null;
     checkUpdates.clear();
     if (ai.open && ai.source === "workbench") aiClose(false);
-    for (const id of ["#wbHosts", "#bNeed", "#bDoing", "#bExpired", "#bPanel", "#wbTotals"]) $(id).replaceChildren();
+    for (const id of ["#wbHosts", "#bNeed", "#bDoing", "#bExpired", "#bReturned", "#bPanel", "#wbTotals"]) $(id).replaceChildren();
   }
   async function loadWorkbench(enter = false, savedMember = "") {
     if (view === "workbench") loadTaskConnections();
@@ -25694,7 +26072,7 @@ $t.start();   // the page's own HTML, before any data is in it
       const run = r.tasks.sort((a,b) => (a.status === "queued") - (b.status === "queued"));
       const usage = u?.members?.find(m => m.state === "active" && m.email === email);
       board = {data, need, run, done:s.tasks, tokens:u ? usage?.tokens ?? 0 : null, access:access?.requests || [],
-               merges:merges.items, activity:merges.activity || [], expired:merges.expired || []};
+               merges:merges.items, activity:merges.activity || [], expired:merges.expired || [], returned:merges.returned || []};
       renderBoard();
       const details = boardRecent(board).filter(t => t.status === "succeeded" && !t.outputs && !t.merge_reviews?.[0]?.automating);
       if (details.length) {
@@ -25772,6 +26150,12 @@ $t.start();   // the page's own HTML, before any data is in it
     closeMenus(null); $("#inboxDialog").showModal();
     $("#systemInbox").open = true; $("#systemInbox").scrollIntoView({block:"nearest"});
   };
+  function openLetters() {
+    closeMenus(null); $("#inboxDialog").showModal();
+    $("#incoming").scrollTop = 0;
+  }
+  $("#wbLetters").onclick = () => { openLetters(); $("#letterInbox")?.scrollIntoView({block:"nearest"}); };
+  $("#lettersLate button").onclick = openLetters;
   $("#closeInbox").onclick = () => $("#inboxDialog").close();
   $("#wbFriends").onclick = () => {
     closeMenus(null); $("#trialFriends").open = true; $("#friendsDialog").showModal();
@@ -25844,7 +26228,7 @@ $t.start();   // the page's own HTML, before any data is in it
     const state = merge?.phase === "queued" ? $t`等待合并，前面还有 ${merge.ahead} 个任务` : reviewLabels[merge?.phase];
     const meta = [projectLabel(t.project), state || progress].filter(Boolean).join(" · ");
     return el("button", {type:"button", class:"activityRow", "data-ui":"row", "data-id":t.id, onclick:() => openTask(t.id)},
-      taskState(t), cell("title", t.title || t.id), cell(state ? "progress mergeProgress" : "progress", meta),
+      taskState(t), cell("title", listTaskTitle(t)), cell(state ? "progress mergeProgress" : "progress", meta),
       cell("time tn", done || t.status === "queued" ? taskTime(t.finished_at || t.created_at) : elapsed(t)));
   }
   // Agreed to, or running by itself: nobody has to do anything, but it says how far it is.
@@ -25853,15 +26237,15 @@ $t.start();   // the page's own HTML, before any data is in it
     const progress = m.phase === "queued" && m.ahead != null ? $t`等待合并，前面还有 ${m.ahead} 个任务`
       : m.phase === "retrying" || m.tries && m.phase === "queued" ? $t`正在换一台机器重试，第 ${m.tries} 次` : reviewLabels[m.phase];
     return el("div", {class:"todoRow", "data-id":t.id}, dot("run", $t`处理中`),
-      el("div", {class:"todoText"}, cell("title", t.title || t.id),
+      el("div", {class:"todoText"}, cell("title", listTaskTitle(t)),
         cell("reason mergeProgress", [progress, projectLabel(t.project), taskTime(t.since)].filter(Boolean).join(" · "))),
       el("div", {class:"todoActs"}, el("button", {type:"button",
         onclick:() => openReview({task_id:t.id, commit_sha:t.commit_sha})}, $t`查看进度`)));
   }
-  function expiredRow(m) {
-    return el("div", {class:"todoRow", "data-id":m.task_id}, dot("", $t`已过期`),
+  function putAwayRow(m) {     // expired or returned: nobody is waited for
+    return el("div", {class:"todoRow", "data-id":m.task_id}, dot("", reviewLabels[m.phase]),
       el("div", {class:"todoText"}, cell("title", m.title || m.task_id),
-        cell("reason", [m.reason, projectLabel(m.project), m.submitter, taskTime(m.expired_at)].filter(Boolean).join(" · "))),
+        cell("reason", [m.reason, projectLabel(m.project), m.submitter, taskTime(m.expired_at || m.returned_at)].filter(Boolean).join(" · "))),
       el("div", {class:"todoActs"}, el("button", {type:"button", onclick:() => openReview(m)}, $t`处理`)));
   }
   function renderBoard() {
@@ -25886,7 +26270,9 @@ $t.start();   // the page's own HTML, before any data is in it
     $("#wbDoing").hidden = !doing.length; $("#bDoingN").textContent = doing.length;
     $("#bDoing").replaceChildren(...some);
     $("#wbExpired").hidden = !board.expired.length; $("#bExpiredN").textContent = board.expired.length;
-    $("#bExpired").replaceChildren(...board.expired.map(expiredRow));
+    $("#bExpired").replaceChildren(...board.expired.map(putAwayRow));
+    $("#wbReturned").hidden = !board.returned.length; $("#bReturnedN").textContent = board.returned.length;
+    $("#bReturned").replaceChildren(...board.returned.map(putAwayRow));
     const metric = (label,value,note,click) => el(click ? "button" : "div",
       click ? {type:"button", "data-ui":"row", onclick:click} : {}, el("span", {}, label),
       el("strong", {}, value, note && el("small", {}, note)));
@@ -25933,6 +26319,7 @@ $t.start();   // the page's own HTML, before any data is in it
   $("#wbProjBtn").onclick = () => {
     $("#wbEmptyCreate").hidden = !canCreateProject();
     openWbDrawer("#wbProjDrawer");
+    if (curProject) renderMergeBox(curProject, true);
   };
   $("#wbEmptyCreate").onclick = () => { closeWbDrawers(); wbStartCreate(); };
   $("#wbClientsBtn").onclick = () => openWbDrawer("#wbClientsDrawer");
@@ -26255,6 +26642,7 @@ $t.start();   // the page's own HTML, before any data is in it
   const modelAdapter = (m) => /^claude-/i.test(m) ? "claude_code" : /^gpt-/i.test(m) ? "codex" : /^gemini-/i.test(m) ? "gemini" : "";
   function clearTaskAccount() {
     /*__OWN_TERMINAL_CLEAR__*/accountEpoch++;
+    clearIdeShares();
     badgeAt = 0; todo = noTodo();
     taskConnections.clear();
     closeTaskMenu(); deletionDialog.close(); $("#deletions").close();
@@ -26416,7 +26804,94 @@ $t.start();   // the page's own HTML, before any data is in it
   // ---- an earlier change 任务详情 (detail.png): left the board's groups, middle 需求 / 结果 / 执行过程, right 运行 / 下一步 /
   // 附件, at the bottom one more step in the same session (POST /v1/tasks/{id}/messages; hidden when it has no session)
   let tdId = null, tdReq = 0, tdTimer = null, tdAll = false;
+  const ideRemote = (() => {
+    const panel = $("#tdIde"), log = $("#tdIdeLog"), text = $("#tdIdeText");
+    const send = $("#tdIdeSend"), state = $("#tdIdeState"), help = $("#tdIdeHint"), asks = $("#tdIdeApprovals");
+    let path = "", generation = 0, busy = false, last = null, online = false, previous = "";
+    function reset() {
+      generation++; path = ""; busy = online = false; last = null; previous = "";
+      panel.hidden = true; log.replaceChildren(); asks.replaceChildren();
+      text.value = state.textContent = help.textContent = "";
+    }
+    function availability(available) {
+      online = available;
+      text.disabled = busy || !online;
+      send.disabled = text.disabled || !text.value.trim();
+      for (const b of asks.querySelectorAll("button")) b.disabled = busy || !online;
+    }
+    async function refresh(t) {
+      if (!t.ide_live) { if (path) reset(); return; }
+      const target = "/v1/live/" + encodeURIComponent(t.ide_live) + "/remote";
+      if (target !== path) { reset(); path = target; }
+      const gen = ++generation, account = accountEpoch;
+      const active = () => gen === generation && account === accountEpoch && tdId === t.id;
+      let info;
+      try {
+        info = await api(path + (last ? "?operation=" + encodeURIComponent(last.id) : ""));
+      } catch (e) {
+        if (!active()) return;
+        if (e.status === 403 || e.status === 404) return reset();
+        availability(false);
+        state.textContent = $t`暂时无法连接电脑`;
+        return;
+      }
+      if (!active()) return;
+      panel.hidden = false;
+      state.textContent = info.state === "ended" ? $t`对话已结束` : info.online ? $t`电脑在线` : $t`电脑离线，打开电脑上的 IDE 后再试`;
+      const snapshot = JSON.stringify(info.messages);
+      if (snapshot !== previous) {
+        const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 50;
+        log.replaceChildren(...info.messages.map(m => el("div", {class:"ideLine " + (m.role === "user" ? "mine" : "reply")},
+          el("b", {}, m.role === "user" ? $t`我` : $t`助手`), el("div", {}, m.text))));
+        previous = snapshot;
+        if (follow) log.scrollTop = log.scrollHeight;
+      }
+      asks.replaceChildren(...info.approvals.map(a => {
+        const decide = decision => submit({type:"remote.approval", requestId:a.requestId, decision});
+        return el("div", {class:"ideAsk"}, el("div", {}, a.text),
+          el("button", {type:"button", onclick:() => decide("deny")}, $t`拒绝`),
+          el("button", {type:"button", class:"primary", onclick:() => decide("allow")}, $t`允许一次`));
+      }));
+      if (last && info.operationStatus === "received") {
+        help.textContent = $t`电脑已收到`;
+        if (text.value.trim() === last.text) text.value = "";
+        last = null;
+      } else if (last && info.operationStatus === "expired") {
+        help.textContent = $t`电脑没有确认收到，请核对后再试`;
+        last = null;
+      }
+      availability(info.online);
+    }
+    async function submit(data) {
+      if (!path || !online || busy) return;
+      const target = path, account = accountEpoch, id = tdId;
+      const active = () => target === path && account === accountEpoch && id === tdId;
+      if (!last || last.text !== data.text || last.requestId !== data.requestId || last.decision !== data.decision)
+        last = {...data, id:crypto.randomUUID()};
+      busy = true; availability(online);
+      try {
+        await api(target, {method:"POST", body:last});
+        if (!active()) return;
+        if (data.text) text.value = "";
+        help.textContent = $t`正在等待电脑接收`;
+      } catch (e) {
+        if (!active()) return;
+        if (e.status === 409 || e.status === 410) last = null;
+        help.textContent = e.code === "IDE_OFFLINE" ? $t`电脑离线，打开电脑上的 IDE 后再试`
+          : e.code === "STALE_APPROVAL" ? $t`这条审批已失效` : $t`电脑没有确认收到，请核对后再试`;
+      } finally {
+        if (active()) { busy = false; availability(online); tdRefresh(); }
+      }
+    }
+    text.oninput = () => availability(online);
+    $("#tdIdeForm").onsubmit = e => {
+      e.preventDefault();
+      if (text.value.trim()) submit({type:"remote.message", text:text.value.trim()});
+    };
+    return {reset, refresh};
+  })();
   function showTaskLayer(visible) {
+    if (!visible) ideRemote.reset();
     if (wbDrawerOpen) $(wbDrawerOpen).open = !visible;
     $("#tdLayer").open = visible;
     $("#tdView").hidden = !visible;
@@ -26433,6 +26908,7 @@ $t.start();   // the page's own HTML, before any data is in it
     clearInterval(tdTimer); tdTimer = setInterval(() => { if (!document.hidden) tdRefresh(); }, REFRESH_MS);
   }
   function clearTaskFiles() {
+    ideRemote.reset();
     stopLive("task");
     $("#tdTitle").title = "";
     for (const node of document.querySelectorAll("#tdTitle,#tdStatus,#tdMeta,#tdPrompt,#tdResult,#tdFacts,#tdSteps,#tdRun,#tdNext,#tdRoute,#tdOutputs,#tdDispatchCalls,#tdRepoAccess")) node.replaceChildren();
@@ -26484,7 +26960,8 @@ $t.start();   // the page's own HTML, before any data is in it
       await loadTaskConnections(t.project || curProject);
       if (req !== tdReq || id !== tdId || account !== accountEpoch) return;
     }
-    taskAppend.render(t);
+    ideRemote.refresh(t);
+    if (t.ide_live) taskAppend.reset(); else taskAppend.render(t);
     cacheBoardDetail(t);
     if (t.status === "succeeded") markSeen([id]);
     failureRead(t);
@@ -26574,7 +27051,7 @@ $t.start();   // the page's own HTML, before any data is in it
     // 下一步: only what an existing call does
     const mine = view !== "workbench" || myRole !== "admin" || !wbData || wbData.email === myEmail;
     const next = [];
-    const canStep = mine && t.kind === "run" && !t.local_snapshot && (!!t.session_key || t.status === "succeeded");
+    const canStep = !t.ide_live && mine && t.kind === "run" && !t.local_snapshot && (!!t.session_key || t.status === "succeeded");
     $("#tdSend").dataset.session = t.session_key ? "yes" : "no";
     if (t.local_snapshot && mine) {
       const history = localProject?.historyButton(t);
@@ -26582,7 +27059,7 @@ $t.start();   // the page's own HTML, before any data is in it
       else if (TERMINAL.has(t.status)) next.push(el("div", { class: "note" }, localTaskHelp));
     }
     if (canStep && TERMINAL.has(t.status)) next.push(el("button", { type:"button", onclick:() => $("#tdMsg").focus() }, $t`继续修改`));
-    if (mine && t.kind === "run" && !t.local_snapshot && TERMINAL.has(t.status) && !fileState(t)) {
+    if (!t.ide_live && mine && t.kind === "run" && !t.local_snapshot && TERMINAL.has(t.status) && !fileState(t)) {
       next.push(el("button", { type:"button", onclick:e => resend(t,t.adapter,e.currentTarget) },
         t.error_code === "NEEDS_CONFIRM" ? $t`确认并重试` : $t`重新提交`));
       if (failed && view === "workbench" && !seenIds.has(id)) next.push(el("button", {type:"button", onclick:() => {
@@ -27217,7 +27694,7 @@ $t.start();   // the page's own HTML, before any data is in it
         for (const gap of (w.memory_gaps || []).slice().reverse())
           item("amb", $t`终端已恢复连接`, memoryGap(gap), "run", true);
         if (isOnline(w) && w.memory_protection && w.memory_protection.state !== "ok")
-          item("amb", $t`工位内存保护未生效`, memoryGuardText(w.memory_protection), "run", true);
+          item("amb", $t`工位内存保护未生效`, memoryGuardText(w.memory_protection) + " " + memoryGuardImpact(), "run", true);
       }
       if (!row.online) {
         const age = fmtDur(heartbeatAge(w0)), beat = age ? $t`上次心跳 ${age} 前` : $t`上次心跳时间未知`;
@@ -27390,8 +27867,8 @@ $t.start();   // the page's own HTML, before any data is in it
     pbClear(""); $("#pbTitle").textContent = $t`项目`; $("#pbLead").textContent = "";
   }
   function pbClear(note, err) {
-    for (const id of ["#pbTop", "#pbMergeRows", "#pbActive .pbList", "#pbMembers .pbList", "#pbDone .pbList"]) $(id).replaceChildren();
-    for (const id of ["#pbTop", "#pbAccess", "#pbActive", "#pbMembers", "#pbMerge", "#pbDone"]) $(id).hidden = true;
+    for (const id of ["#pbTop", "#pbMergeRows", "#pbReturnedRows", "#pbActive .pbList", "#pbMembers .pbList", "#pbDone .pbList"]) $(id).replaceChildren();
+    for (const id of ["#pbTop", "#pbAccess", "#pbActive", "#pbMembers", "#pbMerge", "#pbReturned", "#pbDone"]) $(id).hidden = true;
     pbNote(note, err);
   }
   function pbNote(text, err) { const n = $("#pbNote"); n.textContent = text; n.classList.toggle("err", !!err); }
@@ -27447,9 +27924,15 @@ $t.start();   // the page's own HTML, before any data is in it
       $("#pbMergeRows").replaceChildren(...(d.merge.items.length ? d.merge.items.map(m => mergeRow(d.project, m, can, false, () => loadBoardPage(true)))
         : [el("div", { class: "empty" }, can ? $t`暂无待合并任务` : $t`暂无合并记录`)]));
     }
+    const back = d.returned || { count: 0, items: [] };
+    if (force || !$("#pbReturnedRows").querySelector(".mrReturn:not([hidden]), button:disabled")) {
+      $("#pbReturned h2").textContent = $t`已退回 ${back.count}`;
+      $("#pbReturnedRows").replaceChildren(...back.items.map(m => mergeRow(d.project, m, true, false, () => loadBoardPage(true))));
+    }
     $("#pbDone .cnt").textContent = d.finished.length ? $t`最近 ${d.finished.length} 个任务` : "";
     list("#pbDone", d.finished.map(t => pbRow(t, "d")), $t`暂无已结束任务`);
     for (const id of ["#pbTop", "#pbAccess", "#pbActive", "#pbMembers", "#pbMerge", "#pbDone"]) $(id).hidden = false;
+    $("#pbReturned").hidden = !back.items.length;
     if (key) document.querySelector('.page[data-page=project] [data-k="' + CSS.escape(key) + '"]')?.focus({ preventScroll: true });
   }
   function pbRow(t, where) {
@@ -27687,6 +28170,7 @@ $t.start();   // the page's own HTML, before any data is in it
     if (ai.open) aiSync(true);
     mrSeen = { name: null, at: 0 };
     delete $("#mergePolicy").dataset.project;
+    delete $("#wbController").dataset.project;
     if (docs) { docs.leave(); docs = null; }
     if (!signedIn) return;
     const usageSignal = usagePage.sessionSignal;

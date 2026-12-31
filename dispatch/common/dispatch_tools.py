@@ -2,6 +2,7 @@
 import re
 
 FEATURE = "dispatch_tools_v1"
+CONTROLLER = "controller_tools_v1"
 TOKEN_ENV = "AR_DISPATCH_TOKEN"
 PREFIX = "ark_d_"
 TOKEN = re.compile(r"ark_d_[A-Za-z0-9_-]{43}")

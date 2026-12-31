@@ -4,12 +4,12 @@
     {
       "pluginKey": "roan.roan-github-vscode-theme",
       "path": "roan.roan-github-vscode-theme",
-      "contentHash": "7e17af8557dd0163ee0bc74aca3a6eb227f00bdd4b2ca04a68d78d891a24afb3"
+      "contentHash": "7ffdb2149d920d3d5f73398d4b32c86f4350f56541431667fcb0a06a41135126"
     },
     {
       "pluginKey": "roan.roan-vscode-default-themes",
       "path": "roan.roan-vscode-default-themes",
-      "contentHash": "ce11b29f4c21bedeaa3613e7ce9c4a6863f800e6945754ad1e36d04e24991139"
+      "contentHash": "18fc0d7ef6d247b336079ad360ea6a7bc11f59c9033dcf327c3253d1596c9aca"
     }
   ]
 }

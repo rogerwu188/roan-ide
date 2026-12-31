@@ -12,7 +12,7 @@ const account = (email: string): GoogleAccountView => ({
 
 function googleRow(
   googleAccounts?: string[],
-  hostEmails = ['Me@Work.com', 'me@gmail.com'],
+  hostEmails = ['Me@Work.com', 'me@mail.example.com'],
   googleDefault: GoogleDefaultRead = { email: 'me@work.com' }
 ) {
   const services = botConnectorServices(
@@ -31,9 +31,9 @@ const googleDetail = (googleAccounts?: string[]) => googleRow(googleAccounts)?.d
 
 describe('roan bot connectors, Google', () => {
   it('lists only the accounts the bot may use, with its own default', () => {
-    expect(googleDetail(['me@gmail.com'])).toBe('me@gmail.com (default): Gmail ready')
+    expect(googleDetail(['me@mail.example.com'])).toBe('me@mail.example.com (default): Gmail ready')
     // The host's email case doesn't hide which is the default.
-    expect(googleDetail()).toBe('Me@Work.com (default): Gmail ready; me@gmail.com: Gmail ready')
+    expect(googleDetail()).toBe('Me@Work.com (default): Gmail ready; me@mail.example.com: Gmail ready')
   })
 
   it('says none of its accounts is here, not that nobody is signed in', () => {
@@ -43,9 +43,9 @@ describe('roan bot connectors, Google', () => {
   })
 
   it('marks no default when the computer’s is unreadable and several are chosen', () => {
-    const detail = googleRow(['me@work.com', 'me@gmail.com'], undefined, {
+    const detail = googleRow(['me@work.com', 'me@mail.example.com'], undefined, {
       unreadable: 'Keychain denied.'
     })?.detail
-    expect(detail).toBe('Me@Work.com: Gmail ready; me@gmail.com: Gmail ready')
+    expect(detail).toBe('Me@Work.com: Gmail ready; me@mail.example.com: Gmail ready')
   })
 })

@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 
 from common.executor_limits import PROVIDER_FAULTS
 from server import continuation, fixed_admission, site_plan, source_policy, startup, task_models, worker_admission
-from server import i18n, lease_evidence, own_dispatch, settlement_admission
+from server import i18n, isolation, lease_evidence, own_dispatch, settlement_admission
 
 PARENT_STATUS = {**continuation.STATUS_ZH, "leased": "准备中", "running": "运行中", "failed": "失败"}
 
@@ -26,6 +26,7 @@ TEXT = {
     "workbench_upgrade": "工位程序版本过旧，无法保留本地进度。升级后将自动继续。",
     "workbench_stranded": continuation.STRANDED,
     "local_snapshot_unsupported": "等待支持本地项目快照的工位",
+    "workspace_unsupported": "等待支持 ROAN IDE 本地项目的工位",
     "checkout_unsupported": "等待支持指定检出范围的工位",
     "branch_repair_unsupported": "等待支持独立分支补救验证的合规工位（branch_repair）",
     "parent_not_delivered": "前序任务缺少已推送的代码提交，无法继续",
@@ -70,7 +71,7 @@ CAPABILITY_MISSING = "capability_missing"
 NOT_TRANSFERABLE = "not_transferable"
 SUBSCRIPTION_FULL = "subscription_full"
 CAPABILITY_BLOCKS = {"workbench_upgrade", "branch_repair_unsupported", "checkout_unsupported", "append_unsupported",
-                     "local_snapshot_unsupported"}
+                     "local_snapshot_unsupported", "workspace_unsupported"}
 CAPABILITY_CODES = CAPABILITY_BLOCKS | {
     "no_matching_executor", *FAULTS, *fixed_admission.TEXT}
 CAPACITY_CODES = {"pinned_worker_busy", "memory_short", "memory_pressure", "slots_full", "heavy_cap_full", "project_concurrency",
@@ -205,7 +206,8 @@ def redact_history(events):
             event["queue_position"] = None
         if event.get("type") == "waiting":
             for field in ("worker_id", "running_task_id", "ahead", "reserved_for", "wait_reason_text"):
-                if field == "wait_reason_text" and (event.get("reason") or "").startswith("own_"):
+                if field == "wait_reason_text" and ((event.get("reason") or "").startswith("own_")
+                                                    or event.get(field) == TEXT["sandbox_unavailable"]):
                     continue
                 if field in event:
                     event[field] = None
@@ -393,6 +395,8 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
                 continue
             if needs_prep and not s.has_feature(w, "prep"):
                 continue
+            if t.get("internal_job") == "answer" and not s.has_feature(w, s.merge_execution.FEATURE):
+                continue
             if not s.repair_supported(t, w):
                 continue
             if not task_models.worker_ok(s, t, w):   # same rule as the lease
@@ -430,7 +434,8 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
                 continue
             if block := s.placement_block(t, w):
                 excluded.add(block)
-                meta["notes"][wid] = TEXT[block]
+                if block != "sandbox_unavailable":
+                    meta["notes"][wid] = TEXT[block]
                 continue
             offers = {a: source_policy.choose(t, w, a) for a in adapters}
             via = {a: p.channel for a, p in offers.items() if p.ok and p.channel}
@@ -550,6 +555,10 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
         if outcomes.keys() == {"site_limit"}:
             return "site_limit", None, {"awaiting": []}
         outcomes.pop("site_limit", None)
+        if not outcomes and ("sandbox_unavailable" in excluded or (
+                isolation.protected_job(t) and all(s.sandbox_failed(w) for w in online_by_id.values()))):
+            # One actionable message, without repeating it for every excluded worker.
+            return "sandbox_unavailable", None, {"awaiting": []}
         if not outcomes and excluded:
             if "append_unsupported" in excluded:
                 return "append_unsupported", None, meta
@@ -560,6 +569,8 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
                 fixed.discard("prep_disk_full")
             if len(fixed) == 1:
                 return next(iter(fixed)), None, meta
+            if "merge_disk_low" in fixed:
+                return "merge_disk_low", None, meta
             # Low disk and a missing heartbeat are both build restrictions.
             return ("both_excluded" if "failover_excluded" in fixed else "build_disk_pending"), None, meta
         if not outcomes and len(faults) == 1:
@@ -567,7 +578,8 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
         if startup.FAULT in faults and "awaiting_lease" not in outcomes:
             return "multiple_blockers", target, meta
         if not outcomes and not protocol_available and s.checkout_features(t):
-            return ("local_snapshot_unsupported" if t.get("local_snapshot") else "checkout_unsupported"), None, meta
+            return ("local_snapshot_unsupported" if t.get("local_snapshot") else
+                    "workspace_unsupported" if t.get("workspace_spec") else "checkout_unsupported"), None, meta
         if not outcomes and t.get("branch_repair") and not protocol_available:
             return "branch_repair_unsupported", None, meta
         if not outcomes:

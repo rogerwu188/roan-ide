@@ -137,7 +137,9 @@ function WebhookCardBody({
   refreshError: WebhookErrorCode | null
   bot: Bot
 }): React.JSX.Element {
-  const say = sayWith(useTranslate())
+  const t = useTranslate()
+  const site = summary.url.endsWith('/v1/hooks')
+  const say = sayWith(t)
   const [secretOpen, setSecretOpen] = useState(false)
   const keyScope = useWebhookKeyScope(target, summary)
   const actions = useWebhookActions(target, summary, bot.name)
@@ -166,28 +168,48 @@ function WebhookCardBody({
       />
       <div className="mt-1.5 flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
-          {view.sampleNote}
+          {site
+            ? summary.adapter === 'standard'
+              ? t('siteHook.generic', 'Custom webhook')
+              : summary.adapter === 'github'
+                ? 'GitHub'
+                : 'Linear'
+            : view.sampleNote}
         </span>
         <span className="-mr-1.5 flex shrink-0 items-center gap-0.5">
           <Button
             variant="ghost"
             size="xs"
-            disabled={!view.secret.enabled}
+            disabled={!view.secret.enabled || (site && !summary.siteAdapters?.length)}
             onClick={() => setSecretOpen(true)}
           >
-            {view.secret.label}
+            {site ? t('siteHook.sender', 'Sender and signing key') : view.secret.label}
           </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={!view.sample.enabled}
-            onClick={actions.sendSample}
-          >
-            {view.sample.label}
-          </Button>
+          {site ? (
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={!view.hostReady || actions.busy}
+              onClick={() => actions.setPaused(summary.state !== 'paused')}
+            >
+              {summary.state === 'paused'
+                ? t('bots.webhooks.resume', 'Resume')
+                : t('bots.webhooks.pause', 'Pause')}
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={!view.sample.enabled}
+              onClick={actions.sendSample}
+            >
+              {view.sample.label}
+            </Button>
+          )}
         </span>
       </div>
       <WebhookSecretDialog
+        key={keyScope + '-secret'}
         target={target}
         summary={summary}
         botName={bot.name}

@@ -1,6 +1,21 @@
 import type { RuntimeClientTarget } from '../../../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { StructuredAgentSessionReadOwner } from './structured-agent-session-read-owner-contract'
 
+// Empty worktree tabs can outlive their reader before a host has saved the first message.
+const emptyWorktreeChats = new Set<string>()
+
+export function rememberEmptyWorktreeChat(sessionId: string): void {
+  emptyWorktreeChats.add(sessionId)
+}
+
+export function isEmptyWorktreeChat(sessionId: string): boolean {
+  return emptyWorktreeChats.has(sessionId)
+}
+
+export function forgetEmptyWorktreeChat(sessionId: string): void {
+  emptyWorktreeChats.delete(sessionId)
+}
+
 const owners = new Map<string, StructuredAgentSessionReadOwner>()
 // Why: reopening a chat soon after its view was released paints this kept transcript at once and resumes from its
 // cursor, instead of re-reading history behind a spinner. Only the newest few are kept, so memory stays bounded.
@@ -31,6 +46,7 @@ export function retireStructuredAgentSessionReadOwner(
   target: RuntimeClientTarget | null,
   unroutableHost = ''
 ): void {
+  forgetEmptyWorktreeChat(sessionId)
   const key = structuredReadOwnerKey(sessionId, target, unroutableHost)
   const owner = owners.get(key)
   owners.delete(key)
@@ -205,6 +221,7 @@ export function resetStructuredAgentSessionReadOwnersForTests(): void {
   for (const owner of owners.values()) {
     owner.dispose()
   }
+  emptyWorktreeChats.clear()
   owners.clear()
   released.clear()
 }

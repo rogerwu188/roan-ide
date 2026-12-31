@@ -1,12 +1,9 @@
 import { satisfies } from 'semver'
-import { translateMain } from '../i18n/main-translate'
 import type {
   RoanCreateProjectOptions,
   RoanEventsResponse,
   RoanProjectOption,
   RoanReceiptEvent,
-  RoanSubmitInput,
-  RoanSubmitResult,
   RoanTask,
   RoanTaskDetail,
   RoanTaskEvent,
@@ -15,17 +12,14 @@ import type {
   RoanWorker,
   RoanWorkersResponse
 } from '../../shared/roan/types'
-import { loadRoanKey } from './roan-keychain'
-import { roanBaseUrl, roanRequest, currentReviewOwner, type RoanResponse } from './roan-http'
+import { roanRequest, type RoanResponse } from './roan-http'
+import type { RoanModelsResponse } from '../../shared/roan/task-model'
+import type { PoolAccount } from './roan-submit-task'
+export { submitTask } from './roan-submit-task'
 export * from './roan-http'
-import { taskRepositoryFields } from '../../shared/roan/task-repository'
-import { taskModelBody, type RoanModelsResponse } from '../../shared/roan/task-model'
-import {
-  ATTACHMENT_ID_RE,
-  MAX_DRAFT_FILES,
-  checkAttachmentsForSubmit,
-  markDraftSubmitted
-} from './roan-chat-drafts'
+
+/** 调度中心签发的上传方式：一次 PUT，或分片（每片再申请地址）。 */
+export * from './roan-attachment-client'
 
 export async function listProjects(): Promise<RoanResponse<{ projects: RoanProjectOption[] }>> {
   return roanRequest<{ projects: RoanProjectOption[] }>('GET', '/v1/projects')
@@ -38,6 +32,17 @@ export async function supportsDispatchTools(): Promise<boolean> {
   })
   const version = res.data?.version
   return res.ok && typeof version === 'string' && satisfies(version, '>=0.5.100')
+}
+
+/**
+ * 本地代码能力：GET /v1/me/workspace（docs/ide-workspace.md）。旧站点没有此接口，返回 404。
+ * available 为 false 时仍可提交，任务会排队，所以不据此拦截。
+ */
+export async function workspaceSupport(
+  cred: { baseUrl: string; key: string },
+  project?: string
+): Promise<RoanResponse<{ version?: number; max_bytes?: number }>> {
+  return roanRequest('GET', '/v1/me/workspace', { ...cred, query: { project } })
 }
 
 /**
@@ -67,171 +72,6 @@ export async function addProjectRepo(
   )
 }
 
-/** 派单：写死调用 POST /v1/tasks，不经过本机 AI。 */
-export async function submitTask(input: RoanSubmitInput): Promise<RoanSubmitResult> {
-  const baseUrl = roanBaseUrl()
-  const keyInfo = await loadRoanKey(baseUrl)
-  if (!keyInfo.key) {
-    return {
-      ok: false,
-      errorCode: 'ROAN_NOT_LOGGED_IN',
-      errorMsg: translateMain('roan.signInToROANOSFirst', 'Sign in to ROAN OS first')
-    }
-  }
-  if (input.expectedOwner !== undefined) {
-    const owner = input.expectedOwner && (await currentReviewOwner(baseUrl, keyInfo))
-    if (!owner) {
-      return {
-        ok: false,
-        errorCode: 'ROAN_ACCOUNT_UNVERIFIED',
-        errorMsg: translateMain(
-          'roan.cantVerifyTheCurrentAccountRightNow',
-          'Can’t verify the current account right now'
-        )
-      }
-    }
-    if (owner !== input.expectedOwner) {
-      return {
-        ok: false,
-        errorCode: 'ROAN_ACCOUNT_CHANGED',
-        errorMsg: translateMain(
-          'roan.accountChangedReopenTheTask',
-          'Account changed. Reopen the task.'
-        )
-      }
-    }
-  }
-  if (!input.prompt?.trim()) {
-    return {
-      ok: false,
-      errorCode: 'EMPTY_PROMPT',
-      errorMsg: translateMain('roan.enterATaskDescription', 'Enter a task description')
-    }
-  }
-  let attachmentIds: string[] = []
-  let attachmentDraft: string | undefined
-  if (input.attachments !== undefined) {
-    if (
-      !Array.isArray(input.attachments) ||
-      input.attachments.length > MAX_DRAFT_FILES ||
-      input.attachments.some((id) => typeof id !== 'string' || !ATTACHMENT_ID_RE.test(id))
-    ) {
-      return {
-        ok: false,
-        errorCode: 'BAD_ATTACHMENTS',
-        errorMsg: translateMain(
-          'roan.invalidAttachmentListAddTheAttachmentsAgain',
-          'Invalid attachment list. Add the attachments again.'
-        )
-      }
-    }
-    attachmentIds = [...new Set(input.attachments)]
-  }
-  if (attachmentIds.length) {
-    // 附件只认本机本账号本项目上传过的草稿：换账号、切项目、误传 ID 都在发单前拦下。
-    const owner =
-      input.expectedOwner !== undefined
-        ? input.expectedOwner
-        : await currentReviewOwner(baseUrl, keyInfo)
-    if (!owner) {
-      return {
-        ok: false,
-        errorCode: 'ROAN_ACCOUNT_UNVERIFIED',
-        errorMsg: translateMain(
-          'roan.cantVerifyTheCurrentAccountRightNow',
-          'Can’t verify the current account right now'
-        )
-      }
-    }
-    const checked = checkAttachmentsForSubmit(attachmentIds, {
-      baseUrl,
-      owner,
-      project: input.project?.trim() ?? ''
-    })
-    if (!checked.ok) {
-      return { ok: false, errorCode: checked.errorCode, errorMsg: checked.errorMsg }
-    }
-    attachmentDraft = checked.draftId
-  }
-  const repository = taskRepositoryFields(input)
-  if (!repository) {
-    return {
-      ok: false,
-      errorCode: 'BAD_REPO',
-      errorMsg: translateMain(
-        'roan.enterAGitHubOwnerNameOrAClone',
-        'Enter a GitHub owner/name or a clone URL without credentials'
-      )
-    }
-  }
-  const body: Record<string, unknown> = {
-    ...repository,
-    prompt: input.prompt,
-    client: 'desktop',
-    client_app: 'ROAN IDE',
-    source: 'api'
-  }
-  if (input.title?.trim()) {
-    body.title = input.title.trim()
-  }
-  if (input.project?.trim()) {
-    body.project = input.project.trim()
-  }
-  if (input.continueFrom?.trim()) {
-    body.continue_from = input.continueFrom.trim()
-    if (input.appendIfActive === true) {
-      body.append_if_active = true
-    }
-  } else if (body.project && typeof input.allowDispatchTools === 'boolean') {
-    body.allow_dispatch_tools = input.allowDispatchTools
-  }
-  if (input.idempotencyKey?.trim()) {
-    body.idempotency_key = input.idempotencyKey.trim()
-  }
-  if (attachmentIds.length) {
-    body.attachments = attachmentIds
-  }
-  Object.assign(body, taskModelBody(input))
-
-  type Submission = RoanTaskDetail & Pick<RoanSubmitResult, 'created' | 'appended' | 'addition'>
-  const res = await roanRequest<Submission>('POST', '/v1/tasks', {
-    baseUrl,
-    key: keyInfo.key,
-    body
-  })
-  if (!res.ok) {
-    return {
-      ok: false,
-      errorCode: res.errorCode,
-      errorMsg: res.errorMsg,
-      projects: res.projects,
-      status: res.status
-    }
-  }
-  const data = res.data
-  if (!data?.id) {
-    return {
-      ok: false,
-      errorCode: 'INVALID_TASK',
-      errorMsg: translateMain(
-        'roan.deliveryNotConfirmedTryAgain',
-        'Delivery not confirmed. Try again.'
-      )
-    }
-  }
-  if (attachmentDraft) {
-    markDraftSubmitted(attachmentDraft)
-  }
-  const { appended, addition, ...task } = data
-  return {
-    ok: true,
-    task,
-    created: appended !== true && data.created !== false,
-    appended: appended === true,
-    ...(appended === true ? { addition } : {})
-  }
-}
-
 export async function listTasks(
   options: RoanTaskListOptions = {}
 ): Promise<RoanResponse<RoanTaskListResponse>> {
@@ -245,8 +85,8 @@ export async function listTasks(
   })
 }
 
-export async function getTask(taskId: string): Promise<RoanResponse<RoanTaskDetail>> {
-  return roanRequest<RoanTaskDetail>('GET', `/v1/tasks/${encodeURIComponent(taskId)}`)
+export function getTask(taskId: string, account?: PoolAccount) {
+  return roanRequest<RoanTaskDetail>('GET', `/v1/tasks/${encodeURIComponent(taskId)}`, account)
 }
 
 /** 回执/指令流：GET /v1/events（个人密钥的回执页）。 */
@@ -271,8 +111,8 @@ export async function getTaskEvents(
 }
 
 /** 可选模型：GET /v1/models（旧调度中心没有此接口，调用方按失败处理即可）。 */
-export async function listModels(): Promise<RoanResponse<RoanModelsResponse>> {
-  return roanRequest<RoanModelsResponse>('GET', '/v1/models')
+export async function listModels(account?: PoolAccount): Promise<RoanResponse<RoanModelsResponse>> {
+  return roanRequest<RoanModelsResponse>('GET', '/v1/models', account)
 }
 
 /** 算力池只读视图：GET /v1/workers。 */
@@ -280,8 +120,9 @@ export async function listWorkers(): Promise<RoanResponse<RoanWorkersResponse>> 
   return roanRequest<RoanWorkersResponse>('GET', '/v1/workers')
 }
 
-export async function cancelTask(taskId: string): Promise<RoanResponse<RoanTask>> {
+export function cancelTask(taskId: string, account?: PoolAccount) {
   return roanRequest<RoanTask>('POST', `/v1/tasks/${encodeURIComponent(taskId)}/cancel`, {
+    ...account,
     body: {}
   })
 }
@@ -315,6 +156,3 @@ export async function exchangeConnectCode(
     body: { code }
   })
 }
-
-/** 调度中心签发的上传方式：一次 PUT，或分片（每片再申请地址）。 */
-export * from './roan-attachment-client'

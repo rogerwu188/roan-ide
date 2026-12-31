@@ -1,3 +1,4 @@
+import { SKILL_RELEASE_NOTES_MAX_LENGTH } from '../../../shared/skills/sharing/skill-cloud-contract'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import { SkillDiscoveryTargetSchema } from '../../../shared/skills/discovery/skills'
@@ -19,7 +20,7 @@ export const skillSharePublishIpcSchema = lazyZodSchema(() =>
   z
     .object({
       preparationId: z.string().uuid(),
-      releaseNotes: z.string().max(10_000)
+      releaseNotes: z.string().max(SKILL_RELEASE_NOTES_MAX_LENGTH)
     })
     .strict()
 )

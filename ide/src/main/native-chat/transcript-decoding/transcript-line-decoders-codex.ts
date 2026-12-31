@@ -7,8 +7,14 @@ import { NATIVE_CHAT_NOTICE_COPY } from '../../../shared/native-chat/transcript/
 import { asRecord } from '../../ai-vault/parsing/session-record-fields'
 import { extractString } from '../../../shared/text/trimmed-string'
 import { parseJsonObject } from '../../ai-vault/parsing/session-json-object'
+import { isHiddenContextOpening } from '../../ai-vault/parsing/session-scanner-text-normalization'
+import { codexUserRequestContent } from '../../ai-vault/scanners/codex/session-scanner-codex-request-text'
 import { timestampMs } from '../../ai-vault/parsing/session-record-time'
-import { claudeContentBlocks, toolResultOutput } from './transcript-record-blocks'
+import {
+  claudeContentBlocks,
+  codexTurnItemBlocks,
+  toolResultOutput
+} from './transcript-record-blocks'
 import { CODEX_EVENT_TURN_ABORTED } from './transcript-turn-markers'
 import { codexRolloutItem } from '../../codex/history/rollouts/codex-rollout-item-projection'
 import { codexImageItemBody } from '../../codex/structured/items/codex-image-item-translation'
@@ -57,6 +63,38 @@ export function decodeCodexTranscriptLine(
     return codexEventMessage(payload, baseId, timestamp, options?.historyImport === true)
   }
   return null
+}
+
+// Old rollouts can have only Responses API blocks. Use these as a fallback
+// during import, never exposing model context as a prompt from the person.
+export function legacyCodexResponse(
+  record: Record<string, unknown> | null,
+  fallbackId: string
+): NativeChatMessage | null {
+  if (record?.type !== 'response_item') {
+    return null
+  }
+  const payload = asRecord(record.payload)
+  if (payload?.type !== 'message') {
+    return null
+  }
+  const message = codexUnwrappedResponseItem(
+    payload.role === 'user'
+      ? { ...payload, content: codexUserRequestContent(payload.content) }
+      : payload,
+    extractString(payload.id) ?? fallbackId,
+    parseTimestamp(record.timestamp)
+  )
+  if (message?.role !== 'user') {
+    return message
+  }
+  const blocks = message.blocks.filter(
+    (block) =>
+      block.type !== 'text' ||
+      (!isHiddenContextOpening(block.text, 0) &&
+        !/^<(?:environment_context|user_instructions|turn_aborted)>/i.test(block.text))
+  )
+  return blocks.length ? { ...message, blocks } : null
 }
 
 function codexUnwrappedResponseItem(
@@ -238,45 +276,6 @@ function codexCompactionMarker(id: string, timestamp: number | null): NativeChat
     timestamp,
     source: 'transcript'
   }
-}
-
-function codexTurnItemBlocks(content: unknown): NativeChatBlock[] {
-  if (!Array.isArray(content)) {
-    return []
-  }
-  const blocks: NativeChatBlock[] = []
-  for (const value of content) {
-    const item = asRecord(value)
-    if (!item) {
-      continue
-    }
-    if (
-      item.type === 'text' ||
-      item.type === 'Text' ||
-      item.type === 'input_text' ||
-      item.type === 'output_text'
-    ) {
-      const text = extractString(item.text)
-      if (text) {
-        blocks.push({ type: 'text', text })
-      }
-      continue
-    }
-    if (item.type === 'image' || item.type === 'Image' || item.type === 'input_image') {
-      const url = extractString(item.image_url) ?? extractString(item.url)
-      if (url) {
-        blocks.push({ type: 'image-ref', url })
-      }
-      continue
-    }
-    if (item.type === 'local_image' || item.type === 'LocalImage') {
-      const path = extractString(item.path)
-      if (path) {
-        blocks.push({ type: 'image-ref', path })
-      }
-    }
-  }
-  return blocks
 }
 
 /** Preserve raw argument shape for all consumers; callers needing structure decode it themselves. */

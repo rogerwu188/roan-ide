@@ -1,4 +1,5 @@
-import { structuredAgentSessionDraftScopeKey } from '../drafts/native-chat-draft-scope'
+import { canRunRoanNative } from '../../../../../shared/roan/execution-policy'
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import {
   useCallback,
@@ -100,12 +101,12 @@ export function NativeChatUsageLimitActionsProvider({
   const canSwitchAccount = recovery.canSwitchAccount
   const active = view.usageLimitTurnItemId !== null
   const hasUsageLimitStop = active || view.usageLimitCut != null
-  // NativeExecutionArea offers the scoped pool handoff above this card on desktop.
-  const poolHandoff = !isWebClientLocation() && Boolean(window.api?.roan)
+  const { status } = useRoanAuth()
+  const allowPersonal = isWebClientLocation() || !window.api?.roan || canRunRoanNative(status)
   const switchProvider = isAutomaticAccountSwitchProvider(pane.agent) ? pane.agent : null
   const canAutoSwitch = useLocalSwitchableAccountEvidence({
     enabled:
-      !poolHandoff &&
+      allowPersonal &&
       hasUsageLimitStop &&
       pane.isVisible &&
       pane.target.kind === 'local' &&
@@ -150,7 +151,6 @@ export function NativeChatUsageLimitActionsProvider({
   } | null>(null)
   const request = prepared?.key === intentKey ? prepared.request : null
   const canHandOff =
-    !poolHandoff &&
     hasUsageLimitStop &&
     pane.isVisible &&
     recovery.epoch &&
@@ -174,7 +174,7 @@ export function NativeChatUsageLimitActionsProvider({
     [active, pane.sessionId, pane.target]
   )
   const account = useMemo<ReactNode>(() => {
-    if (poolHandoff) {
+    if (!allowPersonal) {
       return null
     }
     if (
@@ -224,7 +224,7 @@ export function NativeChatUsageLimitActionsProvider({
     canSwitchAccount,
     hasUsageLimitStop,
     hostId,
-    poolHandoff,
+    allowPersonal,
     pane.agent,
     pane.isVisible,
     pane.target,
@@ -310,7 +310,7 @@ export function NativeChatUsageLimitActionsProvider({
       showAutoSwitchLabel: pane.agent === 'codex',
       disabled,
       preparing: handOffPreparing,
-      ...(canHandOff || (!poolHandoff && loading && isTuiAgent(pane.agent))
+      ...(canHandOff || (loading && isTuiAgent(pane.agent))
         ? {
             handOff: () => {
               void openHandOff()
@@ -326,7 +326,6 @@ export function NativeChatUsageLimitActionsProvider({
       handOffPreparing,
       loading,
       openHandOff,
-      poolHandoff,
       pane.agent
     ]
   )
@@ -347,17 +346,6 @@ export function NativeChatUsageLimitActionsProvider({
       <NativeChatRoanStopContext.Provider value={stopView}>
         <NativeChatDock
           shown={dock.shown}
-          execution={{
-            agent: pane.agent,
-            scope: structuredAgentSessionDraftScopeKey(pane.sessionId),
-            worktreeId: directory?.worktreeId,
-            messages,
-            accountBlocked: hasUsageLimitStop,
-            hostId,
-            hostLabel: view.hostLabel,
-            wslDistro: view.wslDistro,
-            worktreePath: directory?.worktreePath
-          }}
           active={pane.isVisible}
           keepFloatingTerminalTriggerClear={pane.isVisible}
         >

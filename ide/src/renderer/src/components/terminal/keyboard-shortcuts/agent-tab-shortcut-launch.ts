@@ -1,7 +1,5 @@
+import { hasAgentAccess, requestAgentAccess } from '@/components/roan/roan-agent-access'
 import { toast } from 'sonner'
-import { canRunRoanNative } from '../../../../../shared/roan/execution-policy'
-import { getRoanAuthState } from '@/components/roan/roan-auth-state'
-import { roanUi } from '@/components/roan/roan-ui-state'
 import { launchAgentInNewTabWithOutcome } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab'
 
 import { createNonSecureContextUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
@@ -37,11 +35,12 @@ export function launchAgentTabShortcut(
   { agent, pendingAgent }: Pick<TerminalAgentTabShortcut, 'agent' | 'pendingAgent'>,
   isTargetCurrent: () => boolean
 ): void {
-  if (
-    (!agent && !pendingAgent && window.api?.roan) ||
-    !canRunRoanNative(getRoanAuthState().status)
-  ) {
-    roanUi.openPool({ worktreeId })
+  if (!hasAgentAccess()) {
+    void requestAgentAccess().then((allowed) => {
+      if (allowed && isTargetCurrent()) {
+        launchAgentTabShortcut(worktreeId, { agent, pendingAgent }, isTargetCurrent)
+      }
+    })
     return
   }
   const context = captureAgentTabLaunchContext(worktreeId)
@@ -61,7 +60,7 @@ export function launchAgentTabShortcut(
       toast.message(
         translate(
           'auto.components.Terminal.5b2c1a9e44',
-          'No agent CLI detected — install one or pick a default agent in Settings.'
+          'No agent is available. Choose a default agent in Settings.'
         )
       )
     }

@@ -137,24 +137,42 @@ def run(adapter: str, mode: str) -> dict:
 
 
 def test_same_command() -> None:
+    before = os.environ.get("AGENT_RUNTIME_TRUST_MODE")
+    try:
+        for mode in ("internal", "sandbox"):
+            os.environ["AGENT_RUNTIME_TRUST_MODE"] = mode
+            same_command(mode == "internal")
+    finally:
+        os.environ.pop("AGENT_RUNTIME_TRUST_MODE")
+        if before is not None:
+            os.environ["AGENT_RUNTIME_TRUST_MODE"] = before
+    assert probe.command("no_such_adapter") is None
+
+
+def same_command(full: bool) -> None:
     for name in ("claude_code", "codex"):
         r = run(name, "ok")
         assert r["health"] == "ok", r
         seen = json.loads(SEEN.read_text())
         # the probe left nothing behind (checked before this test builds a task command of its own to compare)
         assert not list((TMP / "work" / ".ar-meta").glob("ar-probe-*")) and not list((TMP / "work").glob("ar-probe-*"))
-        task_cmd = ADAPTERS[name](None).command(seen["cwd"], None)[1:]
+        task = ADAPTERS[name](None)
+        task.trusted = full         # what worker/main.py gives an order of a project with the default setting
+        task_cmd = task.command(seen["cwd"], None)[1:]
         for f in (TMP / "work" / ".ar-meta").glob("ar-probe-*"):   # what that call wrote (the task's settings file)
             f.unlink()
         extra = ["--max-turns", "1"] if name == "claude_code" else []
         assert seen["argv"] == task_cmd + extra, (seen["argv"], task_cmd)
+        # full access: nothing of a sandbox is asked for. A machine set to the sandbox is checked in it, as before
+        assert (("--dangerously-skip-permissions" if name == "claude_code" else "danger-full-access") in seen["argv"]) is full
+        assert not full or not {"--settings", "acceptEdits", "workspace-write"} & set(seen["argv"])
+        assert not full or not any("sandbox_workspace_write" in a or "permissions." in a for a in seen["argv"])
         assert "--model" not in seen["argv"] and "haiku" not in seen["argv"] and "read-only" not in seen["argv"]
         # the task's environment: the gateway and the key the worker runs with
         assert seen["env"]["ANTHROPIC_BASE_URL"] == "https://gateway.example.invalid" and seen["env"]["ANTHROPIC_API_KEY"]
         assert Path(seen["cwd"]).parent == TMP / "work" and not Path(seen["cwd"]).exists()
-    assert probe.command("no_such_adapter") is None
     print("probe = the real task's command from the adapter itself (+ --max-turns 1 for claude), no model of its own, "
-          "no read-only sandbox; same environment (gateway, key); nothing left behind")
+          f"{'full access' if full else 'sandbox'}; same environment (gateway, key); nothing left behind")
 
 
 def test_verdicts() -> None:
@@ -246,8 +264,8 @@ screen_reader_detection_done = true
             finally:
                 if parse == "lines":
                     builtins.__import__ = real
-            assert c["model_provider"] == "hops" and c["providers"]["hops"]["name"] == "TeamRelay" and\
-                c["providers"]["hops"]["base_url"].startswith("https://user:pw-not-real@api.relay.example.com") and\
+            assert c["model_provider"] == "hops" and c["providers"]["hops"]["name"] == "TeamRelay" and \
+                c["providers"]["hops"]["base_url"].startswith("https://user:pw-not-real@api.relay.example.com") and \
                 c["providers"]["hops"]["env_key"] == "HOPS_API_KEY", (parse, c)
         # the built-in provider sent elsewhere by OPENAI_BASE_URL: also a relay; to the official address: API
         conf.write_text('model = "gpt-6.2-sol"\n')

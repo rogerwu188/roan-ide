@@ -52,7 +52,9 @@ function verifyPackagedDaemonEntryBoots(resourcesDir, options = {}) {
   console.log('[verify-packaged-daemon-entry] OK — packaged daemon-entry loads under plain Node')
 }
 
-const TERMINAL_HOST_BOOT_TIMEOUT_MS = 20_000
+// A freshly signed x64 host is translated on its first start, which can take over 20 s on a busy build machine.
+const TERMINAL_HOST_BOOT_TIMEOUT_MS = 90_000
+const TERMINAL_HOST_BOOT_ATTEMPTS = 2
 // Arithmetic so the shell echoing the typed command cannot satisfy the check.
 const TERMINAL_HOST_BOOT_COMMAND = 'echo "OK $((6*7))" && exit'
 const TERMINAL_HOST_BOOT_OUTPUT = 'OK 42'
@@ -253,7 +255,18 @@ async function runTerminalHostRoundTrip({
 }
 
 // Probe helper’s own Node/node-pty round trip under release hardened runtime to exercise allow-jit and same-team library validation before notarization.
-async function verifyPackagedMacTerminalHostBoots(appPath, { arch, required }) {
+async function verifyPackagedMacTerminalHostBoots(appPath, options) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await bootPackagedMacTerminalHost(appPath, options)
+    } catch (error) {
+      if (attempt >= TERMINAL_HOST_BOOT_ATTEMPTS) throw error
+      console.warn(`${error.message}\n[verify-packaged-daemon-entry] trying once more`)
+    }
+  }
+}
+
+async function bootPackagedMacTerminalHost(appPath, { arch, required }) {
   const paths = macTerminalHostPaths(appPath)
   const prefix = macCommandPrefixForArch(arch)
   if (!prefix) {

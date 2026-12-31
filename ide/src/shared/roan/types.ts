@@ -137,11 +137,56 @@ export type RoanSubmitInput = {
   cwd?: string
   /** 已通过 uploadChatAttachment 上传的附件 ID（同一草稿）；不传或空数组时与纯文本提交一致。 */
   attachments?: string[]
+  /** 随任务发送的本地代码快照（prepareWorkspace 的返回）。 */
+  workspace?: RoanWorkspaceInput
+  /** 指定执行器；续写时沿用上一个任务的执行器。 */
+  adapter?: 'claude_code' | 'codex'
   /** 可选：指定模型（POST /v1/tasks model）；不传时按机器默认。 */
   model?: string
   /** 可选：推理强度（reasoning_effort，只对 Codex 生效）。 */
   reasoningEffort?: string
 }
+
+/** POST /v1/tasks 的 workspace：git bundle 附件，引用 refs/roan/workspace。 */
+export type RoanWorkspaceInput = {
+  attachment_id: string
+  head: string
+  branch: string
+  repo: string | null
+}
+
+export type RoanWorkspaceConflict = {
+  path: string
+  /** 结果里那一份的保存位置；结果删除了该文件时为 null。 */
+  copy: string | null
+}
+
+export type RoanWorkspaceApplied = { files: number; conflicts: RoanWorkspaceConflict[] }
+
+export type RoanPrepareWorkspaceInput = {
+  expectedOwner: string
+  project: string
+  worktreePath: string
+  /** 站点能取到的仓库地址；没有时带全部历史。 */
+  repo?: string
+  draftId?: string
+}
+
+export type RoanPrepareWorkspaceResult = RoanChatResult & {
+  workspace?: RoanWorkspaceInput
+  draftId?: string
+}
+
+export type RoanApplyWorkspaceInput = {
+  expectedOwner: string
+  project: string
+  taskId: string
+  worktreePath: string
+  /** 只查以前的写入结果，不写文件；没写过时 applied 为空。 */
+  readOnly?: boolean
+}
+
+export type RoanApplyWorkspaceResult = RoanChatResult & { applied?: RoanWorkspaceApplied }
 
 /** 对话附件上传：字节由渲染层读取后交给主进程，主进程申请、直传、确认，返回附件 ID 与草稿 ID。 */
 export type RoanChatAttachmentUploadInput = {
@@ -335,6 +380,14 @@ export type RoanApi = RoanAuthApi &
   RoanProjectApi & {
     repoInfo(cwd: string): Promise<RoanRepoInfo>
     submitTask(input: RoanSubmitInput): Promise<RoanSubmitResult>
+    /** 建项目前先问站点和文件夹是否可用；站点不支持时返回 WORKSPACE_UNSUPPORTED。 */
+    checkWorkspace(
+      input: Pick<RoanPrepareWorkspaceInput, 'expectedOwner' | 'worktreePath'>
+    ): Promise<RoanChatResult>
+    /** 把工作树快照上传成附件。 */
+    prepareWorkspace(input: RoanPrepareWorkspaceInput): Promise<RoanPrepareWorkspaceResult>
+    /** 把任务结果写进工作树；同一份结果只写一次。 */
+    applyWorkspace(input: RoanApplyWorkspaceInput): Promise<RoanApplyWorkspaceResult>
     /** 上传一个对话附件到（新建或已有）草稿；旧版主进程没有此方法。 */
     uploadChatAttachment?(
       input: RoanChatAttachmentUploadInput

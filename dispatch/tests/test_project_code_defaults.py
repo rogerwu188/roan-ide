@@ -19,7 +19,7 @@ def prefs(c, name, auth=ADMIN, **body):
     return c.patch(f"/v1/projects/{name}/prefs", headers=auth, json=body)
 
 
-def setup(c, name="mx", repos=("acme/app",), base="ar-release", push=True, repo=None):
+def setup(c, name="mx", repos=("acme/app",), base="release", push=True, repo=None):
     """repo None: the only associated repository as the default (none with several)."""
     repo = (repos[0] if len(repos) == 1 else "") if repo is None else repo
     p = create(c, name)
@@ -43,14 +43,14 @@ def test_defaults_fill_missing(runtime):
     name = setup(c)
     # task_type given
     t = send(c, project=name, task_type="coding")
-    assert fields(t) == ("acme/app", "ar-release", "1", D, D, D)
+    assert fields(t) == ("acme/app", "release", "1", D, D, D)
     assert t["task_type"] == "coding"
     # automatic classification (no task_type, a coding title)
     t = send(c, project=name, title="修复派单 bug")
-    assert fields(t) == ("acme/app", "ar-release", "1", D, D, D)
+    assert fields(t) == ("acme/app", "release", "1", D, D, D)
     # stored as given back
     row = s.get_task(t["id"])
-    assert (row["repo"], row["base_ref"], row["push"], row["repo_from"]) == ("acme/app", "ar-release", "1", D)
+    assert (row["repo"], row["base_ref"], row["push"], row["repo_from"]) == ("acme/app", "release", "1", D)
 
 
 def test_explicit_always_wins(runtime):
@@ -60,7 +60,7 @@ def test_explicit_always_wins(runtime):
     assert fields(t) == ("acme/app", "feature/x", "topic/y", "explicit", "explicit", "explicit")
     # explicit push=false: no push, and it says so
     t = send(c, project=name, task_type="coding", push=False)
-    assert fields(t) == ("acme/app", "ar-release", None, D, D, "explicit")
+    assert fields(t) == ("acme/app", "release", None, D, D, "explicit")
     # Explicit values cannot select a repository outside this project.
     r = c.post("/v1/tasks", headers=ADMIN, json={"prompt": "修改", "project": name, "repo": "acme/other"})
     assert r.status_code == 403 and r.json()["error_code"] == "REPO_NOT_ASSOCIATED"
@@ -75,7 +75,7 @@ def test_not_coding_gets_no_repo_or_push(runtime):
     assert t["task_type"] == "other" and fields(t) == (None, None, None, None, None, None)
     # an explicit repo on a non-coding order: base_ref follows the project, push does not
     t = send(c, project=name, task_type="other", repo="acme/app")
-    assert fields(t) == ("acme/app", "ar-release", None, "explicit", D, None)
+    assert fields(t) == ("acme/app", "release", None, "explicit", D, None)
     # an inbox ticket is never touched
     r = c.post("/v1/tasks", headers=ADMIN, json={"prompt": "hi", "kind": "inbox", "target": "I1", "project": name})
     if r.is_success:
@@ -94,7 +94,7 @@ def test_several_or_no_repos(runtime):
     assert "repo_hint" not in send(c, project=two, task_type="other")              # not a coding order
     assert "repo_hint" not in send(c, project=two, repo="acme/app")                 # repo given
     t = send(c, project=two, repo="https://github.com/ACME/lib.git")
-    assert fields(t) == ("https://github.com/ACME/lib.git", "ar-release", "1", "explicit", D, D)
+    assert fields(t) == ("https://github.com/ACME/lib.git", "release", "1", "explicit", D, D)
     none = setup(c, "bare", repos=())
     t = send(c, project=none, task_type="coding")
     assert fields(t) == (None, None, None, None, None, None) and "repo_hint" not in t
@@ -215,18 +215,18 @@ def test_settings_permission_and_validation(runtime):
     r = prefs(c, name, owner, default_base_ref="main", default_push=False)
     assert r.status_code in (401, 403, 404), r.text
     row = s.db.one("SELECT default_base_ref, default_push FROM projects WHERE name=?", name)
-    assert (row["default_base_ref"], row["default_push"]) == ("ar-release", 1)
+    assert (row["default_base_ref"], row["default_push"]) == ("release", 1)
     # a bad ref is refused and nothing changes
     for bad in ("../x", "a b", "-x", "x.lock", "a..b"):
         assert prefs(c, name, default_base_ref=bad).status_code in (400, 422), bad
-    assert s.db.one("SELECT default_base_ref FROM projects WHERE name=?", name)["default_base_ref"] == "ar-release"
+    assert s.db.one("SELECT default_base_ref FROM projects WHERE name=?", name)["default_base_ref"] == "release"
     # other settings are not reset by a partial change
     before = c.get("/v1/projects", headers=ADMIN).json()["projects"]
     assert prefs(c, name, default_push=False).is_success
     after = c.get("/v1/projects", headers=ADMIN).json()["projects"]
     b = next(x for x in before if x["name"] == name)
     a = next(x for x in after if x["name"] == name)
-    assert a["default_push"] is False and a["default_base_ref"] == "ar-release"
+    assert a["default_push"] is False and a["default_base_ref"] == "release"
     assert {k: a[k] for k in ("default_adapter", "dispatch_mode", "dispatch_custom", "repos", "default_repo")} == \
         {k: b[k] for k in ("default_adapter", "dispatch_mode", "dispatch_custom", "repos", "default_repo")}
 
@@ -267,7 +267,7 @@ def test_migration_once(runtime, tmp_path):
     db = s.DB(path)
     try:
         assert code_rows(db) == {
-            "multiagent": (0, sampleproject, "ar-release", 1),   # a default repository, NOT an association
+            "multiagent": (0, sampleproject, "release", 1),   # a default repository, NOT an association
             "default": (0, sampleproject, "", 1),                # its only associated repository, the default branch
             "other": (0, "acme/o", "", 1),
             "multi": (0, "", "", 0), "empty": (0, "", "", 0)}
@@ -316,7 +316,7 @@ def test_v2_database(runtime, tmp_path):
     db = s.DB(path)   # creates the columns (and runs v3 once)
     db.run("DELETE FROM meta WHERE key=?", s.CODE_DEFAULTS_SEED)
     db.run("UPDATE projects SET default_repo=1, default_repo_name='', default_base_ref='', default_push=1 WHERE name='other'")
-    db.run("""UPDATE projects SET default_repo=1, default_repo_name='', default_base_ref='ar-release', default_push=1
+    db.run("""UPDATE projects SET default_repo=1, default_repo_name='', default_base_ref='release', default_push=1
               WHERE name='multiagent'""")
     db.run("INSERT INTO meta(key,value) VALUES('seed:project_code_defaults_v2','x')")
     before = repo_table(db)
@@ -324,7 +324,7 @@ def test_v2_database(runtime, tmp_path):
     db = s.DB(path)
     try:
         rows = code_rows(db)
-        assert rows["other"] == (1, "", "", 1) and rows["multiagent"] == (1, "", "ar-release", 1)
+        assert rows["other"] == (1, "", "", 1) and rows["multiagent"] == (1, "", "release", 1)
         assert repo_table(db) == before
         assert s.effective_default_repo(db.one("SELECT * FROM projects WHERE name='other'"), ["acme/o"]) == "acme/o"
     finally:
@@ -357,19 +357,19 @@ def test_routing_by_repo_unchanged(runtime):
     s.db.seed_code_defaults()
     s.db.run("DELETE FROM meta WHERE key=?", s.project_repositories.MIGRATED)
     s.project_repositories.migrate(s.db, s.now)
-    assert code_rows(s.db)[multi] == (0, sampleproject, "ar-release", 1)
+    assert code_rows(s.db)[multi] == (0, sampleproject, "release", 1)
     assert repo_table(s.db) == table
     assert routed() == before                              # identical, still default
     assert s.repo_project_matches(sampleproject) == ["default"]
-    # multiagent: a coding order without repo gets example/roan, ar-release and push
+    # multiagent: a coding order without repo gets example/roan, release and push
     for headers in (ADMIN, auth):
         t = send(c, headers, project=multi, task_type="coding")
-        assert (t["project"],) + fields(t) == (multi, sampleproject, "ar-release", "1", D, D, D)
+        assert (t["project"],) + fields(t) == (multi, sampleproject, "release", "1", D, D, D)
     t = send(c, auth, project=multi, title="修复派单 bug")
-    assert fields(t) == (sampleproject, "ar-release", "1", D, D, D)
+    assert fields(t) == (sampleproject, "release", "1", D, D, D)
     # base_ref also for an explicit repo equal to the default repository (not associated)
     t = send(c, auth, project=multi, repo=sampleproject)
-    assert fields(t) == (sampleproject, "ar-release", "1", "explicit", D, D)
+    assert fields(t) == (sampleproject, "release", "1", "explicit", D, D)
     # a non-coding order: nothing
     assert fields(send(c, auth, project=multi, task_type="other")) == (None, None, None, None, None, None)
     # any setting change, on either project, leaves project_repos and routing alone
@@ -408,18 +408,18 @@ def test_mcp_lists_and_submits(runtime):
     for tool in ("list_my_projects", "list_projects"):
         listed = {p["name"]: p for p in mcp(s, tool, {})["projects"]}
         assert (listed[name]["default_repo"], listed[name]["default_base_ref"], listed[name]["default_push"]) == \
-            ("acme/app", "ar-release", True)
+            ("acme/app", "release", True)
         assert (listed["default"]["default_repo"], listed["default"]["default_base_ref"],
                 listed["default"]["default_push"]) == ("", "", False)
-        assert listed[name]["code_defaults"]["summary"] == "仓库 acme/app · 分支 ar-release · 自动推送"
+        assert listed[name]["code_defaults"]["summary"] == "仓库 acme/app · 分支 release · 自动推送"
     t = mcp(s, "submit_task", {"prompt": "修改调度逻辑", "project": name, "task_type": "coding"})
-    assert fields(t) == ("acme/app", "ar-release", "1", D, D, D)
+    assert fields(t) == ("acme/app", "release", "1", D, D, D)
     t = mcp(s, "submit_task", {"prompt": "修改调度逻辑", "project": name, "repo": "acme/app", "push": False})
-    assert fields(t) == ("acme/app", "ar-release", None, "explicit", D, "explicit")
+    assert fields(t) == ("acme/app", "release", None, "explicit", D, "explicit")
     tools = asyncio.run(s.mcp_server.list_tools())
     desc = next(t for t in tools if t.name == "submit_task").description
     assert "项目设了默认仓库、基础分支和推送时可以不带这三项" in desc
     rule = "编程任务只要说明项目，仓库和分支由项目自带；不要自己猜仓库地址或分支名"
     assert rule in desc
     rules = mcp(s, "get_dispatch_rules", {"project": name})["rules"]
-    assert rule in rules and "本项目编程单默认：仓库 acme/app · 分支 ar-release · 自动推送" in rules
+    assert rule in rules and "本项目编程单默认：仓库 acme/app · 分支 release · 自动推送" in rules

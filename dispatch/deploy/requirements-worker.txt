@@ -1,2 +1,3 @@
-# the worker only needs an HTTP client; server deps are in ../requirements.txt
+# the worker uses HTTP and WebSocket clients; server deps are in ../requirements.txt
 httpx==0.29.0
+websockets>=14,<17

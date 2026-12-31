@@ -63,7 +63,7 @@ def test_same_name_in_another_project_does_not_grant_receipt(rt):
 
 def test_release_success_auto_receipt_is_limited_to_own_notice(rt):
     _, c, a, b = rt
-    args = dict(kind="inbox", target="Operations", submitter="release-watch", title="发布 测试 成功")
+    args = dict(kind="inbox", target="Operations", submitter="release-monitor", title="发布 测试 成功")
     tid = submit(c, a, **args, idempotency_key="release-" + "a"*40 + "-成功")
     unrelated = submit(c, a, **args)
     assert c.post(f"/v1/tasks/{unrelated}/ack", headers=a).status_code == 403

@@ -53,6 +53,7 @@ function discardsCreateIntent(error: unknown): boolean {
 type ArtifactPublishAuthContext = {
   profileId: string
   scope: ArtifactShareScope
+  intentScope: ArtifactShareScope
   assertCurrent: () => void
   assertCanSend: () => void
   rateLimitReplay: ArtifactRateLimitReplay
@@ -79,35 +80,6 @@ export class ArtifactPublisher {
 
   constructor(private readonly userDataPath: string) {}
 
-  async share(
-    request: ArtifactWriteRequest,
-    token: string,
-    apiUrl: string,
-    auth: ArtifactPublishAuthContext,
-    idempotencyKey: string
-  ): Promise<ArtifactListItem> {
-    return this.runForSource(request.sourceKey, auth, async () => {
-      auth.assertCurrent()
-      const pending = await getArtifactCreateIntent(
-        auth.profileId,
-        this.userDataPath,
-        request.sourceKey,
-        auth.scope
-      )
-      const created = await this.create(request, token, apiUrl, auth, idempotencyKey, pending)
-      if (pending && !artifactWriteBodiesMatch(pending.body, artifactWriteBody(request))) {
-        const item = await this.updateExisting(request, token, apiUrl, auth, {
-          slug: created.result.item.artifact.slug,
-          editToken: created.editToken
-        })
-        await this.removeCreateIntent(request, auth, created.intent)
-        return item
-      }
-      await this.removeCreateIntent(request, auth, created.intent)
-      return created.result.item
-    })
-  }
-
   publish(
     request: ArtifactWriteRequest,
     token: string,
@@ -121,7 +93,7 @@ export class ArtifactPublisher {
         auth.profileId,
         this.userDataPath,
         request.sourceKey,
-        auth.scope
+        auth.intentScope
       )
       if (pending) {
         const created = await this.create(request, token, apiUrl, auth, idempotencyKey, pending)
@@ -147,7 +119,11 @@ export class ArtifactPublisher {
           const item = await this.updateExisting(request, token, apiUrl, auth, record)
           return { change: 'updated', item }
         } catch (error) {
-          if (!(error instanceof RoanCloudRequestError) || error.statusCode !== 404) {
+          if (
+            !(error instanceof RoanCloudRequestError) ||
+            error.statusCode !== 404 ||
+            error.errorCode !== 'artifact_not_found'
+          ) {
             throw error
           }
           await removeArtifactShareRecords(
@@ -224,7 +200,7 @@ export class ArtifactPublisher {
         auth.profileId,
         this.userDataPath,
         request.sourceKey,
-        auth.scope,
+        auth.intentScope,
         idempotencyKey,
         artifactWriteBody(request),
         auth.assertCanSend
@@ -248,7 +224,7 @@ export class ArtifactPublisher {
           auth.profileId,
           this.userDataPath,
           request.sourceKey,
-          auth.scope,
+          auth.intentScope,
           intent.idempotencyKey
         )
       }
@@ -261,7 +237,6 @@ export class ArtifactPublisher {
       {
         slug: response.artifact.slug,
         editToken: response.editToken,
-        shareUrl: response.shareUrl,
         expiresAt: response.artifact.expiresAt,
         ...auth.scope
       },
@@ -286,7 +261,7 @@ export class ArtifactPublisher {
       auth.profileId,
       this.userDataPath,
       request.sourceKey,
-      auth.scope,
+      auth.intentScope,
       intent.idempotencyKey
     )
   }

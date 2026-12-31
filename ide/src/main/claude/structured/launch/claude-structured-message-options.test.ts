@@ -1,3 +1,8 @@
+import { poolCliFlag } from './claude-pool-launch'
+import {
+  CLAUDE_EFFORT_FLAG,
+  type ClaudeCliFlagCheck
+} from '../../cli-capabilities/claude-cli-flag-support'
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentJournalMessageItem } from '../../../../shared/agent-session/journal/agent-session-journal-types'
 import type { StructuredAgentSessionEventSink } from '../../../native-chat/agent-session-wire/journal-ingress/structured-agent-session-event-sink'
@@ -34,7 +39,7 @@ const EXECUTION_OPTIONS = {
   interactionMode: 'plan'
 } as const
 
-function openHarness() {
+function openHarness(cliFlag: ClaudeCliFlagCheck = async () => 'supported') {
   let handlers: ClaudeStreamJsonConnectionHandlers = {}
   const sent: Record<string, unknown>[] = []
   const setModel = vi.fn(async (_model?: string) => {})
@@ -59,7 +64,7 @@ function openHarness() {
       providerSessionId: SESSION,
       resumeLeafUuid: null,
       resumesTranscript: false,
-      cliFlag: async () => 'supported',
+      cliFlag,
       continuesChain: false
     }),
     openConnection: async (_launch, connectionHandlers) => {
@@ -345,4 +350,25 @@ describe('dispatchClaudeMessage session-resetting slash commands', () => {
     expect((await dispatchText(h, 'builtin-reset', '/reset')).state).toBe('rejected')
     expect(h.sent).toHaveLength(1)
   })
+})
+
+it('sends a follow-up on a site chat after setting the model without replaying unsupported local flags', async () => {
+  const h = openHarness(poolCliFlag)
+  expect(await poolCliFlag(CLAUDE_EFFORT_FLAG)).toBe('supported')
+  await h.startSession()
+  h.finishTurn(await h.startFirstTurn())
+  await h.adapter.dispatch({
+    sessionId: 'chat-1',
+    clientMessageId: 'follow-up',
+    body: {
+      kind: 'message',
+      role: 'user',
+      blocks: [{ type: 'text', text: 'Where did we leave off?' }]
+    },
+    executionOptions: { model: 'claude-opus-4-6', effort: 'high', fastMode: 'false' },
+    fence: 1
+  })
+  expect(h.setModel).toHaveBeenCalledWith('claude-opus-4-6', expect.any(Object))
+  expect(h.applyFlagSettings).not.toHaveBeenCalled()
+  expect(h.sent).toHaveLength(2)
 })

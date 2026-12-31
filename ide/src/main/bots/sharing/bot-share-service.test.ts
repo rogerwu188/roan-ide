@@ -1,3 +1,5 @@
+import { botShareForRecipient, botShareStatusOf } from '../../../shared/bots/bot-share-status'
+import { botLinkId } from '../../../shared/bots/bot-site-link'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,7 +10,7 @@ import {
   BOT_PACKAGE_NEWER_ERROR
 } from '../../../shared/bots/bot-package'
 import { BOT_SHARE_ERRORS } from '../../../shared/bots/bot-share-errors'
-import { SKILL_PACKAGE_CONTENT_TYPE } from '../../../shared/skills/packages/skill-package-manifest'
+
 import {
   SKILL_CLOUD_UNCODED_ERROR,
   SkillCloudRequestError
@@ -159,11 +161,11 @@ function reviewService(fetcher: typeof fetch, downloadRoot: string): BotShareSer
   const candidates = new BotShareCandidates(join(root, 'candidates'))
   return new BotShareService({
     client: new BotShareClient({
-      apiUrl: 'https://agents.roan.example.com',
       fetcher,
-      auth: async () => {
-        throw new Error('not signed in')
-      }
+      auth: async (operation) => ({
+        status: 'ok',
+        value: await operation('fixture', 'https://site.example')
+      })
     }),
     candidates,
     readShareable: async () => {
@@ -171,7 +173,7 @@ function reviewService(fetcher: typeof fetch, downloadRoot: string): BotShareSer
     },
     download: {
       temporaryRoot: downloadRoot,
-      allowedOrigins: ['https://storage.example'],
+      allowedOrigins: ['https://site.example'],
       requireHttps: true,
       fetcher
     }
@@ -245,7 +247,7 @@ async function newerSchemaArchive(): Promise<{
 it('logs only step and sanitized status or code on review failure without URLs, tokens or contents', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const secretToken = 'secret-grant-token-98765'
-  const secretUrl = `https://storage.example/bucket/pkg.tar.gz?X-Goog-Signature=${secretToken}`
+  const secretUrl = `https://site.example/v1/bot-downloads/${secretToken}`
   const downloadRoot = join(root, 'downloads')
   try {
     // 1. resolve failure (HTTP 503 with sensitive text in body)
@@ -365,7 +367,7 @@ it('logs only step and sanitized status or code on review failure without URLs, 
       return new Response(new Uint8Array(archive.bytes), {
         status: 200,
         headers: {
-          'content-type': SKILL_PACKAGE_CONTENT_TYPE,
+          'content-type': 'application/gzip',
           'content-length': String(archive.compressedBytes)
         }
       })
@@ -394,4 +396,172 @@ it('logs only step and sanitized status or code on review failure without URLs, 
   } finally {
     warn.mockRestore()
   }
+})
+
+it('rejects a download grant for a different origin before sending any credentials there', async () => {
+  const calls: string[] = []
+  const client = new BotShareClient({
+    auth: async (operation) => ({
+      status: 'ok',
+      value: await operation('fixture', 'https://site.example')
+    }),
+    fetcher: async (input) => {
+      calls.push(String(input))
+      return Response.json({
+        grant: { url: 'https://unrelated.example/v1/bot-downloads/key' },
+        version: {
+          packageId: 'pack',
+          versionId: 'version',
+          name: 'bot',
+          description: '',
+          packageDigest: 'abc',
+          archiveSha256: 'abc',
+          compressedBytes: 1,
+          createdAt: '',
+          manifest: { displayName: 'Example' },
+          publisher: { displayName: 'Alice' },
+          publishedAt: ''
+        }
+      })
+    }
+  })
+  await expect(client.downloadGrant('share', 'version')).rejects.toThrow(
+    'skill-download-origin-rejected'
+  )
+  expect(calls).toEqual(['https://site.example/v1/bot-shares/share/download-grants'])
+})
+
+it('keeps package bytes and a member-only link scoped to the selected site and project', async () => {
+  const site = 'http://127.0.0.1:9876'
+  const archivePath = join(root, 'bot.gz')
+  const data = Buffer.from('sample package')
+  await writeFile(archivePath, data)
+  const archiveSha256 = createHash('sha256').update(data).digest('hex')
+  const share = {
+    id: 'link',
+    url: site + '/v1/bots/share/link',
+    pinnedVersionId: 'v1',
+    project: 'a b',
+    memberId: 'person',
+    created: true
+  }
+  const client = new BotShareClient({
+    auth: async (operation) => ({ status: 'ok', value: await operation('fixture', site) }),
+    fetcher: async (input, init) => {
+      const url = new URL(String(input))
+      expect(url.origin).toBe(site)
+      expect(init?.redirect).toBe('error')
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer fixture')
+      if (url.pathname === '/v1/bot-packages') {
+        expect(url.searchParams.get('project')).toBe('a b')
+        expect(init?.body).toEqual(data)
+        expect(new Headers(init?.headers).get('X-Archive-Sha256')).toBe(archiveSha256)
+        return Response.json({
+          version: {
+            packageId: 'pack',
+            versionId: 'v1',
+            name: 'bot',
+            description: '',
+            packageDigest: 'hash',
+            compressedBytes: data.length,
+            archiveSha256,
+            createdAt: '',
+            manifest: { displayName: 'Demo' }
+          }
+        })
+      }
+      expect(url.pathname).toBe('/v1/bot-packages/pack/shares')
+      expect(JSON.parse(String(init?.body))).toEqual({ pinnedVersionId: 'v1', memberId: 'person' })
+      return Response.json({ share })
+    }
+  })
+  await expect(
+    client.publishVersion({
+      project: 'a b',
+      packageId: 'pack',
+      archivePath,
+      archiveSha256,
+      compressedBytes: data.length
+    })
+  ).resolves.toMatchObject({ status: 'ok' })
+  await expect(client.canonicalShare('pack', 'v1', 'nonce', 'person')).resolves.toEqual({
+    status: 'ok',
+    value: share
+  })
+})
+
+it('checks the active site for pasted URLs, updates a pinned version and revokes the link', async () => {
+  const site = 'https://team.example'
+  const share = {
+    id: 'sample',
+    project: 'demo',
+    url: site + '/v1/bots/share/sample',
+    pinnedVersionId: 'v2'
+  }
+  expect(botLinkId(share.url, site)).toBe('sample')
+  expect(botLinkId('roan://bots/share/sample', site)).toBe('sample')
+  expect(botLinkId(share.url, 'https://elsewhere.example')).toBeNull()
+  expect(botLinkId(share.url + '?token=invalid', site)).toBeNull()
+  const calls: string[] = []
+  const client = new BotShareClient({
+    auth: async (operation) => ({ status: 'ok', value: await operation('sample-token', site) }),
+    fetcher: async (input, init) => {
+      expect(String(input)).toBe(site + '/v1/bot-shares/sample')
+      expect(init?.redirect).toBe('error')
+      calls.push(init?.method ?? '')
+      if (init?.method === 'PATCH') {
+        expect(JSON.parse(String(init.body))).toEqual({
+          expectedVersionId: 'v1',
+          pinnedVersionId: 'v2'
+        })
+        expect(new Headers(init.headers).get('Idempotency-Key')).toBe('change')
+        return Response.json({ share })
+      }
+      if (init?.method === 'DELETE') return new Response(null, { status: 204 })
+      return Response.json({ code: 'not_found' }, { status: 404 })
+    }
+  })
+  await expect(
+    client.repointShare('sample', { expectedVersionId: 'v1', pinnedVersionId: 'v2' }, 'change')
+  ).resolves.toEqual({ status: 'ok', value: share })
+  await expect(client.revokeShare('sample')).resolves.toEqual({ status: 'ok', value: true })
+  await expect(client.resolveShare('sample')).resolves.toBeNull()
+  expect(calls).toEqual(['PATCH', 'DELETE', 'GET'])
+})
+
+it('finds member links after reopening, without treating them as a project link', async () => {
+  const site = 'https://site.example'
+  const own = {
+    name: 'bot-demo',
+    packageId: 'pk',
+    pinnedVersionId: 'version',
+    createdAt: '2026-01-01',
+    canonical: true,
+    project: 'example'
+  }
+  const member = { ...own, id: 'one', memberId: 'a', url: site + '/v1/bots/share/one' }
+  const second = { ...own, id: 'two', memberId: 'b', url: site + '/v1/bots/share/two' }
+  const project = { ...own, id: 'all', url: site + '/v1/bots/share/all' }
+  const fetcher = vi.fn(async (url: Parameters<typeof fetch>[0]) =>
+    String(url) === site + '/v1/bot-shares'
+      ? Response.json({ shares: [member, second, project] })
+      : Response.json({
+          members: [
+            { id: 'a', name: 'Alex' },
+            { id: 'b', name: 'Sam' }
+          ]
+        })
+  )
+  const client = new BotShareClient({
+    auth: async (fn) => ({ status: 'ok', value: await fn('test', site) }),
+    fetcher
+  })
+  const result = await client.listShares(true)
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  if (result.status !== 'ok') throw new Error('Expected links')
+  const shares = result.value
+  expect(botShareForRecipient([member], 'demo')).toEqual(member)
+  expect(botShareForRecipient([member], 'demo', '')).toBeUndefined()
+  expect(botShareForRecipient(shares, 'demo', 'b')?.memberName).toBe('Sam')
+  expect(botShareStatusOf(shares, 'demo')).toMatchObject({ shared: true, shareId: 'all' })
 })

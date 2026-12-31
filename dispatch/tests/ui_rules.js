@@ -26,6 +26,30 @@
   const near = (a, b, by = .6) => Math.abs(a - b) <= by, one = (a, list, by) => list.some((x) => near(a, x, by));
   const all = (q) => [...root.querySelectorAll(q)].filter(seen);
 
+  // Only the active overview has this frame. Keep the shared menu, dialogs and ordinary text on the usual scale.
+  const overview = root.querySelector('#app[data-page="overview"] #ovBoard');
+  const ovSize = (wide, medium, small) => innerWidth > 1180 ? wide : innerWidth > 768 ? medium : small;
+  const overviewType = e => {
+    if (!overview?.contains(e)) return null;
+    if (e.matches("#ovBoard > .bHead h1")) return ovSize([32, 42], [28, 36], [24, 32]);
+    if (e.matches(".ovHd > h2")) return innerWidth <= 768 ? [18, 26] : [20, 28];
+    if (e.matches("#ovKpis .ovBig > b")) {
+      if (e.matches(".word")) return [15, 36];
+      return ovSize([36, 44], [28, 36], [30, 38]);
+    }
+    return null;
+  };
+  if (overview && seen(overview)) {
+    const app = overview.closest("#app"), pages = app.parentElement;
+    const gutter = ovSize(32, 24, 16), padding = ovSize(40, 24, 20);
+    const width = Math.min(1280, pages.clientWidth - 2 * gutter);
+    const left = box(pages).left + (pages.clientWidth - width) / 2;
+    const r = box(overview);
+    if (!near(r.width, width)) say("overview-width", overview, n1(r.width), width);
+    if (!near(r.left, left)) say("overview-left", overview, n1(r.left), left);
+    if (!near(parseFloat(css(app).paddingTop), padding)) say("overview-top", app, css(app).paddingTop, padding);
+  }
+
   // 1 checkboxes, radios, switches
   const checks = all("input[type=checkbox], input[type=radio]");
   for (const e of checks) {
@@ -57,10 +81,11 @@
   for (const e of buttons) {
     if (e.matches(KIND)) continue;
     const r = box(e), c = css(e), plain = clear(c.backgroundColor) && c.backgroundImage === "none" && (parseFloat(c.borderTopWidth) === 0 || clear(c.borderTopColor));
-    if (!loginControl(e) && (r.height > 48 || plain)) continue;                       // a row or a text link: the text rules below
+    const connect = overview?.contains(e) && e.matches("#ovBoard > .bHead > a.cta");
+    if (!connect && !loginControl(e) && (r.height > 48 || plain)) continue;           // a row or a text link: the text rules below
     const size = parseFloat(c.fontSize), round = parseFloat(c.borderTopLeftRadius);
     const submit = signIn(e) && e.matches("form .primary"), guide = signIn(e) && e.closest(".lrBtns");
-    const heights = submit ? [48] : guide ? [innerWidth <= 768 ? 44 : 40] : loginControl(e) ? [44] :
+    const heights = connect ? [innerWidth > 1180 ? 42 : 36] : submit ? [48] : guide ? [innerWidth <= 768 ? 44 : 40] : loginControl(e) ? [44] :
       touch ? [28, 32, 36, 40, 44] : pool ? [28, 32, 36, 40] : [28, 36];
     const fonts = submit ? [15] : r.height > 30 ? [14] : [13, 12];
     if (!one(r.height, heights)) say("button-height", e, n1(r.height), heights.join(" / "));
@@ -92,9 +117,12 @@
     const c = css(e), size = parseFloat(c.fontSize), weight = +c.fontWeight;
     const field = touch && /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName);
     const headline = signIn(e) && e.closest(".lgHead, .lgBrand b");
-    const fonts = headline ? [26, 32, 36, 40, 48] : signIn(e) ? [...sizes, 16, 18, 20] : sizes;
+    const ov = overviewType(e);
+    const fonts = ov ? [ov[0]] : headline ? [26, 32, 36, 40, 48] : signIn(e) ? [...sizes, 16, 18, 20] : sizes;
+    const allowedWeights = ov ? [600] : headline ? [700] : weights;
     if (!one(size, fonts, .05) && !field) say("text-size", e, size, fonts.join(" / "));
-    if (headline ? weight !== 700 : !weights.includes(weight)) say("text-weight", e, weight, headline ? 700 : weights.join(" / "));
+    if (!allowedWeights.includes(weight)) say("text-weight", e, weight, allowedWeights.join(" / "));
+    if (ov && !near(parseFloat(c.lineHeight), ov[1], .05)) say("text-line-height", e, c.lineHeight, ov[1]);
     // a short word that breaks in two, or a column so narrow that a sentence stands on its end
     const own = text.currentNode.data.trim();
     const range = document.createRange(); range.selectNodeContents(text.currentNode);

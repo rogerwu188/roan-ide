@@ -1,4 +1,6 @@
 import { join } from 'node:path'
+import { usesPool } from '../../roan/live/live-source'
+import { orcaJournalPaths } from '../../roan/live/orca-journals'
 import { ANTIGRAVITY_HISTORY_ROOTS } from '../../../shared/agent-session/lifecycle/provider-handles/antigravity-session-origin'
 import { isWslUncPath } from '../../../shared/file-access/wsl-paths'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../shared/execution-host/execution-host'
@@ -39,6 +41,8 @@ type LocalAiVaultScanRoots = Required<
     | 'antigravityChatBrainDir'
     | 'antigravitySessionSlotsDirs'
     | 'roanJournalDbPath'
+    | 'orcaJournalDbPaths'
+    | 'includePoolHistory'
     | 'folderWorkspacePathsById'
   >
 
@@ -97,6 +101,8 @@ export async function resolveLocalAiVaultScanRoots(options?: {
       antigravityChatBrainDir: antigravityChatBrainDir(getProfileUserDataPath()),
       antigravitySessionSlotsDirs: antigravitySessionSlotRoots(getProfileUserDataPath()),
       roanJournalDbPath: journalDomainDatabasePath(getProfileUserDataPath()),
+      orcaJournalDbPaths: orcaJournalPaths(),
+      includePoolHistory: usesPool('claude') || usesPool('codex'),
       ...(getAiVaultSessionSources().getFolderWorkspacePathsById
         ? { folderWorkspacePathsById: getAiVaultSessionSources().getFolderWorkspacePathsById!() }
         : {}),

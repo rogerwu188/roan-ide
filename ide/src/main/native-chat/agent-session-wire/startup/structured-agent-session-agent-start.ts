@@ -1,6 +1,7 @@
 // Only queued work or provider operations start children. Run waits outside serialization;
 // fence each state commit so concurrent sends remain immediately acceptable.
 
+import { usesPool } from '../../../roan/live/live-source'
 import type {
   SubmissionRejectionFact,
   ProviderDiagnostic
@@ -170,9 +171,26 @@ async function runStart(
   }
   const callerKey = AGENT_START_CALLER_KEY
   // Read eligibility only after lease adjudication/recovery; each commits against its probed owner.
+  // Only retry before attach. The registered start keeps the original queued
+  // send, owns the backoff and rechecks cancellation and the lease each time.
+  const recovering = (refusal: AgentSessionWireRefusal) => {
+    if (
+      refusal.code !== 'execution_owner_reconciling' ||
+      refusal.details?.reason !== 'hostReconciling'
+    ) {
+      return false
+    }
+    const record = context.deps.store.getRecord(sessionId)
+    return (
+      !!record &&
+      record.location.executionHostId === 'local' &&
+      record.location.wslDistro === null &&
+      usesPool(record.provider)
+    )
+  }
   const unreconciled = await lock.wait(context.reconcileLeases(sessionId))
   if (unreconciled) {
-    return { ok: false, refusal: unreconciled }
+    return { ok: false, refusal: unreconciled, retry: recovering(unreconciled) }
   }
   await lock.wait(context.runtimeState.resolveRecovery(sessionId))
   const eligible = await lock.commit(async () => {
@@ -181,7 +199,7 @@ async function runStart(
     return structuredAgentSessionStartParams(context, sessionId, startedFor)
   })
   if (!eligible.ok) {
-    return eligible
+    return recovering(eligible.refusal) ? { ...eligible, retry: true } : eligible
   }
   const { params, startupOptions } = eligible
   let attached: AgentSessionMutationResult<AgentSessionAttachResult>

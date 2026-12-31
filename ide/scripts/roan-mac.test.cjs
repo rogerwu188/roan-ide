@@ -10,6 +10,11 @@ const { config, keys, inputs } = require('./roan-config-fixture.cjs')
 const { verify, notarize, notaryCredentials } = require('./roan-mac.cjs')
 const { createMacSigner } = require('./roan-mac-sign.cjs')
 const { verifyPackagedCli } = require('../config/roan-packaged-cli.cjs')
+const {
+  UNPACKED_NODE_ENTRIES,
+  verifyPackagedLiveChannel,
+  verifyPackagedNodeEntries
+} = require('../config/roan-packaged-node-entries.cjs')
 
 test('release requires signing and notarization, explicit local dev, independent Windows', () => {
   for (const key of keys) {
@@ -31,14 +36,73 @@ test('CLI, terminal daemon and relay load from unpacked files in development and
       'out/package.json',
       'out/cli/**',
       'out/shared/**',
-      'node_modules/@roan/**',
-      'node_modules/zod/**',
       'out/main/daemon-entry.js',
       'out/main/daemon-relay-entry.js',
       'out/main/chunks/node-*.js'
     ]) {
       assert(built.asarUnpack.includes(file), file)
     }
+  }
+})
+
+test('session scanner and other child-process entries are unpacked in every bundle', () => {
+  // The upstream config is the reference: an entry added there must also ship unpacked here.
+  const upstream = fs.readFileSync(join(__dirname, '../config/electron-builder.config.cjs'), 'utf8')
+  const start = upstream.indexOf('asarUnpack: [')
+  const list = upstream.slice(start, upstream.indexOf('\n  ],', start))
+  const expected = [...list.matchAll(/'(out\/main\/[^/*']+\.js)'/g)].map((match) => match[1])
+  assert(expected.includes('out/main/session-scanner-service-entry.js'))
+  for (const built of [config(inputs), config({ ROAN_MAC_DEV: '1' }), config({}, 'win32')]) {
+    assert(built.asarUnpack.includes('out/main/example-project-channel.js'))
+    assert.deepEqual(
+      expected.filter((entry) => !built.asarUnpack.includes(entry)),
+      []
+    )
+  }
+})
+
+test('plain Node starts the live channel only when its transitive chunks are unpacked', (t) => {
+  const entry = 'out/main/example-project-channel.js'
+  assert(UNPACKED_NODE_ENTRIES.includes(entry))
+  const resources = fs.mkdtempSync(join(tmpdir(), 'example-project-resources-'))
+  t.after(() => fs.rmSync(resources, { recursive: true, force: true }))
+  const unpacked = join(resources, 'app.asar.unpacked')
+  const chunks = join(unpacked, 'out/main/chunks')
+  fs.mkdirSync(chunks, { recursive: true })
+  fs.writeFileSync(join(unpacked, entry), "require('./chunks/node-live.js')")
+  fs.writeFileSync(join(chunks, 'node-live.js'), "require('./node-wire.js')")
+  assert.throws(() => verifyPackagedLiveChannel(resources), /Cannot find module.*node-wire\.js/)
+  fs.writeFileSync(join(chunks, 'node-wire.js'), 'process.stdin.resume()')
+  verifyPackagedLiveChannel(resources)
+})
+
+test('afterPack rejects a missing or empty child-process entry in each shipping architecture', async (t) => {
+  const root = fs.mkdtempSync(join(tmpdir(), 'roan-entry-check-'))
+  t.after(() => fs.rmSync(root, { recursive: true }))
+  for (const [platform, arch] of [
+    ['darwin', 3],
+    ['darwin', 1],
+    ['win32', 1]
+  ]) {
+    const appOutDir = join(root, `${platform}-${arch}`)
+    const packager = { appInfo: { productFilename: 'ROAN IDE' } }
+    const context = { appOutDir, electronPlatformName: platform, arch, packager }
+    const resources =
+      platform === 'darwin'
+        ? join(appOutDir, 'ROAN IDE.app', 'Contents', 'Resources')
+        : join(appOutDir, 'resources')
+    const unpacked = join(resources, 'app.asar.unpacked')
+    for (const entry of ['out/cli/index.js', ...UNPACKED_NODE_ENTRIES]) {
+      fs.mkdirSync(join(unpacked, entry, '..'), { recursive: true })
+      fs.writeFileSync(join(unpacked, entry), '// entry\n')
+    }
+    verifyPackagedNodeEntries(context)
+    const scanner = join(unpacked, 'out/main/session-scanner-service-entry.js')
+    fs.writeFileSync(scanner, '')
+    assert.throws(() => verifyPackagedNodeEntries(context), /session-scanner-service-entry\.js/)
+    fs.rmSync(scanner)
+    const built = platform === 'darwin' ? config(inputs) : config({}, platform)
+    await assert.rejects(built.afterPack(context), /session-scanner-service-entry\.js/)
   }
 })
 
@@ -97,13 +161,13 @@ test('release and dev mac configs ship and check roan-provider-exec; Windows sta
   // Config objects come from the vm realm, so compare their JSON.
   assert.equal(JSON.stringify(win.win.target), JSON.stringify([{ target: 'nsis', arch: ['x64'] }]))
   // Windows packing must never try to build or require the POSIX helper.
-  await win.beforePack({ electronPlatformName: 'win32', arch: 1 })
+  assert(!win.win.extraResources.some(({ to }) => to.includes('provider-exec')))
   await assert.rejects(
     win.afterPack({ electronPlatformName: 'win32', arch: 1, appOutDir: '/nonexistent' }),
     /Missing or invalid packaged CLI/
   )
   await win.afterSign({ electronPlatformName: 'win32', arch: 1, appOutDir: '/nonexistent' })
-  await win.artifactBuildCompleted({ file: '/nonexistent/ROAN-IDE-0.1.5-win-x64.exe', arch: 1 })
+  await win.artifactBuildCompleted({ file: 'ROAN-IDE-0.1.5-win-x64.exe.blockmap', arch: 1 })
 })
 
 const version = '0.1.5'

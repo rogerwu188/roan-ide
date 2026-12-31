@@ -79,6 +79,25 @@ def test_fresh_failure_blocks_the_candidate():
     assert b.result("one")["state"] == "returned" and fresh in b.result("one")["reason"]
 
 
+def test_only_a_broken_start_on_one_system_is_run_again():
+    a, b = "tests/a.py::test_a", "tests/b.py"
+    part = dict(complete=True, new=[a, b], setup=[a, b], systems=["macos"])
+    fine = dict(complete=True, new=[], setup=[], systems=[])
+    assert merge_tests.unready([([], part), ([], fine)]) == "macos"
+    for change in (dict(setup=[a]), dict(systems=["linux", "macos"]), dict(complete=False), dict(systems=[])):
+        assert not merge_tests.unready([([], {**part, **change}), ([], fine)]), change
+    assert not merge_tests.unready([([], part), ([], {**fine, "complete": False})]) and not merge_tests.unready([([], fine)])
+    left = merge_tests.once_more([a, b], "macos")
+    assert left["lacking"] == {"tests/a.py": [a]} and left["undone"] == ["tests/a.py", b]
+    ev = Evidence()
+    run(ev, [a])
+    assert not merge_tests.works(merge_tests.judge(ev, left["undone"], {}, False, left), [a, b])     # one is missing
+    run(ev, [b])
+    assert merge_tests.works(merge_tests.judge(ev, left["undone"], {}, False, left), [a, b])
+    run(ev, [a], {a})
+    assert not merge_tests.works(merge_tests.judge(ev, left["undone"], {}, False, left), [a, b])
+
+
 @pytest.mark.parametrize("other_slot", [True, False])
 def test_only_the_missing_case_and_comparison_are_requested(other_slot, tmp_path, monkeypatch):
     ev = Evidence()
@@ -168,3 +187,19 @@ def test_a_changed_baseline_cannot_mark_old_failures(monkeypatch, tmp_path):
     result = merge_batch.judged(tmp_path, tmp_path, ev, [FILE], {}, "a" * 40, "candidate")
     assert not result["complete"] and not result["main_failed"]
     assert "主分支对照" in result["problem"]
+
+
+def test_errors_are_short_clean_and_say_where():
+    found = [dict(test=f"tests/test_a.py::test_{i}", error="OSError: [Errno 49] Can't assign requested address",
+                  phase="setup", os="macos", python="3.12.1", machine=f"{1:d}#") for i in range(30)]
+    lines = merge_tests.error_lines(found)
+    assert len(lines) == 20 and lines[0] == ("tests/test_a.py::test_0：OSError: [Errno 49] Can't assign requested address"
+                                             f"（{1:d}#，macOS，Python 3.12.1，初始化阶段）")
+    secret = "ghp_" + "a1B2" * 9
+    one, = merge_tests.cleaned([dict(test="t.py::test_a", error=f"ValueError: token={secret} in /home/somebody/x " + "y" * 900)])
+    assert one["error"].startswith("ValueError: ") and len(one["error"]) <= 300
+    assert secret not in one["error"] and "somebody" not in one["error"]
+    # an older or a broken worker sends anything
+    for junk in (None, "x", 5, [None, 3, {}, {"test": 4}]):
+        assert merge_tests.cleaned(junk) == [] and merge_tests.error_lines(junk) == []
+    assert merge_tests.error_lines([{"test": "t.py::test_a", "error": None}]) == ["t.py::test_a：没有收到报错原文"]

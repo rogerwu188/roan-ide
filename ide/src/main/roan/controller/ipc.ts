@@ -7,7 +7,7 @@ import { hasFullTrustWindow, onAppWindowsChanged } from '../../window/app-window
 import { sendToAllFullWindows } from '../../window/app-window-routing'
 import { mainI18n, translateMain } from '../../i18n/main-translate'
 import { currentReviewOwner } from '../roan-http'
-import { readRoanBaseUrl } from '../roan-settings'
+import { readRoanBaseUrl, readAccountSettings } from '../roan-settings'
 import { readControllerCheckpoint, saveControllerCheckpoint } from './checkpoint'
 import { loadRoanKey } from '../roan-keychain'
 import { ControllerMcp } from './mcp'
@@ -22,15 +22,23 @@ let sleeping = false
 let stopping = false
 let restored = false
 
-function path(): string {
-  return join(app.getPath('userData'), 'roan-controller.bin')
+function path(owner?: string): string {
+  return join(
+    app.getPath('userData'),
+    owner ? `roan-controller-${owner}.bin` : 'roan-controller.bin'
+  )
 }
+
+let restoredOwner: string | undefined
 
 function checkpoint(): void {
   if (!restored) {
     return
   }
   try {
+    if (!restoredOwner) {
+      return
+    }
     const entries: Backup[] = []
     for (const { session, scope } of sessions.values()) {
       const saved = session.save()
@@ -39,13 +47,13 @@ function checkpoint(): void {
       }
     }
     if (!entries.length) {
-      saveControllerCheckpoint(path(), null)
+      saveControllerCheckpoint(path(restoredOwner), null)
     } else if (
       safeStorage.isEncryptionAvailable() &&
       (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
     ) {
       const ciphertext = safeStorage.encryptString(JSON.stringify(entries))
-      saveControllerCheckpoint(path(), ciphertext)
+      saveControllerCheckpoint(path(restoredOwner), ciphertext)
     }
   } catch {
     // When secure storage is locked, keep the connection only in memory.
@@ -99,14 +107,6 @@ async function restore(): Promise<void> {
   }
   if (!restored) {
     const epoch = generation
-    const encrypted = await readControllerCheckpoint(path())
-    if (epoch !== generation || !available() || restored) {
-      return
-    }
-    if (!encrypted) {
-      restored = true
-      return
-    }
     const base = await readRoanBaseUrl()
     if (!schedulerOrigin(base)) {
       return
@@ -114,6 +114,20 @@ async function restore(): Promise<void> {
     const credentials = await loadRoanKey(base)
     const owner = await currentReviewOwner(base, credentials)
     if (epoch !== generation || !available() || !credentials.key || !owner || restored) {
+      return
+    }
+    const settings = readAccountSettings()
+    const legacy =
+      !settings.activeOwner || settings.accounts?.some((a) => a.owner === owner && a.legacy)
+    const encrypted =
+      (await readControllerCheckpoint(path(owner))) ??
+      (legacy ? await readControllerCheckpoint(path()) : null)
+    if (epoch !== generation || !available() || restored) {
+      return
+    }
+    restoredOwner = owner
+    if (!encrypted) {
+      restored = true
       return
     }
     const backups: Backup[] = JSON.parse(safeStorage.decryptString(encrypted))
@@ -136,14 +150,16 @@ function wake(): void {
 export function registerController(): void {
   controllerAccount.on('reset', () => {
     generation++
+    checkpoint()
+    restored = false
+    restoredOwner = undefined
     const old = [...sessions.values()]
     sessions.clear()
     for (const { session } of old) {
       session.suspend()
     }
-    restored = true
-    checkpoint()
   })
+  controllerAccount.on('ready', wake)
   app.on('will-quit', () => {
     if (!stopping) {
       stopping = true

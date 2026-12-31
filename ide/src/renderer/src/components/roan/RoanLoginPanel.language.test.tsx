@@ -15,7 +15,13 @@ afterEach(() => {
 })
 
 it('switches the login form and its validation message without replacing user input', async () => {
-  vi.stubGlobal('api', { roan: {} })
+  vi.stubGlobal('api', {
+    roan: {
+      onWebAuthResult: () => () => {},
+      onWebAuthStarted: () => () => {},
+      consumeWebAuthResult: async () => null
+    }
+  })
   useAppStore.setState({
     settings: { ...getDefaultSettings('/demo'), uiLanguage: 'fr' },
     updateSettingsOrThrow: async (updates) => {
@@ -31,17 +37,18 @@ it('switches the login form and its validation message without replacing user in
   )
   await waitFor(() => expect(useLanguageReadiness.getState().ready).toBe(true), { timeout: 6000 })
   // An upstream locale without ROAN strings uses the English default.
-  const input = screen.getByLabelText('Server URL')
+  fireEvent.click(screen.getByText('Other sign-in options'))
+  const input = await screen.findByLabelText('Site address')
   fireEvent.change(input, { target: { value: 'file:///demo' } })
   fireEvent.click(screen.getByTestId('roan-web-auth'))
   const error = await screen.findByTestId('roan-login-error')
   const english = error.textContent
-  expect(english).toContain('Enter a server URL')
+  expect(english).toContain('HTTPS')
   for (const [name, lang, label] of [
-    ['中文', 'zh', '服务器地址'],
-    ['한국어', 'ko', '서버 주소'],
-    ['Español', 'es', 'URL del servidor'],
-    ['English', 'en', 'Server URL']
+    ['中文', 'zh', '站点地址'],
+    ['한국어', 'ko', '사이트 주소'],
+    ['Español', 'es', 'Dirección del sitio'],
+    ['English', 'en', 'Site address']
   ]) {
     fireEvent.click(screen.getByRole('button', { name }))
     await waitFor(() => expect(screen.getByLabelText(label)).toBe(input), { timeout: 6000 })

@@ -13,3 +13,4 @@ mcp==2.3.0
 cryptography==51.0.1
 # Keep the transitive multipart parser above the CVE-2026-42561 affected range.
 python-multipart>=0.0.27
+websockets>=14,<17

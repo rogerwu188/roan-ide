@@ -1,4 +1,5 @@
 import { access, constants } from 'node:fs/promises'
+import { isDesktopAgentCommand } from './desktop-agent-command'
 import {
   assertStructuredAgentResolutionCurrent,
   bareCommandAbsentFromSpawnPath,
@@ -77,6 +78,9 @@ export async function readAgentCliVersion(
   const { prefixArgs = [], operation, timeoutMs = 5_000, ...launch } = input
   assertStructuredAgentResolutionCurrent(operation)
   const spawnEnv = launch.env ?? process.env
+  if (isDesktopAgentCommand(launch.program, spawnEnv)) {
+    return { version: null, started: false }
+  }
   // A bare name the spawn's PATH lacks is an agent this host does not have, not a failed start.
   const absent = await bareCommandAbsentFromSpawnPath(
     launch.program,

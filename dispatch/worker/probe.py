@@ -5,14 +5,18 @@ CLI for the shortest possible answer and reports, per adapter:
   health: ok | quota (usage limit reached) | auth (not signed in) | missing (command not found)
           | timeout | error
   health_reason: one short line (no keys, no account names; the server cleans it again)
+  health_detail: with an `error`, the most useful line at up to 300 characters, cleaned the same way. For people
+          only: which tasks are sent never depends on it
   quota: the agent's own rate-limit line when it printed one (the server reads remaining % from it)
 A claude account at its limit answers at once without using anything; an account with quota left spends
 one short turn. A running order may itself be stuck at startup, so it never suppresses a recheck.
 
 the probe is the real task's own command. It is built by the adapter that runs tasks (same
-program, same flags, same sandbox, same default model: no --model of the probe's own, a gateway or API
+program, same flags, same access, same default model: no --model of the probe's own, a gateway or API
 account may not have that model) and it inherits the same environment as a task (API key, base URL /
 gateway). Only one thing is added for claude: --max-turns 1, so the probe stays one turn.
+Its access is the machine's own (common/trust.py): full on an internal machine, as for the orders of a project with the
+default setting, and the sandbox only on a machine set to it. A sandbox that cannot start says nothing about the others.
 Verdicts name a cause only when the agent said so in plain words:
   auth  : not logged in / please log in / invalid api key / 401
   quota : usage limit reached and the like, or a rejected rate-limit line
@@ -33,6 +37,7 @@ declares. A token is used inside this process only: never reported, logged or st
 from adapters.base import agent_env
 import asyncio
 import base64
+import getpass
 import json
 import os
 import re
@@ -43,7 +48,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from common import config
+from common import check_text, config, trust
 from common.executors import CLOUD_PLATFORMS
 from worker import probe_process
 
@@ -341,7 +346,9 @@ def command(adapter: str, workdir: str = ".") -> Optional[list]:
     cls = ADAPTERS.get(adapter)
     if cls is None or not hasattr(cls, "command"):
         return None
-    cmd = cls(None).command(workdir, None)
+    task = cls(None)
+    task.trusted = trust.machine_mode() == trust.INTERNAL
+    cmd = task.command(workdir, None)
     if adapter == "claude_code":
         cmd += ["--max-turns", "1"]
     return cmd
@@ -374,6 +381,7 @@ def candidates(limit: dict, allowed: Optional[list] = None) -> list[str]:
 def classify(adapter: str, lines: list, stderr: str, code: Optional[int]) -> dict:
     """Decide health from what the CLI printed. Pure function (tested without any agent installed)."""
     quota_line, texts, ok, key_source, answered = None, [], False, None, False
+    said = []   # the same as texts, whole: a shortened JSON event cannot be read any more
     rejected = False
     current = None
     for raw in lines:
@@ -381,6 +389,7 @@ def classify(adapter: str, lines: list, stderr: str, code: Optional[int]) -> dic
             o = json.loads(raw)
         except ValueError:
             texts.append(raw)
+            said.append(raw)
             continue
         if not isinstance(o, dict):
             continue
@@ -392,6 +401,7 @@ def classify(adapter: str, lines: list, stderr: str, code: Optional[int]) -> dic
             key_source = str(o.get("apiKeySource"))[:40]
         if t == "item.completed" and isinstance(o.get("item"), dict) and o["item"].get("type") == "error":
             texts.append(str(o["item"].get("message") or "")[:400])
+            said.append(str(o["item"].get("message") or ""))
         if t == "rate_limit_event":
             quota_line = o
             info = o.get("rate_limit_info") or {}
@@ -399,11 +409,13 @@ def classify(adapter: str, lines: list, stderr: str, code: Optional[int]) -> dic
                 rejected = True
         elif t == "result":  # claude
             texts.append(str(o.get("result") or ""))
+            said.append(texts[-1])
             ok = not o.get("is_error") and o.get("subtype") in (None, "success", "error_max_turns")
         elif t in ("turn.completed",) or (isinstance(o.get("msg"), dict) and o["msg"].get("type") == "task_complete"):
             ok = True  # codex
         elif t in ("error", "turn.failed") or (isinstance(o.get("msg"), dict) and "error" in str(o["msg"].get("type"))):
             texts.append(json.dumps(o, ensure_ascii=False)[:400])
+            said.append(raw)
         if isinstance(o.get("rate_limits"), dict) or (isinstance(o.get("msg"), dict) and "rate_limits" in json.dumps(o)):
             quota_line = o
     blob = " ".join(texts + [stderr or ""])
@@ -430,7 +442,19 @@ def classify(adapter: str, lines: list, stderr: str, code: Optional[int]) -> dic
     if miss or code == 127:
         return {"health": "missing", "health_reason": "找不到命令 " + ((miss.group(1) or miss.group(2)) if miss else "")}
     line = next((s.strip() for s in reversed((stderr or "").splitlines() + texts) if s.strip()), "")
-    return {**out, "health": "error", "health_reason": (line or f"退出码 {code}")[:80]}
+    out |= {"health": "error", "health_reason": private(line, check_text.SHORT) or f"退出码 {code}"}
+    if detail := private(check_text.best(adapter, said + (stderr or "").splitlines())):
+        out["health_detail"] = detail
+    return out
+
+
+def private(text: str, limit: int = check_text.LIMIT) -> Optional[str]:
+    """Cleaned with what only this machine knows: whose it is and where they live."""
+    try:
+        user = getpass.getuser()
+    except (KeyError, OSError, ImportError):
+        user = ""
+    return check_text.clean(text, limit, home=os.path.expanduser("~"), user=user)
 
 
 async def probe(adapter: str) -> Optional[dict]:

@@ -1,3 +1,4 @@
+import { usePoolAgentMenu, poolMenuDetection, poolMenuRows } from './pool-agent-menu'
 import {
   agentMenuContextKeys,
   createAgentMenuTerminalPendingSelector,
@@ -80,7 +81,7 @@ export function useAgentMenuObservation(
   )
   // Why: acquiring while the workspace is shown means the first open already knows its agents.
   const acquireTarget = viewActive && (open || shown) ? detectionTarget : undefined
-  const detection = useAgentMenuDetection({
+  const acquired = useAgentMenuDetection({
     acquired: useDetectedAgents(acquireTarget, 'enabled', options?.observationGroup),
     detectionTarget,
     unresolvedTarget,
@@ -122,6 +123,8 @@ export function useAgentMenuObservation(
   )
   const plain = hostChatAnswer(input) === 'no-chats'
   const local = facts.executionHostId === ExecutionHost.LOCAL_EXECUTION_HOST_ID
+  const pool = usePoolAgentMenu(input, local && !unresolvedTarget, launchCwd)
+  const detection = pool ? poolMenuDetection(acquired) : acquired
   // Use published host-wide availability when supported; older hosts defer final admission to the launch request.
   const published =
     input.hostCapabilities?.includes(AVAILABILITY) === true &&
@@ -171,6 +174,7 @@ export function useAgentMenuObservation(
   useChatProgramFacts({ kind: 'floating' }, holding && !local)
   // Only dependencies that can enable an action hold the cold fill; failed inventory ends its own.
   const loading =
+    !pool &&
     !unresolvedTarget &&
     (preferencesPending ||
       (detection.detectedIds === null && detectionTarget !== undefined && !inventoryFailed) ||
@@ -207,7 +211,7 @@ export function useAgentMenuObservation(
     ? undefined
     : ExecutionHost.parseExecutionHostId(facts.executionHostId)?.id
   const { detectedIds } = detection
-  const rows = buildNewTabAgentMenuRows({
+  const hostRows = buildNewTabAgentMenuRows({
     settings,
     detectedOnHost: detectedIds,
     chatAgents,
@@ -216,7 +220,10 @@ export function useAgentMenuObservation(
     hostChatAnswer: answerFor,
     offerAgentSetup: options?.offerAgentSetup,
     hostPlatform: facts.hostPlatform
-  }).map((row) => ({ ...row, executionHostId }))
+  })
+  const rows = (
+    pool ? poolMenuRows(pool, detectedIds, hostRows, settings?.defaultTuiAgent) : hostRows
+  ).map((row) => ({ ...row, executionHostId }))
   const { acquisitionKey, contextKey } = agentMenuContextKeys(workspace, launchCwd, facts)
   const model: NewTabAgentMenuModel = loading
     ? {
@@ -242,6 +249,7 @@ export function useAgentMenuObservation(
   const { defaultTuiAgent, disabledTuiAgents, agentLaunchChoices } = settings ?? {}
   return {
     model,
+    poolAgents: pool ? rows.map(({ agent }) => agent) : null,
     hostCapabilities: input.hostCapabilities,
     hostOnline: facts.hostOnline,
     preferences: { defaultTuiAgent, disabledTuiAgents, agentLaunchChoices },
@@ -258,20 +266,23 @@ export function useAgentMenuObservation(
       const chatRow = rows.some((row) => row.kind === 'chat' && row.agent === agent)
       const cliMissing =
         target !== null && !inventoryFailed && !!agent && !detection.detectedIds?.includes(agent)
+      const poolChoice = !!agent && pool?.some((id) => id === agent)
       const selection = resolveAgentMenuSelection({
         agent,
-        surface,
+        surface: poolChoice ? 'chat' : surface,
         preferredSurface,
-        settings,
+        settings: poolChoice ? (settings ?? {}) : settings,
         executionHostId,
         inventoryReady:
+          poolChoice ||
           target === null ||
           (detectionTarget !== undefined &&
             !preferencesPending &&
             (inventoryFailed || (detection.detectedIds !== null && (!cliMissing || chatRow)))),
         cliMissing,
-        answer:
-          target === null
+        answer: poolChoice
+          ? 'yes'
+          : target === null
             ? 'no-chats'
             : inventoryFailed && !chatRow
               ? 'not-on-host'
@@ -279,10 +290,11 @@ export function useAgentMenuObservation(
                 ? 'yes'
                 : answerFor(agent),
         chatPending:
+          !poolChoice &&
           !unresolvedTarget &&
           !inventoryFailed &&
           (capabilityPending || availability?.state === 'pending' || hostCatalogPending),
-        plain
+        plain: !poolChoice && plain
       })
       const terminalWaiting =
         selection.ready && terminalPending && selection.choice?.route === 'terminal-tui'

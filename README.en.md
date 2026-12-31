@@ -1,6 +1,6 @@
 # ROAN
 
-**Current versions**　ROAN OS 0.5.197 · ROAN IDE 0.1.24 · [中文](README.md)
+**Current versions**　ROAN OS 0.5.226 · ROAN IDE 0.1.33 · [中文](README.md)
 
 **A team-level scheduler for AI coding tasks: many people, many machines, many agent accounts, one queue. ROAN IDE is its desktop client.**
 
@@ -10,15 +10,15 @@ Submit tasks from the web or desktop. The scheduler assigns them to workers base
 
 [Download the latest ROAN IDE for Mac and Windows](https://agents.roan.life/v1/ide/downloads) · [First launch on Mac](https://ide.roan.life/#mac-install)
 
-Choose the installer for your computer. These filenames are for ROAN IDE 0.1.24.
+Choose the installer for your computer. These filenames are for ROAN IDE 0.1.33.
 
 | Computer | Installer |
 | --- | --- |
-| Mac with Apple silicon | `ROAN-IDE-0.1.24-mac-arm64.dmg` |
-| Mac with an Intel processor | `ROAN-IDE-0.1.24-mac-x64.dmg` |
-| Windows x64 | `ROAN-IDE-0.1.24-win-x64.exe` |
+| Mac with Apple silicon | `ROAN-IDE-0.1.33-mac-arm64.dmg` |
+| Mac with an Intel processor | `ROAN-IDE-0.1.33-mac-x64.dmg` |
+| Windows x64 | `ROAN-IDE-0.1.33-win-x64.exe` |
 
-**ROAN IDE 0.1.24** · The official Mac installers are signed with Developer ID and notarized by Apple. The Windows installer has no embedded digital signature.
+
 
 - **Mac** Open the DMG, drag ROAN IDE to Applications, then launch it from there. If macOS asks about opening an app downloaded from the Internet, confirm the source and click Open. If verification fails or the file appears damaged, stop and download a fresh copy from the link above.
 - **Windows** Run the EXE and choose an installation folder in the wizard. Check the download source if Windows reports an unknown publisher.
@@ -28,7 +28,7 @@ Connect to your scheduler in the ROAN workbench under Settings. Press `⌘N` on 
 ## Source and licenses
 
 - [dispatch/](dispatch/) contains the scheduler, worker and self-managed installer. The scheduler is **source available** under [PolyForm Noncommercial 1.0.0](dispatch/LICENSE). Commercial use requires authorization. Customers receive a commercial license with their site upon activation. See [commercial licensing](dispatch/COMMERCIAL.md).
-- [ide/](ide/) contains ROAN IDE 0.1.24, derived from [Orca](https://github.com/stablyai/orca) under [MIT](ide/LICENSE). See the [upstream notice](ide/NOTICE) and [desktop build instructions](ide/README.md). Desktop builds require Node.js 24 and pnpm 12.
+- [ide/](ide/) contains ROAN IDE 0.1.33, derived from [Orca](https://github.com/stablyai/orca) under [MIT](ide/LICENSE). See the [upstream notice](ide/NOTICE) and [desktop build instructions](ide/README.md). Desktop builds require Node.js 24 and pnpm 12.
 
 ## Build the self-managed site package
 

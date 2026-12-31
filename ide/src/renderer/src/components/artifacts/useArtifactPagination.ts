@@ -1,22 +1,16 @@
+import { runSharingAction, sharingAccount } from '@/components/roan/sharing-auth'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   ArtifactCloudOperation,
   ArtifactListItem,
   ArtifactListPage
 } from '../../../../shared/artifacts/artifacts'
-import type { RoanProfileAuthStatus } from '../../../../shared/roan-profiles/roan-profiles'
+import type { RoanAuthStatus } from '../../../../shared/roan/types'
 import { translate } from '@/i18n/i18n'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
-import { useAppStore } from '@/store'
 
 const LOCAL_RUNTIME = { kind: 'local' } as const
 const EMPTY_ARTIFACTS: readonly ArtifactListItem[] = []
-
-export function artifactAccountIdentity(authStatus: RoanProfileAuthStatus | null): string | null {
-  return authStatus?.state === 'connected'
-    ? `${authStatus.activeProfileId}:${authStatus.cloud?.userId ?? ''}:${authStatus.cloud?.cloudProfileId ?? ''}:${authStatus.cloud?.activeOrgId ?? ''}`
-    : null
-}
 
 function appendArtifactPage(
   current: readonly ArtifactListItem[],
@@ -31,14 +25,11 @@ function artifactRequestIsCurrent(
   currentSequence: number,
   identity: string
 ): boolean {
-  return (
-    sequence === currentSequence &&
-    artifactAccountIdentity(useAppStore.getState().roanProfileAuthStatus) === identity
-  )
+  return sequence === currentSequence && sharingAccount() === identity
 }
 
 export function useArtifactPagination(
-  authStatus: RoanProfileAuthStatus | null,
+  authStatus: RoanAuthStatus | null,
   refreshAuth: () => Promise<unknown>
 ): {
   accountIdentity: string | null
@@ -50,10 +41,11 @@ export function useArtifactPagination(
   nextCursor?: string
   loadArtifacts: () => Promise<void>
   loadMoreArtifacts: () => Promise<void>
+  replaceArtifact: (item: ArtifactListItem) => void
   removeArtifact: (identity: string, slug: string) => void
   setError: React.Dispatch<React.SetStateAction<string | null>>
 } {
-  const accountIdentity = artifactAccountIdentity(authStatus)
+  const accountIdentity = sharingAccount(authStatus)
   const [artifactState, setArtifactState] = useState<{
     identity: string | null
     page: ArtifactListPage
@@ -79,10 +71,12 @@ export function useArtifactPagination(
     setLoading(true)
     setError(null)
     try {
-      const result = await callRuntimeRpc<ArtifactCloudOperation<ArtifactListPage>>(
-        LOCAL_RUNTIME,
-        'artifacts.list',
-        {}
+      const result = await runSharingAction(() =>
+        callRuntimeRpc<ArtifactCloudOperation<ArtifactListPage>>(
+          LOCAL_RUNTIME,
+          'artifacts.list',
+          {}
+        )
       )
       if (!artifactRequestIsCurrent(sequence, loadSequence.current, accountIdentity)) {
         return
@@ -97,7 +91,7 @@ export function useArtifactPagination(
         setError(
           translate(
             'auto.components.artifacts.ArtifactsPage.signInAgain',
-            'Sign in to ROAN IDE again to load artifacts.'
+            'Sign in to ROAN OS again to load artifacts.'
           )
         )
       }
@@ -133,10 +127,10 @@ export function useArtifactPagination(
     setLoadingMore(true)
     setError(null)
     try {
-      const result = await callRuntimeRpc<ArtifactCloudOperation<ArtifactListPage>>(
-        LOCAL_RUNTIME,
-        'artifacts.list',
-        { cursor }
+      const result = await runSharingAction(() =>
+        callRuntimeRpc<ArtifactCloudOperation<ArtifactListPage>>(LOCAL_RUNTIME, 'artifacts.list', {
+          cursor
+        })
       )
       if (!artifactRequestIsCurrent(sequence, loadSequence.current, accountIdentity)) {
         return
@@ -149,7 +143,7 @@ export function useArtifactPagination(
         setError(
           translate(
             'auto.components.artifacts.ArtifactsPage.signInAgain',
-            'Sign in to ROAN IDE again to load artifacts.'
+            'Sign in to ROAN OS again to load artifacts.'
           )
         )
         return
@@ -204,6 +198,29 @@ export function useArtifactPagination(
     )
   }, [])
 
+  const replaceArtifact = useCallback(
+    (item: ArtifactListItem) => {
+      loadSequence.current++
+      loadingCursor.current = null
+      setLoading(false)
+      setLoadingMore(false)
+      setArtifactState((current) =>
+        current.identity !== accountIdentity
+          ? current
+          : {
+              ...current,
+              page: {
+                ...current.page,
+                artifacts: current.page.artifacts.map((old) =>
+                  old.artifact.slug === item.artifact.slug ? item : old
+                )
+              }
+            }
+      )
+    },
+    [accountIdentity]
+  )
+
   return {
     accountIdentity,
     artifacts,
@@ -214,6 +231,7 @@ export function useArtifactPagination(
     nextCursor: currentPage?.nextCursor,
     loadArtifacts,
     loadMoreArtifacts,
+    replaceArtifact,
     removeArtifact,
     setError
   }

@@ -285,6 +285,16 @@ def not_run(result):
     return [n for n in names if isinstance(n, str) and re.fullmatch(r"[^\s：·、]{1,40}", n)][:10] if isinstance(names, list) else []
 
 
+def unready(result):
+    """One sentence about tests that only the environment of one system stopped. They passed on the other one."""
+    env = result.get("merge_env")
+    if not env:
+        return None
+    names = "、".join(env["tests"][:3]) + (f" 等 {len(env['tests'])} 条" if len(env["tests"]) > 3 else "")
+    here, there = merge_tests.SYSTEMS[env["system"]], merge_tests.SYSTEMS[env["passed_on"]]
+    return f"这几条在 {here} 上因环境原因没跑成，在 {there} 上补跑已通过：{names}"
+
+
 def finish(t):
     s.merge_batch.finish(t)
 
@@ -313,6 +323,8 @@ def finish_one(t, r):
             note = " · ".join(filter(None, [f"主分支原有失败 {existing_failures(r)} 条，未新增", note]))
         if missing := not_run(r):
             note = " · ".join(filter(None, [f"{'、'.join(missing)}没有运行", note]))
+        if words := unready(r):
+            note = " · ".join(filter(None, [words, note]))
         waiting = bool(m["release"] and not published)
         if waiting and m["steps"]:
             if detail := r.get("release_error") or t["error_msg"]:

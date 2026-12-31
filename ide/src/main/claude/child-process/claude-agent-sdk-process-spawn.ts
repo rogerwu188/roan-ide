@@ -102,7 +102,8 @@ export function createClaudeCodeProcessSpawn(
     /** Its MCP servers, keyed in the relay's note so a reattach knows the set it launched with. */
     options?: { mcpServers?: Readonly<Record<string, McpServerConfig>> }
   },
-  onStdout?: (chunk: Buffer | string) => void
+  onStdout?: (chunk: Buffer | string) => void,
+  spawnLive?: (options: Parameters<typeof spawnManagedProviderProcess>[1]) => ManagedProviderProcess
 ): ClaudeCodeProcessSpawn {
   const relayChatKey = launch?.relayChatKey
   let managed: ManagedProviderProcess | null = null
@@ -111,6 +112,17 @@ export function createClaudeCodeProcessSpawn(
   let bound: Promise<void> = Promise.resolve()
   return {
     spawn: (options) => {
+      if (spawnLive) {
+        managed = spawnLive({
+          spawnImpl,
+          platform,
+          site: 'claude-stream-json-teardown',
+          policy: (supervised) => claudeChildClosePolicy(supervised, platform),
+          acceptClose: claudeChildCloseProven
+        })
+        if (onStdout) observeStdoutWithReader(managed.child.stdout, onStdout)
+        return managed.child
+      }
       const args = [...options.args]
       // The SDK runs script programs through a runtime, keeping the script at argv[0].
       const script = launch && /\.(?:js|mjs|ts|tsx|jsx)$/.test(launch.pathToClaudeCodeExecutable)

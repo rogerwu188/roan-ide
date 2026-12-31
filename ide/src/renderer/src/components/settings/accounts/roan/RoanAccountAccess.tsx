@@ -1,10 +1,8 @@
-import { openPoolFromAccount } from '@/components/native-chat/host-access/native-pool-action'
-import { appStoreActions } from '@/store/actions'
 import { useTranslate } from '@/i18n/use-translate'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
-import { roanAuthHost, roanAuthIsConnected, useRoanAuth } from '@/components/roan/roan-auth-state'
+import { roanSiteLabel, roanAuthIsConnected, useRoanAuth } from '@/components/roan/roan-auth-state'
 import { roanUi } from '@/components/roan/roan-ui-state'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -68,7 +66,7 @@ export function RoanAccountAccess({ children }: { children: React.ReactNode }): 
                   ? t(
                       'roan.workbenchTasksRunOnROANOSAndUse',
                       '{{value0}} · Workbench tasks run on ROAN OS and use ROAN quota.',
-                      { value0: roanAuthHost(status?.baseUrl) }
+                      { value0: roanSiteLabel(status, t) }
                     )
                   : t(
                       'roan.signInToROANOSInYourBrowser',
@@ -76,17 +74,6 @@ export function RoanAccountAccess({ children }: { children: React.ReactNode }): 
                     )}
             </p>
           </div>
-          {connected && (
-            <Button
-              size="toolbar"
-              onClick={() => {
-                openPoolFromAccount()
-                appStoreActions.closeSettingsPage()
-              }}
-            >
-              {t('roan.usePool', 'Use compute pool')}
-            </Button>
-          )}
           {!loading && !connected && (
             <Button size="toolbar" onClick={() => roanUi.openLogin()}>
               {t('roan.signInViaBrowser', 'Sign in via browser')}

@@ -1,3 +1,4 @@
+import { hasAgentAccess, requestAgentAccess } from '@/components/roan/roan-agent-access'
 import { useCallback, useMemo } from 'react'
 import { Maximize2, Minimize2, Minus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -20,8 +21,6 @@ import {
   withShortcutHint
 } from '@/lib/keyboard/with-shortcut-hint'
 import { appStoreActions } from '@/store/actions'
-import { canRunRoanNative } from '../../../../shared/roan/execution-policy'
-import { useRoanAuth } from '@/components/roan/roan-auth-state'
 
 type FloatingTerminalWindowControlsProps = {
   maximized: boolean
@@ -52,7 +51,6 @@ export function FloatingTerminalWindowControls({
     (settings) => settings?.disabledTuiAgents ?? DEFAULT_DISABLED_TUI_AGENTS
   )
   const defaultAgent =
-    canRunRoanNative(useRoanAuth().status) &&
     defaultTuiAgent &&
     defaultTuiAgent !== 'blank' &&
     isTuiAgentEnabled(defaultTuiAgent, disabledTuiAgents)
@@ -66,8 +64,11 @@ export function FloatingTerminalWindowControls({
     [defaultAgent]
   )
 
-  const launchDefaultAgent = useCallback(() => {
+  const launchDefaultAgent = useCallback(async () => {
     if (!defaultAgent) {
+      return
+    }
+    if (!hasAgentAccess() && !(await requestAgentAccess())) {
       return
     }
     const result = launchAgentInNewTabWithOutcome({
@@ -105,7 +106,7 @@ export function FloatingTerminalWindowControls({
                 'Open {{value0}} in floating workspace',
                 { value0: defaultAgentLabel ?? defaultAgent }
               )}
-              onClick={launchDefaultAgent}
+              onClick={() => void launchDefaultAgent()}
             >
               <AgentIcon agent={defaultAgent} size={14} />
             </Button>

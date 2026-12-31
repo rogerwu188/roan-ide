@@ -1,6 +1,7 @@
 import { isDispatchError, serviceError, serviceText } from '../../shared/roan/service-copy'
 import { mainI18n, translateMain } from '../i18n/main-translate'
 import type { RoanMe, RoanProjectOption } from '../../shared/roan/types'
+import { schedulerOrigin } from '../../shared/roan/scheduler-url'
 import { reviewOwner } from './roan-review-comments'
 import { loadRoanKey, redactKey } from './roan-keychain'
 import { readRoanBaseUrl, readRoanSettings, resolveRoanBaseUrl } from './roan-settings'
@@ -27,6 +28,14 @@ function buildUrl(
 ): string {
   const base = baseUrl.replace(/\/+$/, '')
   const url = new URL(path, `${base}/`)
+  if (
+    !schedulerOrigin(base) ||
+    url.origin !== schedulerOrigin(base) ||
+    url.username ||
+    url.password
+  ) {
+    throw new Error('Invalid site request')
+  }
   if (query) {
     for (const [k, v] of Object.entries(query)) {
       if (v !== undefined && v !== null && v !== '') {
@@ -96,7 +105,7 @@ export async function roanRequest<T>(
     timeoutMs?: number
   } = {}
 ): Promise<RoanResponse<T>> {
-  const baseUrl = options.baseUrl || (await readRoanBaseUrl())
+  const baseUrl = options.baseUrl || roanBaseUrl()
   let key = options.key ?? null
   if (key === null && options.key === undefined) {
     key = (await loadRoanKey(baseUrl)).key

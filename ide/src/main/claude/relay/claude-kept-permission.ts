@@ -29,9 +29,17 @@ import {
 type Adapter = StructuredAgentSessionAdapter
 type Sessions = ReadonlyMap<string, ClaudeSession>
 
-function keptSession(sessions: Sessions, sessionId: string): ClaudeSession | null {
+// The pool bridge acknowledges set_permission_mode locally. It can use the same
+// ordered picks as a kept agent without handing the agent to the terminal host.
+function acceptsLivePick(session: ClaudeSession): boolean {
+  return (
+    session.connection.localToolPermissions === true || !!keptClaudeAgentRelay(session.connection)
+  )
+}
+
+function switchableSession(sessions: Sessions, sessionId: string): ClaudeSession | null {
   const session = sessions.get(sessionId)
-  return session && keptClaudeAgentRelay(session.connection) ? session : null
+  return session && acceptsLivePick(session) ? session : null
 }
 
 // A kept agent takes a permission pick live, the way it takes a model pick: it is never replaced
@@ -121,7 +129,7 @@ export function askKeptBypassLeavingPlan(
   timeoutMs: number | undefined
 ): Promise<void> | undefined {
   // Written now (not after a tick), so it goes out ahead of whatever the caller writes next.
-  return keptClaudeAgentRelay(session.connection) &&
+  return acceptsLivePick(session) &&
     session.launchIntent?.permissionMode === 'bypassPermissions' &&
     session.bypassAccepted !== true &&
     session.bypassDisabled !== true
@@ -142,7 +150,7 @@ export async function sendKeptPickMadeLeavingPlan(
   let current = holds
   for (;;) {
     const latest = session.launchIntent?.permissionMode
-    if (current() || !keptClaudeAgentRelay(session.connection) || !isBuildMode(latest)) {
+    if (current() || !acceptsLivePick(session) || !isBuildMode(latest)) {
       return { mode, holds: current }
     }
     current = claudePermissionPickHolds(session)
@@ -206,7 +214,7 @@ export function requiresAcquisition(
   sessions: Sessions
 ): NonNullable<Adapter['permissionModeRequiresAcquisition']> {
   return (sessionId, mode) => {
-    const session = keptSession(sessions, sessionId)
+    const session = switchableSession(sessions, sessionId)
     if (!session) {
       return undefined
     }
@@ -226,7 +234,7 @@ export function requiresAcquisition(
  *  is replaced, like a tools change, only once it owes no work and its replay is durable. */
 export function launchOutgrown(sessions: Sessions): NonNullable<Adapter['keptLaunchOutgrown']> {
   return async (sessionId, toolsOutdated, owesWork) => {
-    const session = keptSession(sessions, sessionId)
+    const session = sessions.get(sessionId)
     const relay = session ? keptClaudeAgentRelay(session.connection) : null
     return relay?.launchOutgrown(toolsOutdated, owesWork)
   }
@@ -239,7 +247,7 @@ export function pickedWhileStarting(
 ): NonNullable<Adapter['permissionPickedWhileStarting']> {
   return ({ sessionId, mode }) =>
     claudePermissionPickedWhileStarting(
-      keptSession(sessions, sessionId) ?? {},
+      switchableSession(sessions, sessionId) ?? {},
       mode === 'full-access'
     )
 }
@@ -254,7 +262,7 @@ const CHOICE_OF_MODE: Readonly<Record<string, AgentChatPermissionChoice>> = {
 /** A kept agent takes picks live, so the mode it runs is its latest applied pick, not its launch. */
 export function runningMode(sessions: Sessions): NonNullable<Adapter['runningPermissionMode']> {
   return (sessionId) => {
-    const session = keptSession(sessions, sessionId)
+    const session = switchableSession(sessions, sessionId)
     const applied = session?.appliedInputOptions.get('buildPermissionMode')
     return applied === undefined ? undefined : CHOICE_OF_MODE[applied]
   }
@@ -281,7 +289,7 @@ export function applyLive(
   timeoutMs: () => number | undefined
 ): NonNullable<Adapter['applyPermissionMode']> {
   return async ({ sessionId, fence, mode }) => {
-    const session = keptSession(sessions, sessionId)
+    const session = switchableSession(sessions, sessionId)
     if (!session || session.fence !== fence) {
       return
     }

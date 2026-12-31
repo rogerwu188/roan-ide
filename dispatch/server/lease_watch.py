@@ -163,9 +163,10 @@ def check(s):
 
 def attention(s, allow, user):
     where = s.p_sql(allow) if allow is not None else "1"
+    full, params = s.ide_remote.content_filter(s, user)
     rows = s.db.all(f"""SELECT t.*,t.id IN local_snapshot_tasks AS local_snapshot,g.reason,g.retries FROM tasks t JOIN lease_watch g ON g.task_id=t.id
                         WHERE g.alert=1 AND t.status='queued' AND g.since=COALESCE(t.queued_at,t.created_at)
-                        AND {where} ORDER BY g.since""", *(allow or []))
+                        AND {where} AND {full} ORDER BY g.since""", *(allow or []), *params)
     return [dict(id=t["id"], title=t["title"], project=s.task_project(t), reason=t["reason"], retries=t["retries"],
                  can_retry=bool(lease_pins.allowed(s, t, user))) for t in rows
             if s.local_projects.visible(s, t, user)]

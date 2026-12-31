@@ -1,6 +1,6 @@
 import type { CommitMessageGenerationTarget } from '../../text-generation/source-control-text-generation-types'
 import {
-  prepareLocalCommitMessageAgentEnv,
+  prepareSourceControlGenerationEnv,
   type CommitMessageAgentEnvironmentResolvers
 } from '../../text-generation/execution/commit-message-agent-environment'
 import { blockedWslDistroForPath } from '../../wsl/filesystem/wsl-unc-access-gate'
@@ -53,7 +53,7 @@ export async function prepareGenerationTarget(
   if (blocked) {
     return { kind: 'wsl-stopped', distro: blocked.distro }
   }
-  const localEnv = await prepareLocalCommitMessageAgentEnv(
+  const localEnv = await prepareSourceControlGenerationEnv(
     agentId,
     deps.getAgentEnvResolvers(),
     wslDistro ? { runtime: 'wsl', wslDistro } : { runtime: 'host' }

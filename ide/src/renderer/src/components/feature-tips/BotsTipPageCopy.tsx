@@ -2,7 +2,6 @@ import { memo, type JSX, type ReactNode } from 'react'
 import { AgentIcon } from '@/components/agent/icons/AgentIcon'
 import { GitHubIcon } from '@/components/icons/GitHubIcon'
 import { LinearIcon } from '@/components/icons/LinearIcon'
-import slackLogo from '@/assets/connector-brands/slack.svg'
 import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
@@ -11,7 +10,6 @@ import { finalSentenceStop } from '../../../../shared/text/sentence-joining'
 import { FeatureTipRotatingSlot } from './FeatureTipRotatingSlot'
 
 // Product names, never translated.
-const BRAND_SLACK = 'Slack'
 const BRAND_GITHUB = 'GitHub'
 const BRAND_LINEAR = 'Linear'
 
@@ -83,15 +81,6 @@ export const TeammatePageCopy = memo(function TeammatePageCopy({
   const askInLead = t('featureTips.botsTeammate.askIn', 'Anyone can ask it in')
   const askIn = [
     {
-      key: 'slack',
-      label: BRAND_SLACK,
-      icon: (
-        <AskChip>
-          <img src={slackLogo} alt="" />
-        </AskChip>
-      )
-    },
-    {
       key: 'github',
       label: BRAND_GITHUB,
       icon: (
@@ -131,7 +120,7 @@ export const TeammatePageCopy = memo(function TeammatePageCopy({
               // Page 1 shown again starts its names over.
               key={slotStart}
               items={askIn}
-              staticLabel={t('featureTips.botsTeammate.askInPlaces', 'Slack, GitHub or Linear')}
+              staticLabel={t('featureTips.botsTeammate.askInPlaces', 'GitHub or Linear')}
             />
             {finalSentenceStop(askInLead)}
           </>

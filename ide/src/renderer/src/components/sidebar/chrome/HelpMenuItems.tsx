@@ -1,24 +1,34 @@
 import React from 'react'
-import { Keyboard, Loader2, MessageSquareText, RefreshCw, RotateCw, School } from 'lucide-react'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
 import {
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger
-} from '@/components/ui/dropdown-menu'
-import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
-import { FeedbackHelp } from '../sidebar-feedback/FeedbackHelp'
+  BookOpen,
+  ExternalLink,
+  Github,
+  Keyboard,
+  Loader2,
+  MessageSquareText,
+  RefreshCw,
+  RotateCw,
+  School,
+  ScrollText
+} from 'lucide-react'
+import { RoanMark } from '@/components/icons/RoanMark'
+import { roanSiteDocs } from '@/components/roan/roan-auth-state'
+import { useAppStore } from '@/store/index'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { showOnboardingFromRenderer } from '../../onboarding/show-onboarding-event'
+import { SetupGuideProgressRing } from '../../setup-guide/SetupGuideProgressRing'
 import { useTranslate } from '@/i18n/use-translate'
 import {
   getUpdateCheckClickOptions,
   getUpdateCheckHint
 } from '@/app-shell/updates/update-check-click-options'
-import type { HelpMenuDividers } from './help-menu-controller'
+import { openHelpLink } from './help-link-open'
+import type { HelpMenuDividers, SetupMilestones } from './help-menu-controller'
 import { appStoreActions } from '@/store/actions'
 
+const CHANGELOG_URL = 'https://github.com/rogerwu188/roan-ide/releases'
+const GITHUB_URL = 'https://github.com/rogerwu188/roan-ide'
 const NO_UPDATE_CHECK_MODIFIERS = {
   altKey: false,
   ctrlKey: false,
@@ -26,16 +36,71 @@ const NO_UPDATE_CHECK_MODIFIERS = {
   shiftKey: false
 }
 
-// 反馈说明只提供本地指引，不启动第三方服务。
+function ExternalMenuItem({
+  label,
+  url,
+  icon
+}: {
+  label: string
+  /** A function is read at click time, so the link follows the signed-in site. */
+  url: string | (() => string)
+  icon: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <DropdownMenuItem onSelect={() => openHelpLink(typeof url === 'string' ? url : url())}>
+      {icon}
+      {label}
+      <ExternalLink className="ml-auto size-3 text-muted-foreground" />
+    </DropdownMenuItem>
+  )
+}
+
+/** Help's Milestones row (opens the setup guide). `badge` shows done/total as text (the rail's account menu). */
+export function MilestonesMenuItemContent({
+  milestones,
+  progress = 'ring'
+}: {
+  milestones: SetupMilestones
+  progress?: 'ring' | 'badge'
+}): React.JSX.Element {
+  const t = useTranslate()
+  return (
+    <DropdownMenuItem
+      onSelect={() =>
+        useAppStore.getState().openModal('setup-guide', { telemetrySource: 'help_menu' })
+      }
+    >
+      <RoanMark className="size-3.5" />
+      {t('auto.components.sidebar.SidebarSettingsHelpMenu.f8a2c91d4e', 'Milestones')}
+      {progress === 'badge' ? (
+        <span className="ml-auto rounded-full bg-muted px-1.5 text-[10px] leading-4 text-muted-foreground tabular-nums">
+          {milestones.done}/{milestones.total}
+        </span>
+      ) : (
+        <SetupGuideProgressRing
+          done={milestones.done}
+          total={milestones.total}
+          sizeClassName="size-4"
+          className="ml-auto"
+        />
+      )}
+    </DropdownMenuItem>
+  )
+}
+
 export function HelpMenuItems({
+  milestones,
   dividers,
   isRestartingRoan,
   onRestartRoan,
+  onOpenFeedback,
   lastShowOnboardingAtRef
 }: {
+  milestones: SetupMilestones | null
   dividers: HelpMenuDividers
   isRestartingRoan: boolean
   onRestartRoan: () => void
+  onOpenFeedback: () => void
   lastShowOnboardingAtRef: React.RefObject<number>
 }): React.JSX.Element {
   const t = useTranslate()
@@ -89,18 +154,12 @@ export function HelpMenuItems({
         <Keyboard className="size-3.5" />
         {t('auto.components.sidebar.SidebarSettingsHelpMenu.e565171a7c', 'Keyboard Shortcuts')}
       </DropdownMenuItem>
-      {!isWebClientLocation() ? (
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>
-            <MessageSquareText className="size-3.5" />
-            {t('roan.feedbackGuide', 'Feedback guide')}
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent scrollable className="w-64 max-w-[calc(100vw-2rem)] px-3 pt-3">
-            <FeedbackHelp />
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-      ) : null}
       {innerSeparator}
+      <DropdownMenuItem onSelect={onOpenFeedback}>
+        <MessageSquareText className="size-3.5" />
+        {t('auto.components.sidebar.SidebarSettingsHelpMenu.4cf5b868d7', 'Send Feedback')}
+      </DropdownMenuItem>
+      {milestones ? <MilestonesMenuItemContent milestones={milestones} /> : null}
       <DropdownMenuItem
         className="whitespace-nowrap"
         onClick={handleShowOnboarding}
@@ -109,6 +168,22 @@ export function HelpMenuItems({
         <School className="size-3.5" />
         {t('auto.components.sidebar.SidebarSettingsHelpMenu.b7e4d2a19c', 'Onboarding')}
       </DropdownMenuItem>
+      <ExternalMenuItem
+        label={t('auto.components.sidebar.SidebarSettingsHelpMenu.cdc87f897e', 'Docs')}
+        url={roanSiteDocs}
+        icon={<BookOpen className="size-3.5" />}
+      />
+      <ExternalMenuItem
+        label={t('auto.components.sidebar.SidebarSettingsHelpMenu.5f83d86d92', 'Changelog')}
+        url={CHANGELOG_URL}
+        icon={<ScrollText className="size-3.5" />}
+      />
+      {innerSeparator}
+      <ExternalMenuItem
+        label={t('auto.components.sidebar.SidebarSettingsHelpMenu.5687ab246a', 'GitHub')}
+        url={GITHUB_URL}
+        icon={<Github className="size-3.5" />}
+      />
       <DropdownMenuSeparator />
       <DropdownMenuItem
         data-testid="help-check-for-updates"

@@ -1,12 +1,10 @@
-// Sharing a bot by link: one link per bot, found by its package name (`bot-<id>`), so nothing on the
-// bot records it. Publish creates or moves that link; Update link moves the link the owner sees and
-// never makes a second one; Stop sharing revokes it.
 import { randomUUID } from 'node:crypto'
 import type { Bot } from '../../../shared/bot-types'
 import type { BotShareCandidateSummary, BotSharePartFile } from '../../../shared/bots/bot-package'
 import {
   botPackageName,
   botShareStatusOf,
+  type BotDestination,
   type BotOwnedShare,
   type BotShareStatus
 } from '../../../shared/bots/bot-share-status'
@@ -166,7 +164,7 @@ export class BotShareService {
     localBots: readonly Bot[],
     botId?: string
   ): Promise<SkillCloudOperation<BotOwnedShare[]>> {
-    const shares = await this.deps.client.listShares()
+    const shares = await this.deps.client.listShares(!botId)
     if (shares.status !== 'ok') {
       return shares
     }
@@ -224,23 +222,27 @@ export class BotShareService {
     return this.deps.candidates.release(candidateId)
   }
 
-  /** Publishes the reviewed candidate with the note on screen and points the bot's one link at it,
-   *  making the link if the bot has none live. */
+  audience(bot: Bot, project?: string) {
+    return this.deps.client.audience(botPackageName(bot.id), project)
+  }
+
   async publish(
     bot: Bot,
     reviewedId: string,
-    note: string
+    note: string,
+    destination?: BotDestination
   ): Promise<SkillCloudOperation<BotSharePublished>> {
     const candidate = await this.noted(bot, reviewedId, note)
     const { candidateId } = candidate.summary
-    const version = await this.publishCandidate(bot, candidate)
+    const version = await this.publishCandidate(bot, candidate, destination?.project)
     if (version.status !== 'ok') {
       return version
     }
     const share = await this.deps.client.canonicalShare(
       version.value.packageId,
       version.value.versionId,
-      `${candidateId}_share`
+      `${candidateId}_share_${destination?.memberId ?? ''}`,
+      destination?.memberId
     )
     if (share.status !== 'ok') {
       return share
@@ -319,7 +321,8 @@ export class BotShareService {
 
   private async publishCandidate(
     bot: Bot,
-    candidate: NotedCandidate
+    candidate: NotedCandidate,
+    selectedProject?: string
   ): Promise<SkillCloudOperation<BotCloudVersion>> {
     const secrets = candidate.content.flags.filter((flag) => flag.kind === 'secret')
     if (secrets.length > 0) {
@@ -334,7 +337,10 @@ export class BotShareService {
     if (found.value !== null && found.value !== candidate.summary.packageId) {
       throw new Error(BOT_SHARE_ERRORS.prepareAgain)
     }
+    const project = selectedProject ?? (await this.audience(bot)).project
+    if (!project) throw new Error(BOT_SHARE_ERRORS.unavailable)
     const version = await this.deps.client.publishVersion({
+      project,
       packageId: candidate.summary.packageId,
       archivePath: candidate.archivePath,
       archiveSha256: candidate.summary.archiveSha256,

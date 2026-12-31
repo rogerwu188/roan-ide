@@ -7,7 +7,6 @@ import time
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
 
-from common import config
 from server import mirror_storage, settlement_evidence as evidence, site_models, site_relay
 from server import site_identity as sites
 
@@ -81,7 +80,7 @@ def send_once(db, primary):
         grant = _request(db, primary, site)
         through = grant["through"]
         if (type(grant["timing"]) is not int or grant["timing"] != 2
-                or type(through) is not int or (not config.self_managed() and not sent <= through <= time.time_ns())
+                or type(through) is not int or (not mirror_storage.remote_accounting() and not sent <= through <= time.time_ns())
                 or type(grant["periods"]) is not list):
             raise ValueError
         periods = _windows(grant["periods"], through, wire=True)

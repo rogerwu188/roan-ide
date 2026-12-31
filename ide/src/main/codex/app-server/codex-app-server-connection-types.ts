@@ -1,3 +1,4 @@
+import type { AgentChatPermissionChoice } from '../../../shared/agent-launch/permissions/agent-chat-permission-values'
 import type { AgentSessionLaunchedAccountRoute } from '../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 
 export type CodexLaunchAccountBinding = {
@@ -33,6 +34,8 @@ export type CodexAppServerConnectionHandlers = {
 }
 
 export type CodexAppServerConnection = {
+  /** Only dynamic tools that execute on the desktop can switch inside a running turn. */
+  setLocalToolPermission?: (mode: AgentChatPermissionChoice) => void
   readonly pid: number | undefined
   /** The launcher's watcher process, when the launch reported one. */
   readonly watcherPid?: number

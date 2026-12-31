@@ -1,3 +1,4 @@
+import { runSharingAction } from '@/components/roan/sharing-auth'
 import { toast } from 'sonner'
 import type {
   ArtifactCloudOperation,
@@ -14,7 +15,6 @@ import {
 import { translate } from '@/i18n/i18n'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { RuntimeRpcCallError } from '@/runtime/rpc/calls/runtime-rpc-result'
-import { useAppStore } from '@/store'
 
 const LOCAL_RUNTIME = { kind: 'local' } as const
 
@@ -65,39 +65,19 @@ export async function publishArtifactFromSurface(
       hold({ request, notice: created.notice })
       return null
     }
-    if (!(await ensureArtifactAccountConnected())) {
-      return null
-    }
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const result = await callRuntimeRpc<ArtifactCloudOperation<ArtifactPublishResult>>(
+    const result = await runSharingAction(() =>
+      callRuntimeRpc<ArtifactCloudOperation<ArtifactPublishResult>>(
         LOCAL_RUNTIME,
         'artifacts.publish',
         request
       )
-      if (result.status === 'ok') {
-        showArtifactPublishedToast(result.value)
-        return result.value
-      }
-      if (result.status === 'unconfigured') {
-        toast.error(
-          translate(
-            'auto.components.artifacts.artifact-publish-flow.9a078a0c65',
-            'Artifact sharing is unavailable'
-          ),
-          { description: result.message }
-        )
-        return null
-      }
-      if (attempt === 0 && (await reconnectArtifactAccount())) {
-        continue
-      }
-      toast.error(
-        translate(
-          'auto.components.artifacts.artifact-publish-flow.bba20daa6d',
-          'Sign in to ROAN IDE and try again.'
-        )
-      )
-      return null
+    )
+    if (result.status === 'ok') {
+      showArtifactPublishedToast(result.value)
+      return result.value
+    }
+    if (result.status === 'unconfigured') {
+      toast.error(result.message)
     }
   } catch (error) {
     console.error('Failed to publish artifact:', error)
@@ -117,22 +97,13 @@ export async function publishArtifactFromSurface(
   return null
 }
 
-async function ensureArtifactAccountConnected(): Promise<boolean> {
-  const state = useAppStore.getState()
-  if (state.roanProfileAuthStatus?.state === 'connected') {
-    return true
-  }
-  return (await state.connectCurrentRoanProfile())?.status === 'connected'
-}
-
-async function reconnectArtifactAccount(): Promise<boolean> {
-  return (await useAppStore.getState().connectCurrentRoanProfile())?.status === 'connected'
-}
-
 function showArtifactPublishedToast(result: ArtifactPublishResult): void {
   toast.success(
     result.change === 'created'
-      ? translate('auto.components.artifacts.artifact-publish-flow.430019efd0', 'Artifact shared')
+      ? translate(
+          'auto.components.artifacts.artifact-publish-flow.430019efd0',
+          'Artifact published'
+        )
       : translate('auto.components.artifacts.artifact-publish-flow.2fc727c831', 'Artifact updated')
   )
 }

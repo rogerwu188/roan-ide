@@ -59,7 +59,7 @@ def retry(s, task, body):
             result = s.redispatch(task, CODE, f"{who} 磁盘空间不足，等待改派", host=host)
             queued = s.get_task(task["id"])
             with s.heavy_poll_scope(fresh=True):
-                candidate = s.continuation.project(s, queued)
+                candidate = s.merge_batch.any_disk(s.continuation.project(s, queued))
                 if not any(s.pin_release.can_take(s, candidate, w) for w in s.online_executors()
                            if not tried(candidate, w["host"])):
                     raise _Exhausted
@@ -138,8 +138,10 @@ def prefer_handoff(s, transfer):
     if not owner or _free(s, owner["host"]) is None:
         return False
     need = estimate(s, transfer)
-    if not short(s, owner["host"], need):
+    full, room = short(s, owner["host"], need), s.merge_batch.disk_rank(transfer, owner["host"])
+    if not full and room >= s.merge_batch.DISK_ROOM_MB:
         return False
     return any(w["host"] != owner["host"] and s.idle_polls(w["id"]) and not short(s, w["host"], need)
+               and (full or s.merge_batch.disk_rank(transfer, w["host"]) > room)
                and s.pin_release.can_take(s, transfer, w) and s.available_poller(w, transfer)
                for w in s.lease_inventory())

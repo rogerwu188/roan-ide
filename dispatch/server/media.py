@@ -733,7 +733,7 @@ def _ref_images(images: Optional[list[str]], user: Optional[dict]) -> list[dict]
     for raw in images or []:
         v = (raw or "").strip()
         if re.fullmatch(r"a_[0-9a-f]{16}", v):
-            a = _S.db.one("SELECT * FROM attachments WHERE id=?", v)
+            a = _S.db.one("SELECT * FROM attachments WHERE id=? AND role!='ide'", v)
             if not a or a["status"] != "ready" or (a["expires_at"] or "") <= _S.now():
                 raise err(400, "MEDIA_BAD_IMAGE", f"附件 {v} 不存在、未上传完成或已过期")
             if _S.db.one("SELECT 1 FROM task_append_files WHERE draft_id=?", a["task_id"]):

@@ -12,5 +12,8 @@ export function beginControllerAccountChange(): () => void {
   controllerAccount.emit('reset')
   return () => {
     changes--
+    if (!changes) {
+      controllerAccount.emit('ready')
+    }
   }
 }

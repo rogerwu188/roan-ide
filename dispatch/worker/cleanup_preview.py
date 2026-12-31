@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import httpx
 
 from adapters.base import own_secrets, secret_scope
-from common import config
+from common import config, machine
 from worker import clean_policy, cleanup, cloud_cleanup, cloud_rescue, cloud_space, git_safe
 from worker import occupancy, salvage, session_slim, task_inventory, task_preserve
 from worker.clean_policy import Keep
@@ -263,7 +263,7 @@ def main(argv=None):
                 target.host in ("127.0.0.1", "localhost", "::1") or config.get("AGENT_RUNTIME_ALLOW_INSECURE") == "1")):
             raise ValueError()
         worker = SimpleNamespace(work_root=root, name=name, url=url, busy_dirs=set(),
-                                 worker_id=args.worker_id or f"{socket.gethostname()}:{name}",
+                                 worker_id=args.worker_id or f"{machine.worker_host(socket.gethostname())}:{name}",
                                  state_dir=Path(config.get("AGENT_RUNTIME_STATE_DIR") or root / ".state").expanduser())
         with httpx.Client(headers={"Authorization": "Bearer " + token}, timeout=30) as client:
             def lookup(ids):

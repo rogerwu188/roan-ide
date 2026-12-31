@@ -63,6 +63,7 @@ function RotateForm({
   onDone: () => void
 }): React.JSX.Element {
   const t = useTranslate()
+  const site = summary.url.endsWith('/v1/hooks')
   const [oldKey, setOldKey] = useState<OldKey>('overlap')
   const [rotating, setRotating] = useState(false)
   const rotate = async (): Promise<void> => {
@@ -91,7 +92,15 @@ function RotateForm({
           })}
         </DialogTitle>
         <DialogDescription>
-          {t('bots.webhooks.rotate.note', 'The URL gets a new key. Update every sender with it.')}
+          {site
+            ? t(
+                'siteHook.rotate',
+                'The old URL and signing key stop working immediately. Update your sender with both new values.'
+              )
+            : t(
+                'bots.webhooks.rotate.note',
+                'The URL gets a new key. Update every sender with it.'
+              )}
         </DialogDescription>
       </DialogHeader>
       <RadioGroup
@@ -100,15 +109,24 @@ function RotateForm({
       >
         <RotateChoice
           value="overlap"
-          title={t('bots.webhooks.rotate.overlap', 'Keep the old key working for 24 hours')}
-          note={t(
-            'bots.webhooks.rotate.overlapNote',
-            'Senders keep working while you update them.'
-          )}
+          title={
+            site
+              ? t('siteHook.keep', 'Keep pending events')
+              : t('bots.webhooks.rotate.overlap', 'Keep the old key working for 24 hours')
+          }
+          note={
+            site
+              ? t('siteHook.process', 'Your automations can still process these events.')
+              : t('bots.webhooks.rotate.overlapNote', 'Senders keep working while you update them.')
+          }
         />
         <RotateChoice
           value="stop"
-          title={t('bots.webhooks.rotate.stop', 'Stop the old key now')}
+          title={
+            site
+              ? t('siteHook.discard', 'Discard pending events')
+              : t('bots.webhooks.rotate.stop', 'Stop the old key now')
+          }
           note={
             summary.pendingCalls > 0
               ? t(

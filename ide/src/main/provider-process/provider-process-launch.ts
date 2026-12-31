@@ -1,5 +1,7 @@
 import { deleteEnvKeys } from '../../shared/runtime/install-sibling-require'
 import { removeAppImageRuntimeEnv } from '../pty/shell-startup/appimage-terminal-env'
+import { withMissingProviderExecutable } from './provider-executable-missing'
+import { isDesktopAgentCommand } from '../agent-launch/preflight/desktop-agent-command'
 
 export type ProviderProcessLaunch = {
   command: string
@@ -13,7 +15,7 @@ export type ProviderProcessLaunch = {
 }
 
 export function resolveProviderChildEnv(
-  launch: Pick<ProviderProcessLaunch, 'env' | 'envToDelete'>,
+  launch: Partial<Pick<ProviderProcessLaunch, 'command' | 'env' | 'envToDelete'>>,
   baseEnv: NodeJS.ProcessEnv
 ): NodeJS.ProcessEnv {
   const childEnv: NodeJS.ProcessEnv = { ...baseEnv }
@@ -23,6 +25,10 @@ export function resolveProviderChildEnv(
   removeAppImageRuntimeEnv(childEnv)
   for (const key of launch.envToDelete ?? []) {
     delete childEnv[key]
+  }
+  // Check the final environment here so a relayed spawn has the same protection as a direct one.
+  if (launch.command && isDesktopAgentCommand(launch.command, childEnv)) {
+    throw withMissingProviderExecutable(new Error('The desktop executable is not an agent CLI'))
   }
   return childEnv
 }

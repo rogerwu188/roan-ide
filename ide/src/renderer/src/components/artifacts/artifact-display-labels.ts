@@ -39,6 +39,9 @@ export function formatArtifactExpiry(
   if (Number.isNaN(expiresAt.getTime())) {
     return t('auto.components.artifacts.expiryUnknown', 'Expiry unknown')
   }
+  if (expiresAt.getUTCFullYear() === 9999) {
+    return t('roan.artifactPublic', 'Public link')
+  }
   const remainingMs = expiresAt.getTime() - Date.now()
   return remainingMs <= 0
     ? t('auto.components.artifacts.expired', 'Link expired')
@@ -55,6 +58,9 @@ export function formatArtifactExpiryCompact(
   const expiresAt = new Date(value)
   if (Number.isNaN(expiresAt.getTime())) {
     return t('auto.components.artifacts.expiryUnknown', 'Expiry unknown')
+  }
+  if (expiresAt.getUTCFullYear() === 9999) {
+    return t('roan.artifactPublic', 'Public link')
   }
   const remainingMs = expiresAt.getTime() - Date.now()
   return remainingMs <= 0

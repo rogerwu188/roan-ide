@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { WebhookKey, WebhookSummary } from '../../../../../shared/rpc-contract/webhooks-params'
@@ -24,13 +25,14 @@ export type WebhookKeyControls = {
 
 /** Everything a shown key belongs to; the key fields remount, dropping it, when this changes. */
 export function useWebhookKeyScope(target: RuntimeClientTarget, summary: WebhookSummary): string {
+  const siteOwner = useRoanAuth().status?.reviewOwner
   const account = useAppStoreKey('roanProfileAuthStatus', (roanProfileAuthStatus) =>
     roanProfileAuthStatus
       ? `${roanProfileAuthStatus.activeProfileId}:${roanProfileAuthStatus.state}`
       : 'signed-out'
   )
   const host = target.kind === 'local' ? 'local' : `env:${target.environmentId}`
-  return [host, summary.hookId, summary.state, summary.keyGeneration, account].join('|')
+  return [host, summary.hookId, summary.state, summary.keyGeneration, siteOwner, account].join('|')
 }
 
 /** The hook a copy reads its key from: its execution host, and the bot named in errors. */

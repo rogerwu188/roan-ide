@@ -32,7 +32,7 @@ PUBLIC_KEY = re.compile(r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256) ([A-Za-z0-9
 FINGERPRINT = re.compile(r"^SHA256:[A-Za-z0-9+/=]{20,80}$")
 SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 ITEMS = ("repo_access", "python", "engine", "blender", "age", "tesseract", "whisper_model", "claude_code", "codex",
-         isolation.ITEM)     # 命令隔离: told (server/isolation.py), never a reason to hold an order back
+         isolation.ITEM)     # 命令隔离: checked separately for protected jobs
 NEEDABLE = {"python", "engine", "blender", "age", "tesseract", "whisper_model"}   # what a task may name in `needs`
 CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,47}$")
 # what the worker installs by itself (worker/provision.py), and the install states it reports

@@ -1,3 +1,4 @@
+import { siteCredential } from '../../roan/roan-service-site'
 import type {
   SkillCloudOperation,
   SkillCloudOptions
@@ -40,6 +41,13 @@ export async function runSkillCloudOperation<T>(input: {
       throw new Error('Skill authentication overrides are available only in development builds.')
     }
     const value = await input.operation(override, apiUrl)
+    assertCurrent()
+    return { status: 'ok', value }
+  }
+  const site = await siteCredential(apiUrl)
+  if (site) {
+    const value = await input.operation(site.key, apiUrl)
+    site.assertCurrent()
     assertCurrent()
     return { status: 'ok', value }
   }

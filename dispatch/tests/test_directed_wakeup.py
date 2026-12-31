@@ -31,6 +31,58 @@ async def close(*tasks):
 
 
 @pytest.mark.parametrize("pool", [":memory:"], indirect=True)
+@pytest.mark.parametrize("transition", ["register", "offline"])
+def test_worker_transition_closes_only_its_pending_polls(pool, monkeypatch, transition):
+    s = pool.s
+    wid, other = pool.machine("one"), pool.machine("two")
+    monkeypatch.setattr(s, "package_info", lambda: {})
+    monkeypatch.setattr(s, "LEASE_IDLE_SECONDS", 60)
+
+    async def exercise():
+        old = [open_poll(s, wid), open_poll(s, wid)]
+        live = open_poll(s, other)
+        try:
+            await until(lambda: len(s.db.lease_wakeup.dispatch.polls) == 3)
+            if transition == "register":  # no offline notification or generation from a legacy worker
+                await s.register(s.RegisterIn(name="w", host="one", adapters=["codex"]))
+            else:
+                await s.offline(s.WorkerIn(worker_id=wid))
+                await s.heartbeat(s.HeartbeatIn(worker_id=wid))
+            assert await asyncio.wait_for(asyncio.gather(*old), 2) == [{"task": None}] * 2
+            assert not s.idle_polls(wid) and wid not in s.poll_offers
+            assert not live.done()
+            tid = pool.submit(pin_worker=other)
+            assert (await asyncio.wait_for(live, 2))["task"]["id"] == tid
+        finally:
+            await close(*old, live)
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("pool", [":memory:"], indirect=True)
+@pytest.mark.parametrize("replay", [False, True])
+def test_registration_between_claim_and_reply(pool, monkeypatch, replay):
+    s = pool.s
+    wid = pool.machine("one", claude=None)
+    monkeypatch.setattr(s, "package_info", lambda: {})
+    tid = pool.submit(adapter="codex")
+    body = s.LeaseIn(worker_id=wid, request_id="a" * 32)
+
+    class Reconnecting(Connected):
+        async def is_disconnected(self):
+            if pool.task(tid)["status"] == "leased":  # the original response has not been sent yet
+                await s.register(s.RegisterIn(name="w", host="one", adapters=["codex"]))
+                if replay:
+                    assert (await s.lease(body, Connected(), wait=0))["task"]["id"] == tid
+            return False
+
+    assert asyncio.run(s.lease(body, Reconnecting(), wait=0)) == {"task": None}
+    task = pool.task(tid)
+    assert task["status"] == ("leased" if replay else "queued")
+    assert task["attempt"] == 0
+
+
+@pytest.mark.parametrize("pool", [":memory:"], indirect=True)
 @pytest.mark.parametrize("pinned", [False, True])
 def test_two_orders_only_two_recipients(pool, monkeypatch, pinned):
     s = pool.s

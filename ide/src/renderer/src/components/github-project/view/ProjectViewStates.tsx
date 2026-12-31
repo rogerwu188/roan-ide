@@ -1,3 +1,4 @@
+import { roanSitePage } from '@/components/roan/roan-auth-state'
 import React from 'react'
 import { ExternalLink, KanbanSquare, Map as MapIcon, Table as TableIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -13,8 +14,6 @@ import {
 
 import type { GitHubProjectViewError } from '../../../../../shared/github/projects/project-result-types'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
-
-const ROAN_FEATURE_REQUEST_URL = 'https://agents.roan.example.com/v1/ide/downloads'
 
 export function ProjectViewTabStrip({
   views,
@@ -75,7 +74,7 @@ function ProjectViewTab({
           : t(
               'auto.components.github.project.ProjectViewWrapper.2edf5e7e77',
               "{{value0}} — ROAN IDE doesn't support {{value1}} project views yet. File a feature request at {{value2}}.",
-              { value0: view.name, value1: layoutLabel, value2: ROAN_FEATURE_REQUEST_URL }
+              { value0: view.name, value1: layoutLabel, value2: roanSitePage() }
             )
       }
       className={cn(
@@ -107,7 +106,7 @@ function ProjectViewTab({
           aria-label={t(
             'auto.components.github.project.ProjectViewWrapper.55de4fb57a',
             '{{value0}}. {{value1}} File a feature request at {{value2}}.',
-            { value0: view.name, value1: message, value2: ROAN_FEATURE_REQUEST_URL }
+            { value0: view.name, value1: message, value2: roanSitePage() }
           )}
           className="inline-flex shrink-0 cursor-not-allowed rounded-t-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
@@ -127,7 +126,7 @@ function ProjectViewTab({
             type="button"
             size="xs"
             variant="outline"
-            onClick={(event) => openAppHttpLink(ROAN_FEATURE_REQUEST_URL, { event })}
+            onClick={(event) => openAppHttpLink(roanSitePage(), { event })}
           >
             {t(
               'auto.components.github.project.ProjectViewWrapper.4d2a77a119',

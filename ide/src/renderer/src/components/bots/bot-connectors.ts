@@ -1,3 +1,4 @@
+import { offersIntegration } from '@/lib/roan-integrations'
 import { useTranslate } from '@/i18n/use-translate'
 import { useBotHostHas } from '@/lib/bot-host-status'
 import { BOTS_CONNECTORS_RUNTIME_CAPABILITY } from '../../../../shared/bot-runtime-capabilities'
@@ -14,27 +15,21 @@ import {
 import { IMESSAGE_HOST_CAPABILITY } from '../../../../shared/connector-imessage-contract'
 import { MessageCircle, Webhook } from 'lucide-react'
 import { translate } from '@/i18n/i18n'
-import { useBotDiscord } from '@/lib/bot-discord-state'
 import { useBotGitHub } from '@/lib/bot-github-state'
 import { useBotLark } from '@/lib/bot-lark-state'
 import { useBotLinear } from '@/lib/bot-linear-state'
 import { imessageState } from '@/lib/bot-imessage-state'
 import { useBotTelegram } from '@/lib/bot-telegram-state'
 import {
-  botDiscordServers,
   botLarkApps,
   botLinearWorkspaces,
-  botSlackApps,
   botTelegramBots,
   type Bot
 } from '../../../../shared/bot-types'
 import { localConnectorStartupError } from './bot-connector-status'
-import { DiscordIcon } from '../icons/DiscordIcon'
 import { GitHubIcon } from '../icons/GitHubIcon'
-import { GoogleIcon } from '../icons/GoogleIcon'
 import { LarkIcon } from '../icons/LarkIcon'
 import { LinearIcon } from '../icons/LinearIcon'
-import { SlackIcon } from '../icons/SlackIcon'
 import { TelegramIcon } from '../icons/TelegramIcon'
 import { useWebhooksConnector } from './webhooks/use-webhooks-connector'
 
@@ -58,9 +53,7 @@ export type BotConnector = {
 }
 
 /** Where people can reach a bot, in the order every connector list shows them. */
-export const BOT_CONNECTORS: readonly BotConnector[] = [
-  { id: 'slack', label: 'Slack', Icon: SlackIcon, available: true, add: 'link' },
-  { id: 'discord', label: 'Discord', Icon: DiscordIcon, available: true, add: 'link' },
+const ALL_CONNECTORS: readonly BotConnector[] = [
   {
     id: 'telegram',
     get label() {
@@ -79,7 +72,6 @@ export const BOT_CONNECTORS: readonly BotConnector[] = [
     available: true,
     add: 'link'
   },
-  { id: 'google', label: 'Google', Icon: GoogleIcon, available: true, add: 'link' },
   { id: 'linear', label: 'Linear', Icon: LinearIcon, available: true, add: 'link' },
   { id: 'github', label: 'GitHub', Icon: GitHubIcon, available: true, add: 'link' },
   {
@@ -93,6 +85,10 @@ export const BOT_CONNECTORS: readonly BotConnector[] = [
   }
 ]
 
+export const BOT_CONNECTORS: readonly BotConnector[] = ALL_CONNECTORS.filter((connector) =>
+  offersIntegration(connector.id)
+)
+
 /** The connectors that link an account, for lists of linked accounts across bots. */
 export const ACCOUNT_CONNECTORS = BOT_CONNECTORS.filter((connector) => connector.add === 'link')
 
@@ -102,22 +98,20 @@ export function useBotConnectorAvailable(
 ): (connector: BotConnector) => boolean {
   const linear = useBotLinear(hostId)
   const github = useBotGitHub(hostId)
-  const discord = useBotDiscord(hostId)
   const telegram = useBotTelegram(hostId)
   const lark = useBotLark(hostId)
   const cloudOn = {
     linear: cloudHasIt(linear.status),
     github: cloudHasIt(github.status),
-    discord: discord.status === 'ready' && discord.discord.allowed,
     telegram: localConnectorAvailable(telegram),
     lark: localConnectorAvailable(lark)
   }
   return (connector) =>
+    offersIntegration(connector.id) &&
     connector.available &&
     connector.add === 'link' &&
     (connector.id === 'linear' ||
     connector.id === 'github' ||
-    connector.id === 'discord' ||
     connector.id === 'telegram' ||
     connector.id === 'lark'
       ? cloudOn[connector.id]
@@ -130,15 +124,15 @@ export function connectorAdded(
   id: BotConnector['id'],
   linkedId = imessageState.read(bot.hostId)?.botId ?? null
 ): boolean {
+  if (!offersIntegration(id)) {
+    return false
+  }
   return (
     (id === 'imessage' && linkedId === bot.id) ||
-    (id === 'slack' && botSlackApps(bot).length > 0) ||
-    (id === 'discord' && botDiscordServers(bot).length > 0) ||
     (id === 'telegram' && botTelegramBots(bot).length > 0) ||
     (id === 'lark' && botLarkApps(bot).length > 0) ||
     (id === 'linear' && botLinearWorkspaces(bot).length > 0) ||
-    (id === 'github' && bot.github !== null) ||
-    (id === 'google' && bot.google === true)
+    (id === 'github' && bot.github !== null)
   )
 }
 
@@ -190,9 +184,7 @@ export function useBotConnectorState(bot: Bot): {
         (connector.id !== 'lark' || accountAvailable(connector))
     ),
     available: (connector) =>
-      connector.id === 'webhooks'
-        ? webhooks !== null
-        : accountAvailable(connector) && (setUpHere || connector.id === 'google'),
+      connector.id === 'webhooks' ? webhooks !== null : accountAvailable(connector) && setUpHere,
     added: (connector) =>
       connector.id === 'webhooks'
         ? webhooks === 'added'

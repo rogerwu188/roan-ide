@@ -1,15 +1,11 @@
 import type { SettingsSearchEntry } from '../search/settings-search'
-import { getMobilePaneSearchEntries } from './mobile-pane-search'
 import { translate } from '@/i18n/i18n'
 import { translateSearchKeyword } from '../search/settings-search-keywords'
 import { createLocalizedCatalog } from '@/i18n/localized-catalog'
 
 export const getMobileOverviewSearchEntry = createLocalizedCatalog((): SettingsSearchEntry => ({
   title: translate('auto.components.settings.mobile.settings.search.ffd52a96e4', 'Mobile'),
-  description: translate(
-    'auto.components.settings.mobile.settings.search.671eb4173c',
-    'Control terminals and agents from your phone.'
-  ),
+  description: translate('phoneChat.title', 'Continue on your phone'),
   keywords: [
     ...translateSearchKeyword(
       'auto.components.settings.mobile.settings.search.f213400800',
@@ -87,7 +83,6 @@ export const getMobileSidebarShortcutSearchEntry = createLocalizedCatalog(
 export const getMobileSettingsPaneSearchEntries = createLocalizedCatalog(
   (): SettingsSearchEntry[] => [
     getMobileOverviewSearchEntry(),
-    getMobileSidebarShortcutSearchEntry(),
-    ...getMobilePaneSearchEntries()
+    getMobileSidebarShortcutSearchEntry()
   ]
 )

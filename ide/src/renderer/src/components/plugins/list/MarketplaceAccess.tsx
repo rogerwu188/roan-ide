@@ -53,7 +53,15 @@ export function MarketplaceAccess({ onBrowse }: { onBrowse?: () => void }): Reac
     const read = (): void => void syncPreference()
     read()
     window.addEventListener('focus', read)
-    return () => window.removeEventListener('focus', read)
+    const unsubscribe = window.api.roan.onAuthChanged(() => {
+      generation++
+      useMarketplacePreference.setState({ enabled: null, saving: false, error: null })
+      read()
+    })
+    return () => {
+      unsubscribe()
+      window.removeEventListener('focus', read)
+    }
   }, [])
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">

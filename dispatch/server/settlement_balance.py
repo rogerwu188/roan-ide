@@ -7,10 +7,11 @@ Only journaled credits, debits and adjustments count. This is never a work autho
 
 The sole request field is op=settlement_balance_v2. The result carries site,
 hostname, instance, version, sampled_ns, enabled and, iff enabled, remaining.
-Deployment fields are verified locally and never forwarded to the caller.
+Remote hosted peers also reconcile public usage against the posted balance.
+Deployment fields and metering cursors are never forwarded to the caller.
 """
 from contextlib import contextmanager, nullcontext
-from decimal import Decimal
+from decimal import Decimal, localcontext
 import json
 import re
 import sqlite3
@@ -152,7 +153,60 @@ def classify(amount):
     return dict(status=status, remaining=amount)
 
 
-def record_version(conn, site, version, reply, deadline, verified_at):
+def _meter(frame):
+    from server import settlement_transfer
+    data = frame.pop("meter")
+    periods = data["periods"]
+    if (set(data) != {"periods", "posted"} or not _TOTAL.fullmatch(data["posted"])
+            or type(periods) is not list or not periods or periods[-1][1] is not None):
+        raise ValueError
+    settlement_transfer._windows(periods, 2**63 - 2)
+    return data
+
+
+def _spent(conn, owner, periods, after):
+    # The journal is append-only. Catch late receipts by row ID, assign by usage time.
+    high, total = after, Decimal(0)
+    for ident, stamp, official in conn.execute("""SELECT id,COALESCE(used_stamp,stamp),official
+            FROM internal_events WHERE owner=? AND id>? ORDER BY id""", (owner, after)):
+        high = ident
+        if any(start <= stamp and (end is None or stamp < end) for start, end in periods):
+            total += Decimal(official)
+    return high, total
+
+
+def _credit(conn, owner, version, amount, meter):
+    # A delivery ACK is not a debit. Only a later balance may release that reservation.
+    key = "hosted_credit:" + owner
+    saved = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    prior = json.loads(saved[0]) if saved else {}
+    if prior.get("periods") != meter["periods"]:
+        prior = {}
+    with localcontext() as ctx:
+        ctx.prec = 130
+        high, delta = _spent(conn, owner, meter["periods"], prior.get("high", 0))
+        total = Decimal(prior.get("total", "0")) + delta
+        # Each private settlement rule is bounded by 100% of official usage.
+        available = Decimal(amount) - max(Decimal(0), total - Decimal(meter["posted"]))
+        state = dict(version=version, periods=meter["periods"], high=high,
+                     total=str(total), available=str(available))
+        conn.execute("INSERT OR REPLACE INTO meta VALUES(?,?)", (key, json.dumps(state)))
+
+
+def credit_left(conn, site, version):
+    owner = site_models.owner(site)
+    own_write = conn._transaction_owner == threading.get_ident()
+    with (nullcontext(conn) if own_write else conn.reading()) as reader, localcontext() as ctx:
+        ctx.prec = 130
+        saved = reader.execute("SELECT value FROM meta WHERE key=?", ("hosted_credit:" + owner,)).fetchone()
+        state = json.loads(saved[0]) if saved else {}
+        if state.get("version") != version:
+            return None
+        _, pending = _spent(reader, owner, state["periods"], state["high"])
+        return Decimal(state["available"]) > pending
+
+
+def record_version(conn, site, version, reply, deadline, verified_at, meter=None):
     """Compare large versions in Python and recheck under the writer lock.
 
     Even an unchanged positive book renews the outage window. Never store
@@ -194,6 +248,9 @@ def record_version(conn, site, version, reply, deadline, verified_at):
         conn.execute("""INSERT OR REPLACE INTO internal_balance_version
                      (owner,version,fingerprint,status,verified_at) VALUES(?,?,?,?,?)""",
                      (owner, str(version), fingerprint, status, verified_at))
+        if meter is not None and status == "positive":
+            _credit(conn, owner, version, reply["remaining"], meter)
+            _left(deadline)
     return True
 
 
@@ -208,7 +265,10 @@ def sync(db, primary, *, distinguish_disconnect=False, observe=False):
         site, conn = db.settlement_site, db.conn
         floor = _local(db, primary, site, deadline)
 
+        meter = None
+
         def snapshot():
+            nonlocal meter
             sent = time.monotonic_ns()
             if mirror_storage.uses_site_link():
                 from server import site_link_client
@@ -217,6 +277,8 @@ def sync(db, primary, *, distinguish_disconnect=False, observe=False):
                 if type(reply.get("sampled_ns")) is not int:
                     raise ValueError
                 frame = dict(reply, sampled_ns=sent)
+                if mirror_storage.remote_hosted() and frame.get("enabled"):
+                    meter = _meter(frame)
             else:
                 frame = _fetch(deadline)
             data = _accept(site, frame)
@@ -252,6 +314,8 @@ def sync(db, primary, *, distinguish_disconnect=False, observe=False):
             return dict(status="stale" if observe else "unknown")
         if observe and version is not None:
             reply = dict(reply, version=version)
+            if meter is not None:
+                reply["meter"] = meter
         _left(deadline)
         return reply
     except BindingLost:

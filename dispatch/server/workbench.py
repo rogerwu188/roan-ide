@@ -91,6 +91,8 @@ def submit(s, body, user, mode, detail=None):
         excluded = {"web_user", "output_refs", "append_if_active", "local_snapshot"}
         if not body.allow_dispatch_tools:
             excluded.add("allow_dispatch_tools")
+        if body.workspace is None:
+            excluded.add("workspace")
         digest = fingerprint(mode, detail, body.model_dump(mode="json", exclude=excluded))
         if body.idempotency_key:
             key = "wb-turn:" + fingerprint(scope, body.idempotency_key)

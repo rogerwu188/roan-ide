@@ -3,6 +3,7 @@
 import React, { useId, useState } from 'react'
 import { ChevronRight, Webhook } from 'lucide-react'
 import { GoogleSetupReceipt } from '@/components/bots/google/setup-cards/GoogleSetupCardParts'
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
 import { useWebhookActions } from '@/components/bots/webhooks/use-webhook-actions'
 import {
   usePendingWebhookSummary,
@@ -52,7 +53,16 @@ export function NativeChatWebhookSetupCard({
   const called = summary?.state === 'live' && summary.lastCall !== null
   // "Last call 2 min ago" moves on only once there is a call.
   const now = useNow(WEBHOOK_AGO_TICK_MS, called)
-  const [copied, setCopied] = useState(() => copiedHooks.has(hookId))
+  const { status } = useRoanAuth()
+  const site = summary?.url.endsWith('/v1/hooks')
+  const scope = JSON.stringify([
+    status?.baseUrl,
+    status?.reviewOwner,
+    hookId,
+    summary?.keyGeneration
+  ])
+  const [lastCopy, setLastCopy] = useState<string>()
+  const copied = lastCopy === scope || copiedHooks.has(scope)
   const [open, setOpen] = useState(false)
   const panelId = useId()
   const pending = read.status === 'loading' || summary?.state === 'pending'
@@ -90,14 +100,15 @@ export function NativeChatWebhookSetupCard({
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <WebhookCopyUrlButton
+            key={scope}
             target={target}
             hookId={hookId}
             botName={botName}
             variant={called ? 'outline' : 'default'}
             copied={copied}
             onCopied={() => {
-              copiedHooks.add(hookId)
-              setCopied(true)
+              copiedHooks.add(scope)
+              setLastCopy(scope)
             }}
           />
           {/* The key panel needs the hook's read; without it, Copy URL alone says what went wrong. */}
@@ -109,7 +120,9 @@ export function NativeChatWebhookSetupCard({
               aria-controls={panelId}
               onClick={() => setOpen((value) => !value)}
             >
-              {t('components.native-chat.webhookSetup.keyAndSecret', 'Key and signing secret')}
+              {site
+                ? t('siteHook.sender', 'Sender and signing key')
+                : t('components.native-chat.webhookSetup.keyAndSecret', 'Key and signing secret')}
               <ChevronRight
                 className={cn('size-3 transition-transform', open && 'rotate-90')}
                 aria-hidden
@@ -150,6 +163,7 @@ function WebhookSetupKeyFields({
   botName: string
 }): React.JSX.Element {
   const t = useTranslate()
+  const site = summary.url.endsWith('/v1/hooks')
   const [secretOpen, setSecretOpen] = useState(false)
   const keyScope = useWebhookKeyScope(target, summary)
   const actions = useWebhookActions(target, summary, botName)
@@ -170,12 +184,16 @@ function WebhookSetupKeyFields({
         disabled={!host.ready}
       />
       <WebhookField
-        label={t('components.native-chat.webhookSetup.signingSecret', 'Signing secret')}
+        label={
+          site
+            ? t('bots.webhooks.secret.sender', 'Sender')
+            : t('components.native-chat.webhookSetup.signingSecret', 'Signing secret')
+        }
         actions={
           <Button
             variant="ghost"
             size="xs"
-            disabled={!host.ready}
+            disabled={!host.ready || (site && !summary.siteAdapters?.length)}
             onClick={() => setSecretOpen(true)}
           >
             {summary.adapter
@@ -184,26 +202,45 @@ function WebhookSetupKeyFields({
           </Button>
         }
       >
-        {summary.adapter
-          ? webhookAdapterName(summary.adapter)
-          : t('components.native-chat.webhookSetup.noSecret', 'None')}
+        {site && summary.adapter === 'standard'
+          ? t('siteHook.generic', 'Custom webhook')
+          : summary.adapter
+            ? webhookAdapterName(summary.adapter)
+            : t('components.native-chat.webhookSetup.noSecret', 'None')}
       </WebhookField>
-      <WebhookField
-        label={t('components.native-chat.webhookSetup.sampleCall', 'Sample call')}
-        actions={
+      {site ? (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">{webhookStateStatus(summary).label}</span>
           <Button
             variant="ghost"
             size="xs"
-            disabled={!host.ready || actions.busy || summary.state !== 'live'}
-            onClick={actions.sendSample}
+            disabled={!host.ready || actions.busy}
+            onClick={() => actions.setPaused(summary.state !== 'paused')}
           >
-            {t('components.native-chat.webhookSetup.send', 'Send')}
+            {summary.state === 'paused'
+              ? t('bots.webhooks.resume', 'Resume')
+              : t('bots.webhooks.pause', 'Pause')}
           </Button>
-        }
-      >
-        {t('components.native-chat.webhookSetup.sampleNote', 'Starts a real run')}
-      </WebhookField>
+        </div>
+      ) : (
+        <WebhookField
+          label={t('components.native-chat.webhookSetup.sampleCall', 'Sample call')}
+          actions={
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={!host.ready || actions.busy || summary.state !== 'live'}
+              onClick={actions.sendSample}
+            >
+              {t('components.native-chat.webhookSetup.send', 'Send')}
+            </Button>
+          }
+        >
+          {t('components.native-chat.webhookSetup.sampleNote', 'Starts a real run')}
+        </WebhookField>
+      )}
       <WebhookSecretDialog
+        key={keyScope + '-secret'}
         target={target}
         summary={summary}
         botName={botName}

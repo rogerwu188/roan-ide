@@ -87,6 +87,8 @@ vi.mock('./roan-keychain', () => ({
   redactKey: (text: string) => text
 }))
 vi.mock('./roan-settings', () => ({
+  activateAccount: () => undefined,
+  readAccountSettings: () => ({ activeOwner: 'test-owner' }),
   readRoanSettings: () => ({ baseUrl: 'https://scheduler.example.invalid' }),
   resolveRoanBaseUrl: () => 'https://scheduler.example.invalid',
   writeRoanSettings: (patch: object) => ({ baseUrl: 'https://scheduler.example.invalid', ...patch })

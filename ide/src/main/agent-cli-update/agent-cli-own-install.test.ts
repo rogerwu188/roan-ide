@@ -86,4 +86,27 @@ describe('a Volta shim on PATH', () => {
     await symlink(join(dir, '.volta', 'bin', 'volta-shim'), shim)
     expect(await codexPlan(shim)).toEqual(VOLTA_PLAN)
   })
+
+  it.skipIf(process.platform === 'win32')(
+    'never offers an update for a link to the desktop',
+    async () => {
+      const shim = join(dir, 'claude')
+      const desktop = join(dir, 'Desktop')
+      await writeFile(desktop, '')
+      await symlink(desktop, shim)
+      resolveCliCommandAsync.mockResolvedValue(shim)
+      vi.stubGlobal(
+        'process',
+        Object.create(process, {
+          versions: { value: { ...process.versions, electron: '40.0.0' } },
+          execPath: { value: desktop }
+        })
+      )
+      try {
+        expect(await findOwnAgentCli('claude', {})).toBeNull()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
 })

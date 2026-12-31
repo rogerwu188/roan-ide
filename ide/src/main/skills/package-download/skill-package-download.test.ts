@@ -130,17 +130,18 @@ describe('downloadSkillPackageGrant', () => {
     expect(confused.fetcher).not.toHaveBeenCalled()
   })
 
-  it('rejects protocol-relative host-confusion redirects', async () => {
-    const confused = await input({
-      fetcher: fetcher(async () =>
-        response(null, { status: 307, headers: { location: '//storage.test.attacker.test/file' } })
-      )
-    })
+  it.each(['//storage.test.attacker.test/file', '/same-site'])(
+    'rejects redirects to %s',
+    async (location) => {
+      const confused = await input({
+        fetcher: fetcher(async () => response(null, { status: 307, headers: { location } }))
+      })
 
-    await expect(downloadSkillPackageGrant(confused)).rejects.toThrow(
-      'skill-download-origin-rejected'
-    )
-  })
+      await expect(downloadSkillPackageGrant(confused)).rejects.toThrow(
+        'skill-download-redirect-rejected'
+      )
+    }
+  )
 
   it('deletes partial bytes after size and digest failures', async () => {
     const sizeInput = await input({

@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { uiDateTimeFormat } from '@/i18n/ui-intl-formatters'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
 import { useBots } from '@/lib/bot-catalog'
 import { copyLinkText } from '@/lib/clipboard/copy-link-text'
 import type { Bot } from '../../../../../shared/bot-types'
@@ -43,6 +44,14 @@ function BotSharedLinkRow({
       {bot ? <BotAvatar bot={bot} className="size-6 rounded-md" /> : null}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{name}</span>
+        {share.project && (
+          <span className="block truncate text-xs text-muted-foreground">
+            {share.project} ·{' '}
+            {share.memberId
+              ? (share.memberName ?? t('botSite.gone', 'Member unavailable'))
+              : t('botSite.any', 'Project members with the link')}
+          </span>
+        )}
         <span className="block truncate font-mono text-[11px] text-muted-foreground">
           {share.url}
         </span>
@@ -94,6 +103,11 @@ function BotSharedLinkRow({
 }
 
 export function BotSharedLinksList(): React.JSX.Element {
+  const { status } = useRoanAuth()
+  return <OwnedBotLinks key={status?.reviewOwner ?? status?.baseUrl} />
+}
+
+function OwnedBotLinks(): React.JSX.Element {
   const t = useTranslate()
   const bots = useBots()
   const [shares, setShares] = useState<BotOwnedShare[] | null>(null)

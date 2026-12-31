@@ -20,11 +20,23 @@ export type ChatDraftScope = {
 }
 
 type Entry = ChatDraftScope & {
+  id: string
   draftId: string
   submitted: boolean
 }
 
 const entries = new Map<string, Entry>()
+
+function attachmentKey(owner: string, id: string): string {
+  return JSON.stringify([owner, id])
+}
+
+// Preserve the scope error for an attachment that exists only under another account.
+function findEntry(id: string, owner: string): Entry | undefined {
+  return (
+    entries.get(attachmentKey(owner, id)) ?? [...entries.values()].find((entry) => entry.id === id)
+  )
+}
 
 function sameScope(entry: ChatDraftScope, scope: ChatDraftScope): boolean {
   return (
@@ -38,7 +50,9 @@ export type DraftCheck = { ok: true } | { ok: false; errorCode: string; errorMsg
 
 /** 追加文件前：草稿必须是本机、本账号、本项目上传过且尚未提交的草稿。 */
 export function checkDraftForUpload(draftId: string, scope: ChatDraftScope): DraftCheck {
-  const rows = [...entries.values()].filter((e) => e.draftId === draftId)
+  const matching = [...entries.values()].filter((e) => e.draftId === draftId)
+  const own = matching.filter((e) => e.owner === scope.owner)
+  const rows = own.length ? own : matching
   if (!rows.length) {
     return {
       ok: false,
@@ -84,8 +98,9 @@ export function checkDraftForUpload(draftId: string, scope: ChatDraftScope): Dra
 }
 
 export function rememberAttachment(id: string, draftId: string, scope: ChatDraftScope): void {
-  entries.delete(id)
-  entries.set(id, { ...scope, draftId, submitted: false })
+  const key = attachmentKey(scope.owner, id)
+  entries.delete(key)
+  entries.set(key, { ...scope, id, draftId, submitted: false })
   while (entries.size > MAX_ENTRIES) {
     const oldest = entries.keys().next().value
     if (oldest === undefined) {
@@ -100,7 +115,7 @@ export function checkAttachmentForRemove(
   id: string,
   scope: ChatDraftScope
 ): DraftCheck & { draftId?: string } {
-  const entry = entries.get(id)
+  const entry = findEntry(id, scope.owner)
   if (!entry) {
     return {
       ok: false,
@@ -131,8 +146,8 @@ export function checkAttachmentForRemove(
   return { ok: true, draftId: entry.draftId }
 }
 
-export function forgetAttachment(id: string): void {
-  entries.delete(id)
+export function forgetAttachment(id: string, owner: string): void {
+  entries.delete(attachmentKey(owner, id))
 }
 
 /**
@@ -145,7 +160,7 @@ export function checkAttachmentsForSubmit(
 ): DraftCheck & { draftId?: string } {
   let draftId: string | undefined
   for (const id of ids) {
-    const entry = entries.get(id)
+    const entry = findEntry(id, scope.owner)
     if (!entry) {
       return {
         ok: false,
@@ -181,15 +196,23 @@ export function checkAttachmentsForSubmit(
   return { ok: true, draftId }
 }
 
-export function markDraftSubmitted(draftId: string): void {
+export function markDraftSubmitted(draftId: string, owner: string): void {
   for (const entry of entries.values()) {
-    if (entry.draftId === draftId) {
+    if (entry.owner === owner && entry.draftId === draftId) {
       entry.submitted = true
     }
   }
 }
 
-/** 登出或换账号时清空。 */
-export function clearChatDrafts(): void {
-  entries.clear()
+/** 登出时仅删除该成员的草稿，切换时保留其他成员的上传记录。 */
+export function clearChatDrafts(owner?: string): void {
+  if (!owner) {
+    entries.clear()
+    return
+  }
+  for (const [key, entry] of entries) {
+    if (entry.owner === owner) {
+      entries.delete(key)
+    }
+  }
 }

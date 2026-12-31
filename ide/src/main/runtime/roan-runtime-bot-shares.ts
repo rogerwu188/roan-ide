@@ -22,6 +22,7 @@ export class LazyBotShareServices {
     client: BotShareClientSource
     download: BotShareDownloadPolicy
   } | null = null
+  private accountCurrent?: () => boolean
   private botShareService: Promise<BotShareService> | null = null
 
   constructor(private readonly deps: BotShareLoaderDeps) {}
@@ -49,10 +50,18 @@ export class LazyBotShareServices {
     this.botShareService = null
   }
 
-  service(): Promise<BotShareService> {
+  async service(): Promise<BotShareService> {
     const config = this.botShareClient
     if (!config) {
       return Promise.reject(new Error('Sharing a bot needs the ROAN IDE desktop app.'))
+    }
+    if (typeof config.client === 'function') {
+      const { siteAccount } = await import('../roan/site-account')
+      if (!this.accountCurrent?.()) {
+        const account = await siteAccount()
+        this.botShareService = null
+        this.accountCurrent = account?.current
+      }
     }
     if (!this.botShareService) {
       const loading = Promise.all([

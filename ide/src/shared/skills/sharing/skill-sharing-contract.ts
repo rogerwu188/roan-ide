@@ -21,6 +21,7 @@ import type {
 export const SKILL_SHARE_NAME_TAKEN_ERROR = 'skill-share-name-taken'
 
 export type SkillSharePreview = {
+  updating?: boolean
   preparationId: string
   packageId: string
   versionId: string
@@ -79,6 +80,7 @@ export type SkillInstallProgress = {
 
 export type SkillShareInstallInput = {
   shareId: string
+  origin?: string
   operationId?: string
   versionId: string
   environmentId?: string
@@ -88,7 +90,7 @@ export type SkillShareInstallInput = {
   conflictResolution?: 'replace-unmodified' | 'replace-and-discard-local' | 'cancel'
 }
 
-export type SkillPackageVersionInstallInput = Omit<SkillShareInstallInput, 'shareId'> & {
+export type SkillPackageVersionInstallInput = Omit<SkillShareInstallInput, 'shareId' | 'origin'> & {
   packageId: string
   versionId: string
 }
@@ -101,6 +103,7 @@ export type SkillShareInstallOperation =
 
 export type SkillBundleShareInstallInput = {
   shareId: string
+  origin?: string
   operationId?: string
   versionId: string
   environmentId?: string
@@ -116,7 +119,7 @@ export type SkillBundleShareInstallInput = {
 
 export type SkillBundlePackageVersionInstallInput = Omit<
   SkillBundleShareInstallInput,
-  'shareId'
+  'shareId' | 'origin'
 > & {
   packageId: string
   versionId: string

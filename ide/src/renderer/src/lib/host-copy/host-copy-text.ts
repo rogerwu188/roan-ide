@@ -70,6 +70,13 @@ export function hostCopyStatusRowText(
   row: { text: string; tone?: string; providerFrame?: unknown },
   t: Translate = translate
 ): string | null {
+  if (
+    row.tone === 'warning' &&
+    row.providerFrame === undefined &&
+    row.text === HOST_COPY.claudeAutoApprovalFallback
+  ) {
+    return t('hostCopy.claudeAutoApprovalFallback', HOST_COPY.claudeAutoApprovalFallback)
+  }
   switch (hostCopyStatusRowCode(row)) {
     case 'claudeUnrenderableContent':
       return t('hostCopy.claudeUnrenderableContent', HOST_COPY.claudeUnrenderableContent)

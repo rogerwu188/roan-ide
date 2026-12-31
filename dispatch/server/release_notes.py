@@ -6,7 +6,7 @@ read time, including old records and manual merges. A mirror applies its own exc
 import re
 
 from common import config
-from server import i18n
+from server import i18n, self_host_release
 
 MOST, TITLE_MAX, LINE_MAX = 6, 40, 120
 NOTHING = "修复问题，改进稳定性"
@@ -188,7 +188,7 @@ def message(receipts):
 
 def _visible(changes, mirror):
     """Apply the current switch only when reading history, before choosing a title or counting bullets."""
-    enabled = config.get("ROAN_SELF_HOST_ENABLED") == "1"
+    enabled = self_host_release.on()
     lines = [line for c in changes if (line := sentence(c))]
     installation = any(_SELF_HOST.search(line) for line in lines)
     visible = []

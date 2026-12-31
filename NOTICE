@@ -8,14 +8,20 @@ dispatch/
   Commercial authorization is described in dispatch/COMMERCIAL.md.
   The admin page includes Tabler icons (MIT, dispatch/third-party/tabler-icons/LICENSE)
   and QRCode for JavaScript (MIT, copyright and terms in dispatch/server/static/admin.html).
+  The scheduler and worker use the Python websockets library for live connections
+  (BSD-3-Clause, Aymeric Augustin and contributors, dispatch/third-party/websockets/LICENSE).
 
 ide/
   ROAN IDE, a modified version of Orca.
   Upstream project: https://github.com/stablyai/orca
-  Upstream version: 1.4.312
+  Upstream version: v1.4.312 (commit 9e391d93703592dabfb638e4a057bd48c2c52d3e)
   Copyright (c) 2026 Lovecast Inc.
   Licensed under the MIT License. The original license text is kept unchanged in ide/LICENSE,
   and the list of changes is in ide/NOTICE and ide/UPSTREAM.md.
+  Bundled plugins in ide/resources/plugins/launch/ include GitHub Themes (Primer, MIT)
+  and VS Code Default Themes (Microsoft Corporation, MIT). Each theme includes its LICENSE.
+  The Multipass Ubuntu recipe comes from the Orca snapshot above (MIT). The recipe
+  invokes external software. Neither Multipass nor Ubuntu is included.
 
 Third-party components inside ide/ keep their own licenses. Their texts are in ide/resources/licenses/
 and next to the files they cover.

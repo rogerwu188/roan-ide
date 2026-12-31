@@ -117,15 +117,6 @@ export function AutomationBotTargetFields({
                       "The event's thread (ROAN IDE Cloud doesn't support this yet)"
                     )}
             </SelectItem>
-            {/* A channel post goes through the bot's Slack app, so it needs one. */}
-            <SelectItem value="channel" disabled={!bot?.slack && choice !== 'channel'}>
-              {bot?.slack
-                ? t('automations.botTarget.resultsToChannel', 'A channel')
-                : t(
-                    'automations.botTarget.resultsToChannelNeedsSlack',
-                    'A channel (connect Slack first)'
-                  )}
-            </SelectItem>
             {/* A comment goes through ROAN IDE's Linear app, so the bot must be on Linear. */}
             <SelectItem value="linear" disabled={!bot?.linear && choice !== 'linear'}>
               {bot?.linear
@@ -140,22 +131,14 @@ export function AutomationBotTargetFields({
             </SelectItem>
           </SelectContent>
         </Select>
-        {posted ? (
+        {posted && choice !== 'channel' ? (
           <Input
             value={botResultsPlace(posted)}
-            placeholder={
-              choice === 'channel'
-                ? t('automations.botTarget.channelPlaceholder', '#channel or a Slack link')
-                : t(
-                    'automations.botTarget.linearIssuePlaceholder',
-                    'Issue key (e.g. ENG-123) or a Linear link'
-                  )
-            }
-            aria-label={
-              choice === 'channel'
-                ? t('automations.botTarget.channelLabel', 'Channel')
-                : t('automations.botTarget.linearIssueLabel', 'Linear issue')
-            }
+            placeholder={t(
+              'automations.botTarget.linearIssuePlaceholder',
+              'Issue key (e.g. ENG-123) or a Linear link'
+            )}
+            aria-label={t('automations.botTarget.linearIssueLabel', 'Linear issue')}
             onChange={(event) =>
               onChange({ ...target, resultsTo: withBotResultsPlace(posted, event.target.value) })
             }

@@ -68,15 +68,16 @@ class Board:
     def __init__(self, user, name, full):
         self.user, self.name, self.full = user, name, full
         self.scope, self.args = s.p_sql([name]) + " AND " + KINDS, [name]
-        visible, args = s.local_projects.list_filter(s, user)
+        visible, args = s.ide_remote.list_filter(s, user, summaries=True)
         self.scope += " AND " + visible
         self.args += args
         self.people = {r["instance_id"]: r["name"] or r["email"].split("@")[0] for r in s.db.all(
             "SELECT instance_id, name, email FROM members WHERE project=? AND instance_id IS NOT NULL", s.project())}
         mine, margs = mine_sql(user)
-        self.cols = (f"id, title, status, error_code, created_at, leased_at, started_at, finished_at, submitter, "
+        content, params = s.ide_remote.content_filter(s, user)
+        self.cols = (f"({content}) IS NOT TRUE ide_redacted, id, title, status, error_code, created_at, leased_at, started_at, finished_at, submitter, "
                      f"created_by, rowid rid, {WHO} who, ({mine}) mine")
-        self.cargs = margs
+        self.cargs = params + margs
 
     def person(self, who: str, name: Optional[str]) -> dict:
         known = self.people.get(who)
@@ -91,13 +92,16 @@ class Board:
                "dispatcher": self.person(t["who"], t["submitter"] or t["created_by"]), "mine": bool(t["mine"]),
                "state": state, "state_text": text, "created_at": t["created_at"], "started_at": t["started_at"],
                "finished_at": t["finished_at"]}
-        if reasons and t["id"] in reasons:
+        if t["ide_redacted"]:
+            out.update(title=s.ide_remote.TITLE, redacted=True, mine=False)
+        elif reasons and t["id"] in reasons:
             out["reason"] = reasons[t["id"]]
         return out
 
     def reasons(self, rows: list) -> dict:
         """One line per failed order the caller may see in full: the receipt's first line, else the code in words."""
-        ids = list({t["id"] for t in rows if t["status"] == "failed" and (self.full or t["mine"])})
+        ids = list({t["id"] for t in rows if t["status"] == "failed" and not t["ide_redacted"]
+                    and (self.full or t["mine"])})
         out = {}
         for i in range(0, len(ids), 500):
             chunk = ids[i:i + 500]
@@ -168,7 +172,7 @@ class Board:
             out.append({"dispatcher": self.person(g["who"], g["name"]),
                         **{k: g[k] or 0 for k in ("sent", "succeeded", "failed", "no_changes", "cancelled",
                                                   "running", "queued")},
-                        "latest": {k: last[0][k] for k in ("id", "title", "created_at")} if last else None,
+                        "latest": {k: last[0][k] for k in ("id", "title", "created_at", "redacted") if k in last[0]} if last else None,
                         "recent": last})
         out.sort(key=lambda m: (m["latest"] or {}).get("created_at") or "", reverse=True)
         return out
@@ -189,8 +193,19 @@ class Board:
         else:
             got = merge_queue.op_list(self.user, self.name, "all", 500, mine=True)
             items = got["items"][::-1][:MERGE_MAX]
-        items = [i | {"repo": s.repo_display(i["repo"]) if i.get("repo") else None} for i in items]
-        return {"can_resolve": self.full, "count": got["count"], "items": items}
+        return {"can_resolve": self.full, "count": got["count"], "items": self.repos(items)}
+
+    def returned(self) -> dict:
+        """Sent back, latest first. Not among the pending ones and not in their number. A member finds the own ones
+        in merge()."""
+        if not self.full:
+            return {"count": 0, "items": []}
+        got = merge_queue.op_list(self.user, self.name, "returned", MERGE_MAX)
+        return {"count": got["count"], "items": self.repos(got["items"])}
+
+    @staticmethod
+    def repos(items: list) -> list:
+        return [i | {"repo": s.repo_display(i["repo"]) if i.get("repo") else None} for i in items]
 
     def counts(self) -> dict:
         r = s.db.one(f"""SELECT SUM(status IN ('leased','running')) running, SUM(status='queued') queued FROM tasks
@@ -238,7 +253,7 @@ def op_board(user: Optional[dict], project: Optional[str], window: Optional[str]
                               "summary": " · ".join(["仓库 " + (repo or "未设"), "分支 " + (code["base_ref"] or "仓库默认分支"),
                                                      "自动推送" if code["push"] else "不自动推送"])},
             "counts": board.counts(), "active": board.active(), "members": board.members(window),
-            "merge": board.merge(), "finished": board.finished()})
+            "merge": board.merge(), "returned": board.returned(), "finished": board.finished()})
     return {"project": name, "view": "full" if full else "member", "window": window, "generated_at": s.now()} | body
 
 

@@ -1,9 +1,10 @@
+import { retryLiveStartup, temporarilyUnavailable } from './live/live-startup-retry'
 import { translateMain } from '../i18n/main-translate'
 import { dialog } from 'electron'
-import { canRunRoanNative } from '../../shared/roan/execution-policy'
+import { canRunRoanNative, canUsePoolExecutor } from '../../shared/roan/execution-policy'
 import type { PoolProvider } from '../../shared/roan/pool-selection'
 import { getRoanAuthStatus } from './roan-auth-status'
-import { activeExecution, nativeDisabledMessage } from './roan-execution-session'
+import { activeExecution, executionSignal, nativeDisabledMessage } from './roan-execution-session'
 
 async function confirmPersonalAccount(): Promise<boolean> {
   if (process.env.ROAN_BACKGROUND_LAUNCH === '1') {
@@ -32,9 +33,43 @@ async function confirmPersonalAccount(): Promise<boolean> {
 }
 
 export async function requireRoanNativeExecution(
-  channel: PoolProvider | 'personal' | 'session' = 'personal',
+  channel: PoolProvider | 'personal' | 'session' | 'executor' | 'pool' = 'personal',
   confirm = confirmPersonalAccount
 ): Promise<() => Promise<void>> {
+  // A pool grant never authorizes a personal process or survives an account change.
+  if (
+    channel === 'pool' ||
+    ((channel === 'session' || channel === 'executor') && !activeExecution())
+  ) {
+    const signal = executionSignal()
+    const verifyPool = () => retryLiveStartup(signal, getRoanAuthStatus, temporarilyUnavailable)
+    const status = await verifyPool()
+    if (signal.aborted) {
+      throw new Error(nativeDisabledMessage())
+    }
+    if (!canUsePoolExecutor(status) || (channel === 'pool' && !status.me?.live_v1)) {
+      throw new Error(
+        status.errorMsg ||
+          translateMain(
+            'roan.liveExecutorUnavailable',
+            'Live AI is unavailable on this server. Check the connection or contact your administrator.'
+          )
+      )
+    }
+    return async () => {
+      const next = await verifyPool()
+      if (
+        signal.aborted ||
+        !canUsePoolExecutor(next) ||
+        (channel === 'pool' && !next.me?.live_v1) ||
+        next.baseUrl !== status.baseUrl ||
+        next.me?.name !== status.me?.name ||
+        next.me?.email !== status.me?.email
+      ) {
+        throw new Error(nativeDisabledMessage())
+      }
+    }
+  }
   const session = activeExecution()
   if (!session) {
     throw new Error(nativeDisabledMessage())

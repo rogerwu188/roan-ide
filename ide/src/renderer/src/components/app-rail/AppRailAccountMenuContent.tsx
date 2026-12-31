@@ -1,8 +1,8 @@
 import { RoanLanguagePicker } from '../roan/RoanLanguagePicker'
 import { useTranslate } from '@/i18n/use-translate'
-import React, { useState } from 'react'
-import { Loader2, LogIn, LogOut, Server, Settings } from 'lucide-react'
-import { toast } from 'sonner'
+import React from 'react'
+import { LogIn, LogOut, Plus, Settings } from 'lucide-react'
+import { RoanAccountChoices } from '../roan/RoanAccountChoices'
 import { useAppStore } from '@/store/index'
 import { cn } from '@/lib/class-names'
 import { useOptionalShortcutLabel } from '@/lib/keyboard/useShortcutLabel'
@@ -12,7 +12,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuShortcut
 } from '@/components/ui/dropdown-menu'
-import type { HelpMenuController } from '@/components/sidebar/chrome/help-menu-controller'
+import {
+  MilestonesMenuItem,
+  type HelpMenuController,
+  type SetupMilestones
+} from '@/components/sidebar/chrome/help-menu-controller'
 import { roanUi } from '@/components/roan/roan-ui-state'
 import { refocusTriggerIfFocusLost } from './app-rail-menu-focus'
 import type { AppRailAccount } from './AppRailAccountMenu'
@@ -21,8 +25,8 @@ export type AppRailAccountMenuContentProps = {
   connected: boolean
   serverLabel: string
   account: AppRailAccount | null
-  baseUrl: string | null
   help: HelpMenuController
+  milestones: SetupMilestones | null
   settingsActive: boolean
   settingsLabel: string
   onOpenSettings: () => void
@@ -35,8 +39,8 @@ export function AppRailAccountMenuContent({
   connected,
   serverLabel,
   account,
-  baseUrl,
   help,
+  milestones,
   settingsActive,
   settingsLabel,
   onOpenSettings,
@@ -46,29 +50,7 @@ export function AppRailAccountMenuContent({
 }: AppRailAccountMenuContentProps): React.JSX.Element {
   const t = useTranslate()
 
-  const [startingWebAuth, setStartingWebAuth] = useState(false)
   const settingsShortcut = useOptionalShortcutLabel('app.settings')
-
-  // ROAN IDE 只有一种登录：调度中心网页授权（/admin/connect/ide）。直接调用现有网页授权流程。
-  const handleSignIn = async (): Promise<void> => {
-    if (startingWebAuth) {
-      return
-    }
-    setStartingWebAuth(true)
-    try {
-      const res = await window.api.roan.startWebAuth(baseUrl ?? undefined)
-      if (!res.ok) {
-        toast.error(t('roan.cantStartBrowserAuthorization', 'Can’t start browser authorization'), {
-          description: res.errorMsg || res.errorCode
-        })
-      }
-    } catch (error) {
-      toast.error(t('roan.cantStartBrowserAuthorization', 'Can’t start browser authorization'), {
-        description: error instanceof Error ? error.message : String(error)
-      })
-    }
-    setStartingWebAuth(false)
-  }
 
   return (
     <DropdownMenuContent
@@ -106,27 +88,17 @@ export function AppRailAccountMenuContent({
               {account.initial}
             </span>
             <div className="min-w-0">
-              <div
-                className="break-words text-[13px] font-medium"
-                title={t('roan.connectedTo', 'Connected to {{value0}} · {{value1}}', {
-                  value0: serverLabel,
-                  value1: account.name
-                })}
-              >
-                {t('roan.connectedTo', 'Connected to {{value0}} · {{value1}}', {
-                  value0: serverLabel,
-                  value1: account.name
-                })}
+              <div className="break-words text-sm font-medium">{serverLabel}</div>
+              <div className="break-all text-xs text-muted-foreground">
+                {account.email ?? account.name}
               </div>
             </div>
           </div>
           <DropdownMenuSeparator />
-          <DropdownMenuItem
-            data-testid="roan-account-switch-server"
-            onSelect={() => roanUi.openLogin()}
-          >
-            <Server className="size-3.5" />
-            {t('roan.switchServer', 'Switch server')}
+          <RoanAccountChoices />
+          <DropdownMenuItem data-testid="roan-account-add" onSelect={() => roanUi.openLogin()}>
+            <Plus className="size-3.5" />
+            {t('roan.addSiteAccount', 'Add another account')}
           </DropdownMenuItem>
           <DropdownMenuItem data-testid="roan-account-sign-out" onSelect={onSignOut}>
             <LogOut className="size-3.5" />
@@ -134,24 +106,15 @@ export function AppRailAccountMenuContent({
           </DropdownMenuItem>
         </>
       ) : (
-        <DropdownMenuItem
-          data-testid="roan-account-sign-in"
-          disabled={startingWebAuth}
-          onSelect={() => void handleSignIn()}
-        >
-          {startingWebAuth ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : (
-            <LogIn className="size-3.5" />
-          )}
-          {startingWebAuth
-            ? t('roan.openingBrowser', 'Opening browser…')
-            : t('roan.signIn', 'Sign in')}
+        <DropdownMenuItem data-testid="roan-account-sign-in" onSelect={() => roanUi.openLogin()}>
+          <LogIn className="size-3.5" />
+          {t('roan.signIn', 'Sign in')}
         </DropdownMenuItem>
       )}
       <DropdownMenuSeparator />
       <RoanLanguagePicker />
       <DropdownMenuSeparator />
+      {milestones ? <MilestonesMenuItem milestones={milestones} progress="badge" /> : null}
       <DropdownMenuItem
         onSelect={onOpenSettings}
         aria-current={settingsActive ? 'page' : undefined}

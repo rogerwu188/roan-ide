@@ -98,7 +98,7 @@ def _version(value: str) -> str:
     return escape(re.sub(r"[\ud800-\udfff]", "�", value))
 
 
-def render(downloads: dict) -> str:
+def render(downloads: dict, *, has_notes=False) -> str:
     mac, win = downloads["mac"] or {}, downloads["win"] or {}
     options = (
         ("Mac · Apple 芯片", mac.get("url"), mac.get("version")),
@@ -118,6 +118,7 @@ def render(downloads: dict) -> str:
             rows.append(f'<a href="{escape(url)}"><span>{label}{detail}</span><b>下载 ↓</b></a>')
         else:
             rows.append(f'<div><span>{label}</span>暂不可用</div>')
+    news = '<p><a href="/v1/changelog">ROAN IDE 更新日志</a></p>' if available and has_notes else ""
     if not available:
         current = "暂无可用下载，请联系管理员"
     trial_mac = trial_mac_version(mac.get("url"), mac.get("x64_url"))
@@ -165,6 +166,7 @@ strong {{display:block;margin-bottom:6px;color:#152642}}
 </style></head>
 <body><main>
 <h1>下载 ROAN IDE</h1><p class="release">{current}{source}</p>
+{news}
 {"".join(rows)}
 {install}
 <aside><strong>Mac 版本选择</strong>

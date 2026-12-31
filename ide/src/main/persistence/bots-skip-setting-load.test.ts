@@ -52,7 +52,9 @@ it.each([{ botsEnabled: true }, {}])(
 )
 
 it('keeps bots off when Enable bots was turned off, and on again once it is turned back on', async () => {
-  writeDataFile(profile({ botsEnabled: false, botsOnboardingCardHidden: true }))
+  writeDataFile(
+    profile({ botsEnabled: false, botsEnabledDefaultedOn: true, botsOnboardingCardHidden: true })
+  )
   const store = createStore()
   expect(store.getSettings().botsEnabled).toBe(false)
   store.updateSettings({ botsEnabled: true })

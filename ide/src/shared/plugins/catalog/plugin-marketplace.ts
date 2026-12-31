@@ -231,6 +231,38 @@ export const OFFICIAL_MARKETPLACE_GIT_SOURCE: PluginMarketplaceGitSource = {
   ref: 'main'
 }
 
+const siteCatalogPath = '/v1/plugins/catalog.json'
+
+// Store a stable identity in the existing HTTPS marketplace lockfile even on loopback test sites.
+// Catalog requests use the account origin directly and never use this identity as a Git remote.
+export function siteCatalogSource(origin: string): PluginMarketplaceGitSource {
+  const url = new URL(siteCatalogPath, origin)
+  const local = url.protocol === 'http:'
+  if (local) url.protocol = 'https:'
+  return { kind: 'git', url: url.href, ref: local ? 'local' : 'main' }
+}
+
+export function isSiteCatalog(url = ''): boolean {
+  return url.startsWith('https://') && url.endsWith(siteCatalogPath)
+}
+
+export function browseOnlyListing(
+  listing?: { marketplaceUrl?: string; source: { url: string } } | null
+): boolean {
+  if (!listing?.marketplaceUrl) return false
+  if (listing.marketplaceUrl === OFFICIAL_MARKETPLACE_GIT_SOURCE.url) return true
+  if (!isSiteCatalog(listing.marketplaceUrl)) return false
+  try {
+    const source = new URL(listing.source.url)
+    return (
+      source.origin !== new URL(listing.marketplaceUrl).origin ||
+      Boolean(source.username || source.password)
+    )
+  } catch {
+    return true
+  }
+}
+
 export function isOrcaCatalog(source: Pick<PluginMarketplaceGitSource, 'url' | 'ref'>): boolean {
   return (
     source.url === OFFICIAL_MARKETPLACE_GIT_SOURCE.url &&

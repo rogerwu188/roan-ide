@@ -1,3 +1,5 @@
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
+import { ROAN_DEFAULT_SCHEDULER_URL } from '../../../../../shared/roan/scheduler-url'
 // Receiving a shared bot: a link (opened, or pasted in New bot → From a link), its review, then New bot.
 // A link this computer already made a bot from offers that bot first.
 import { useEffect, useState } from 'react'
@@ -17,7 +19,7 @@ import { uiDateTimeFormat } from '@/i18n/ui-intl-formatters'
 import { openBotHomeTab, useBots } from '@/lib/bot-catalog'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotShareReview } from '../../../../../shared/bots/bot-share-received'
-import { parseBotShareId } from '../../../../../shared/skills/sharing/skill-share-link'
+import { botLinkId as parseBotShareId } from '../../../../../shared/bots/bot-site-link'
 import { botShareErrorMessage } from './bot-share-error-copy'
 import { BotAvatar } from '../BotAvatar'
 import { closeBotShareLink, type BotShareReceiveRequest } from './bot-share-receive-open'
@@ -36,8 +38,9 @@ type Step =
 
 function PasteLink({ onLink }: { onLink: (shareId: string) => void }): React.JSX.Element {
   const t = useTranslate()
+  const site = useRoanAuth().status?.baseUrl ?? ROAN_DEFAULT_SCHEDULER_URL
   const [value, setValue] = useState('')
-  const shareId = parseBotShareId(value)
+  const shareId = parseBotShareId(value, site)
   return (
     <Dialog open onOpenChange={(next) => !next && closeBotShareLink()}>
       <DialogContent className="max-w-md sm:max-w-md">
@@ -61,10 +64,7 @@ function PasteLink({ onLink }: { onLink: (shareId: string) => void }): React.JSX
             autoComplete="off"
             spellCheck={false}
             value={value}
-            placeholder={t(
-              'bots.share.receive.linkPlaceholder',
-              'https://app.ide.roan.example.com/bots/share/…'
-            )}
+            placeholder={t('bots.share.receive.linkPlaceholder', '{{site}}/bots/share/…', { site })}
             aria-label={t('bots.share.receive.link', 'Link')}
             onChange={(event) => setValue(event.target.value)}
           />

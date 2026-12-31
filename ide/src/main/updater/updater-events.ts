@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { fetchChangelog } from './releases/updater-changelog'
 import { needsManualMacUpdate } from './mac-install/roan-mac-eligibility'
 import {
   isMacInstallerReady,
@@ -146,8 +147,7 @@ export function registerAutoUpdaterHandlers({
     markUpdateAvailableEventPending(attemptId)
     void (async () => {
       try {
-        // ROAN: 不请求 Orca 的 changelog 接口，更新卡片只显示版本号与下载入口。
-        const changelog = null
+        const changelog = await fetchChangelog(info.version, app.getVersion())
         const manualMacUpdate =
           process.platform === 'darwin' &&
           app.isPackaged &&

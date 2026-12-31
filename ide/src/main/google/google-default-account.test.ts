@@ -49,7 +49,7 @@ describe('the Google account used without --account', () => {
   })
 
   it('takes the oldest on a host upgraded with several accounts and no default saved', async () => {
-    await connect('new@gmail.com', 2_000)
+    await connect('new@mail.example.com', 2_000)
     await connect('old@acme.com', 1_000)
     expect(await resolveGoogleAccount(undefined)).toBe('old@acme.com')
     // Kept once taken: the oldest signing in again (a newer connectedAt) doesn't move it.
@@ -60,10 +60,10 @@ describe('the Google account used without --account', () => {
   it('stays put when another account is added, and follows a pick', async () => {
     await connect('work@acme.com', 1_000)
     expect(await resolveGoogleDefaultAccount()).toBe('work@acme.com')
-    await connect('me@gmail.com', 2_000)
+    await connect('me@mail.example.com', 2_000)
     expect(await resolveGoogleAccount(undefined)).toBe('work@acme.com')
-    expect(await saveGoogleDefaultAccount('ME@gmail.com')).toBe('me@gmail.com')
-    expect(await resolveGoogleAccount(undefined)).toBe('me@gmail.com')
+    expect(await saveGoogleDefaultAccount('ME@mail.example.com')).toBe('me@mail.example.com')
+    expect(await resolveGoogleAccount(undefined)).toBe('me@mail.example.com')
     expect(await resolveGoogleAccount('work@acme.com')).toBe('work@acme.com')
     await expect(saveGoogleDefaultAccount('gone@acme.com')).rejects.toThrow("isn't connected")
   })

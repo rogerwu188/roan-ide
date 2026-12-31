@@ -78,7 +78,7 @@ export function BotsSettingsPane({
             label={t('settings.bots.queueFollowUps', 'Queue follow-ups while a bot works')}
             description={t(
               'settings.bots.queueFollowUpsDescription',
-              'On, a message you send while a bot is working waits until it finishes. Off, the bot picks it up at its next step. Slack messages aren’t affected.'
+              'When on, new messages wait until the bot finishes. When off, the bot reads them at its next step.'
             )}
             checked={botQueueFollowUps(settings)}
             onChange={() =>

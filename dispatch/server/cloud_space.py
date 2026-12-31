@@ -210,17 +210,24 @@ def purchase_history(db, limit, offset):
             "next_offset": offset + limit if len(rows) > limit else None}
 
 
+def _ide_bytes(db, site, status):
+    # Each scheduler owns one site's attachment ledger. Standalone cloud databases predate it.
+    if site != site_id() or not db.one("SELECT 1 FROM sqlite_master WHERE name='ide_artifacts'"):
+        return 0
+    return db.one("SELECT COALESCE(SUM(size),0) AS n FROM attachments WHERE role='ide' AND status=?", status)["n"]
+
+
 def _reserved(db, site: str, now_fn=_now) -> int:
     cutoff = now_fn(-STALE_UPLOAD_S)
     row = db.one("""SELECT COALESCE(SUM(size),0) AS n FROM cloud_objects
                     WHERE site=? AND status='uploading' AND created_at>?""", site, cutoff)
-    return int(row["n"] or 0)
+    return int(row["n"] or 0) + _ide_bytes(db, site, "uploading")
 
 
 def recalc(db, site: str, now_fn=_now) -> dict:
     """Refresh used_bytes (ready only), reserved and the capacity alerts. Returns the space row."""
     ready = db.one("SELECT COALESCE(SUM(size),0) AS n FROM cloud_objects WHERE site=? AND status='ready'", site)
-    used = int(ready["n"] or 0)
+    used = int(ready["n"] or 0) + _ide_bytes(db, site, "ready")
     db.run("UPDATE cloud_space SET used_bytes=? WHERE site=?", used, site)
     row = db.one("SELECT * FROM cloud_space WHERE site=?", site)
     if row is not None:
@@ -376,8 +383,90 @@ def _queue_delete(db, row, now_fn=_now):
     return False
 
 
+class HostedStore:
+    """The mirror manages its files. Only the primary operates the platform bucket."""
+    def call(self, action, key, **fields):
+        from server import site_link_client
+        try:
+            return site_link_client.client().exchange(dict(op="cloud_object", action=action, key=key, **fields), wait=35)
+        except (ValueError, OSError):
+            raise StorageError("STORAGE_NOT_READY") from None
+
+    def start_multipart(self, key, mime):
+        return self.call("begin", key, mime=mime)["upload"]
+
+    def abort_multipart(self, key, upload):
+        self.call("abort", key, upload=upload)
+
+    def complete_multipart(self, key, upload, parts):
+        return self.call("finish", key, upload=upload, parts=parts)
+
+    def presign(self, method, key, ttl, query=None):
+        if method == "GET":
+            return self.call("get", key, ttl=ttl)["url"]
+        return self.call("part", key, ttl=ttl, upload=query["uploadId"], number=query["partNumber"])["url"]
+
+    def delete(self, key):
+        self.call("delete", key)
+
+
+def hosted(control, site, message):
+    """Fixed verbs, object namespace, TTL ceilings and permissions from the authenticated grant."""
+    control.require_primary()
+    action, key = message["action"], message["key"]
+    fields = {"uploads": (), "head": (), "begin": ("mime",), "abort": ("upload",),
+              "finish": ("upload", "parts"), "delete": (), "get": ("ttl",),
+              "part": ("ttl", "upload", "number")}
+    if (set(message) != {"op", "key", "action", *fields[action]}
+            or not re.fullmatch("cloud/" + re.escape(site.name) + "/[0-9a-f]{32}", key)):
+        raise ValueError
+    with control.lock:
+        state = control.grant(site)["state"]
+        store = control.client
+    if not store or not (state == "active" or state == "readonly" and action in ("get", "head")):
+        raise ValueError
+    if "upload" in message:
+        upload = message["upload"]
+        if not isinstance(upload, str) or not 1 <= len(upload) <= 2048 or not upload.isprintable():
+            raise ValueError
+    if action in ("get", "part"):
+        ttl = message["ttl"]
+        if type(ttl) is not int or not 0 < ttl <= (DOWNLOAD_URL_TTL if action == "get" else UPLOAD_URL_TTL):
+            raise ValueError
+        if action == "get":
+            return {"url": store.presign("GET", key, ttl)}
+        number = message["number"]
+        if type(number) is not int or not 1 <= number <= 10000:
+            raise ValueError
+        return {"url": store.presign("PUT", key, ttl, {"partNumber": number, "uploadId": upload})}
+    if action == "uploads":
+        return {"uploads": list(_unrecorded_uploads(store, key))}
+    if action == "head":
+        return {"metadata": head_metadata(store, key)}
+    if action == "begin":
+        mime = message["mime"]
+        if not isinstance(mime, str) or not 0 < len(mime) <= 255 or not mime.isprintable():
+            raise ValueError
+        return {"upload": store.start_multipart(key, mime)}
+    if action == "finish":
+        parts = message["parts"]
+        if (not isinstance(parts, list) or not 1 <= len(parts) <= 10000
+                or any(type(n) is not int or n != i or not re.fullmatch(r'"[0-9a-f]{32}"', tag)
+                       for i, (n, tag) in enumerate(parts, 1))):
+            raise ValueError
+        return {"etag": completion_etag(store.complete_multipart(key, upload, parts))}
+    if action == "abort":
+        store.abort_multipart(key, upload)
+    else:
+        store.delete(key)
+    return {}
+
+
 def _unrecorded_uploads(s3, key):
     """Recover an initiation whose HTTP response or database write was lost."""
+    if isinstance(s3, HostedStore):
+        yield from s3.call("uploads", key)["uploads"]
+        return
     response = s3.request("GET", "", {"uploads": "", "prefix": key})
     if response.status_code != 200:
         raise StorageError("STORAGE_REJECTED")
@@ -565,6 +654,8 @@ def multipart_etag(digests):
 
 
 def completion_etag(response):
+    if isinstance(response, dict):
+        return response["etag"]
     try:
         root = ET.fromstring(response.content)
         return (root.findtext("{*}ETag") or "").strip('"').lower()
@@ -574,6 +665,9 @@ def completion_etag(response):
 
 def head_metadata(s3, key):
     # Never use head_size's GET fallback. Missing metadata cannot confirm a write.
+    if isinstance(s3, HostedStore):
+        found = s3.call("head", key)["metadata"]
+        return tuple(found) if found is not None else None
     r = s3.request("HEAD", key, extra={"accept-encoding": "identity"})
     if r.status_code == 404:
         return None

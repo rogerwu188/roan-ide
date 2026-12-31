@@ -7,6 +7,8 @@ export type BotsGlobalSettings = {
    * The first-bot card's Skip turns this off too, so Enable bots is the one switch that brings them back.
    */
   botsEnabled?: boolean
+  /** One-shot guard: earlier ROAN IDE versions saved botsEnabled as false by default. That false flips on once; a later one sticks. */
+  botsEnabledDefaultedOn?: boolean
   /** Legacy preference kept optional for backwards compatibility with existing settings files. */
   skipNewHomeChatConfirm?: boolean
   /** Switching the agent in a bot's own Home Chat switches without asking, once Don't ask again was ticked. */

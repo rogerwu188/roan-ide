@@ -59,7 +59,7 @@ def terminal(repo):
 
 def ask(project, repo, main, rows, *, tip=None, preview=False, sweep=False):
     """Queue one comparison. -> its ticket, or None where nobody can be asked. sweep: these are all rows of the patrol."""
-    rows = [{k: m[k] for k in FIELDS} for m in rows[:MAX_ROWS]]
+    rows = [{**{k: m[k] for k in FIELDS}, "ancestor_only": bool(m.get("ancestor_only"))} for m in rows[:MAX_ROWS]]
     if not rows:
         return None
     snapshot = json.dumps(rows, ensure_ascii=False)
@@ -86,7 +86,8 @@ def take(wid):
     out = []
     for r in s.db.all("""UPDATE merge_looks SET sent_at=? WHERE worker_id=? AND sent_at IS NULL AND created_at>?
                          RETURNING *""", s.now(), wid, s.now(-PENDING_S)):
-        rows = [{k: m[k] for k in ("line_id", "commit_sha", "base_commit", "branch", "state")} for m in json.loads(r["rows"])]
+        rows = [{k: m.get(k) for k in ("line_id", "commit_sha", "base_commit", "branch", "state", "ancestor_only")}
+                for m in json.loads(r["rows"])]
         out.append({"ticket": r["ticket"], "repo": r["repo"], "main": r["main"], "rows": rows, "tip": r["tip"],
                     "preview": bool(r["preview"])})
     return out
@@ -107,11 +108,14 @@ def answer(wid, body):
     elif status == "ok":
         told = {r.line_id: r for r in body.rows if r.line_id in asked}
         for line, r in told.items():
+            if r.how == "content" and asked[line].get("ancestor_only"):
+                r.commit = None     # an older terminal compares contents anyway
             if r.commit and patrol.main_check.OID.fullmatch(r.commit) and r.how in ("ancestor", "content"):
                 at = r.merged_at if r.merged_at and patrol.TIME.fullmatch(r.merged_at) else None
                 patrol._record(s, asked[line], look["main"], r.commit, r.how, at)
         patrol.compared(s, [asked[line] for line, r in told.items() if not r.commit], True)
-        if look["sweep"] and len(told) == len(asked):
+        # A request somebody turned down may have lost its branch since. The full passes ask for it again.
+        if look["sweep"] and all(line in told or m.get("ancestor_only") for line, m in asked.items()):
             patrol._tips[key] = body.tip
     patrol.compared(s, asked.values(), False)
     shown = {k: v for k, v in (body.preview or {}).items() if k in ("status", "main_commit") and isinstance(v, str)}

@@ -8,6 +8,7 @@ import { createInheritedRoanIdentityFirstGuardPlugin } from './config/build-plug
 import { createMainCjsEntryShimPlugin } from './config/build-plugins/main-cjs-entry-shim'
 import { createMainChunkBudgetGuardPlugin } from './config/build-plugins/main-chunk-budget-guard'
 import { createMainChunkGrouping } from './config/build-plugins/main-chunk-groups'
+import { liveChannelIsolation } from './config/build-plugins/live-channel-isolation'
 import { createMainEntryPostBanner } from './config/build-plugins/main-entry-post-banner'
 import { createDarkBuildMarkerPlugin } from './config/build-plugins/dark-build-marker'
 import {
@@ -181,7 +182,7 @@ const mainChunkGrouping = createMainChunkGrouping()
 export const electronViteConfig: UserConfig = {
   main: {
     // A Vite `pre` plugin: Rollup-level plugins only see ids Vite's resolver leaves unresolved.
-    plugins: [createSucraseUnusedTransformersPlugin()],
+    plugins: [liveChannelIsolation(), createSucraseUnusedTransformersPlugin()],
     build: {
       // Use Rolldown’s in-process oxc minifier; esbuild mode depends on an undeclared hoisted package.
       minify: MAIN_MINIFY,

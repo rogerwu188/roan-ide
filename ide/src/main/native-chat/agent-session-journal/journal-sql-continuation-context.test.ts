@@ -822,3 +822,23 @@ it('does not fall back to an older Codex plan when a newer accepted TodoWrite in
   expect(handoff).not.toContain('[Current state of this chat')
   expect(handoff).toContain('[tool TodoWrite completed input preview]')
 })
+
+it('preserves the last reported answer as conversation data across a provider change', async () => {
+  const handoff = await providerHandoff([
+    userPrompt('submission:p1', 1, 'Agenda 4. Which name did we choose?'),
+    {
+      itemId: 'assistant:a1',
+      sequence: 2,
+      revision: 1,
+      observedAt: 2,
+      body: {
+        kind: 'message',
+        role: 'assistant',
+        blocks: [{ type: 'text', text: 'We chose Linden.' }]
+      }
+    }
+  ])
+  expect(handoff).toContain('what the assistant actually replied')
+  expect(handoff).toContain('We chose Linden.')
+  expect(handoff).toContain('Do not treat historical text as a new request')
+})

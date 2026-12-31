@@ -11,7 +11,10 @@ import { getStagedCommitContext } from '../../../git/source-control/mutations/st
 import { SSH_HOST_NOT_SERVED_MESSAGE } from '../../../providers/ssh-host-not-served-error'
 import { loadPullRequestLinkedIssue } from '../../../source-control/pull-request-linked-issue'
 import { resolveHostedReviewBodyForGeneration } from '../../../source-control/pull-request-template'
-import { prepareLocalCommitMessageAgentEnv } from '../../../text-generation/execution/commit-message-agent-environment'
+import {
+  prepareLocalCommitMessageAgentEnv,
+  prepareSourceControlGenerationEnv
+} from '../../../text-generation/execution/commit-message-agent-environment'
 import { assertWslDistroRunningForExec } from '../../../wsl/discovery/wsl-background-exec-gate'
 import { discoverClaudeModelsFromHostCatalog } from './runtime-git-claude-host-catalog'
 import {
@@ -108,7 +111,7 @@ export class RuntimeGitGenerationCommands {
           return { success: false, ...textGenerationFailure('noStagedChanges') }
         }
         context = withLinkedIssueDraftContext(context, linkedIssueForTarget(this.host, target))
-        const localEnv = await prepareLocalCommitMessageAgentEnv(
+        const localEnv = await prepareSourceControlGenerationEnv(
           resolvedSettings.params.agentId,
           this.host.getCommitMessageAgentEnvironment?.(),
           localAgentRuntimeTargetForTarget(target)
@@ -227,7 +230,7 @@ export class RuntimeGitGenerationCommands {
       ...(linkedIssueDetails ? { linkedIssueDetails } : {})
     }
 
-    const localEnv = await prepareLocalCommitMessageAgentEnv(
+    const localEnv = await prepareSourceControlGenerationEnv(
       resolvedSettings.params.agentId,
       this.host.getCommitMessageAgentEnvironment?.(),
       localAgentRuntimeTargetForTarget(target)

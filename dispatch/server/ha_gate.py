@@ -73,6 +73,13 @@ class WriterGate:
         self.path = Path(path) if path else None
 
     async def __call__(self, scope, receive, send):
+        if scope["type"] == "websocket":
+            if self.hold.path and not await self.hold.opened(self.stopping):
+                return await send({"type": "websocket.close", "code": 1013})
+            if self.path:
+                if not permitted(self.path):
+                    return await send({"type": "websocket.close", "code": 1013})
+                scope["writer_allowed"] = lambda: permitted(self.path)
         if scope["type"] != "http" or not (self.path or self.hold.path):
             return await self.app(scope, receive, send)
         # Local readiness must work while staging. Public probes must fail when writes are fenced.

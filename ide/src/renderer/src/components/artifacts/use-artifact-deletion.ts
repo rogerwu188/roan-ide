@@ -1,3 +1,4 @@
+import { runSharingAction, sharingAccount } from '@/components/roan/sharing-auth'
 import { useRef, useState } from 'react'
 import type {
   ArtifactCloudOperation,
@@ -6,11 +7,9 @@ import type {
 import { useConfirmationDialog } from '@/components/dismiss/confirmation/confirmation-dialog-context'
 import { persistConfirmationSkipPreference } from '@/components/dismiss/confirmation/confirmation-skip-preference'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
-import { useAppStore } from '@/store'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useTranslate } from '@/i18n/use-translate'
 import { artifactName } from './artifact-display-labels'
-import { artifactAccountIdentity } from './useArtifactPagination'
 import {
   artifactDeleteNeedsConfirm,
   deleteArtifactBatch,
@@ -52,10 +51,8 @@ async function deleteOneArtifact(
   refreshAuth: () => Promise<unknown>
 ): Promise<ArtifactDeleteOutcome> {
   try {
-    const result = await callRuntimeRpc<ArtifactCloudOperation<void>>(
-      LOCAL_RUNTIME,
-      'artifacts.delete',
-      { id: slug }
+    const result = await runSharingAction(() =>
+      callRuntimeRpc<ArtifactCloudOperation<void>>(LOCAL_RUNTIME, 'artifacts.delete', { id: slug })
     )
     if (!requestedAccountIsCurrent()) {
       return 'stale'
@@ -126,8 +123,7 @@ export function useArtifactDeletion({
       return false
     }
     const bulk = items.length > 1
-    const requestedAccountIsCurrent = (): boolean =>
-      artifactAccountIdentity(useAppStore.getState().roanProfileAuthStatus) === requestedIdentity
+    const requestedAccountIsCurrent = (): boolean => sharingAccount() === requestedIdentity
 
     const confirmed = async (): Promise<boolean> => {
       if (!artifactDeleteNeedsConfirm(items.length, settings?.skipDeleteArtifactConfirm ?? false)) {
@@ -138,16 +134,15 @@ export function useArtifactDeletion({
         description: bulk
           ? t(
               'auto.components.artifacts.ArtifactsPage.deleteManyDescription',
-              '{{count}} artifacts will no longer be available at their public links.',
+              'Delete {{count}} artifacts? Any shared links will stop working.',
               {
                 count: items.length,
-                defaultValue_one:
-                  '{{count}} artifact will no longer be available at its public link.'
+                defaultValue_one: 'Delete {{count}} artifact? Any shared links will stop working.'
               }
             )
           : t(
               'auto.components.artifacts.ArtifactsPage.deleteDescription',
-              '“{{name}}” will no longer be available at its public link.',
+              'Delete “{{name}}”? Any shared links will stop working.',
               { name: artifactName(items[0]) }
             ),
         confirmLabel: t('auto.components.artifacts.ArtifactsPage.delete', 'Delete'),

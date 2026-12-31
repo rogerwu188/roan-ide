@@ -68,7 +68,7 @@ def test_client_keys(std_server):
 
         # ---- the key works as that caller: a member, not an admin
         me = c.get("/v1/me", headers=bearer(key_a)).json()
-        assert (me["name"], me["role"], me["via"], me["kind"], me["client"], me["app"]) ==\
+        assert (me["name"], me["role"], me["via"], me["kind"], me["client"], me["app"]) == \
             ("甲", "member", "client", "submitter", "desktop", "Claude 桌面"), me
         assert c.get("/v1/tasks", headers=bearer(key_a)).status_code == 200
         for method, path in (("get", "/v1/clients"), ("post", "/v1/clients"), ("post", f"/v1/clients/{a['id']}/revoke"),
@@ -149,7 +149,7 @@ def test_client_keys(std_server):
 
         # ---- MCP with a client key
         st, err, out = mcp(c, key_a, "submit_task", prompt="mcp 单", submitter="Maintainer", client="cli")
-        assert st == 200 and not err and (out["submitter"], out["client"], out["client_app"], out["source"]) ==\
+        assert st == 200 and not err and (out["submitter"], out["client"], out["client_app"], out["source"]) == \
             ("甲", "desktop", "Claude 桌面", "mcp"), out
         st, err, out = mcp(c, s2["key"], "check_inbox", target="S2")
         assert st == 200 and not err and len(out["tasks"]) == 2, out
@@ -284,7 +284,7 @@ def test_client_keys(std_server):
                        "copyText(", '"吊销"', '`最后使用 ${fmtShort(k.last_used_at)}`', '"删除"', 'word, true)) return;', 'method: "DELETE" })',
                        'id="cShowRevoked"', '`查看已吊销项（${gone}）`', 'all.filter((k) => k.status !== "revoked")'):
             assert needle in html, needle
-        assert html.index('id="mList"') < html.index('id="clientsCard"') < html.index('id="app"') or\
+        assert html.index('id="mList"') < html.index('id="clientsCard"') < html.index('id="app"') or \
             html.index('id="membersView"') < html.index('id="clientsCard"')
         print("/admin: 接入方 card in the 成员 view (issue form, list, 吊销, key shown once with 复制)")
 

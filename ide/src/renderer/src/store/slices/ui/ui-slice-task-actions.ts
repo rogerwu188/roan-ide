@@ -1,3 +1,4 @@
+import { roanUi } from '@/components/roan/roan-ui-state'
 import { isMainWindow } from '@/lib/workspace/ownership/window-ownership-client'
 import { routeAppViewToMainWindow } from '@/lib/workspace/ownership/route-app-view-to-main-window'
 import type { UISlice, UISliceGet, UISliceSet } from './ui-slice-contract'
@@ -37,13 +38,17 @@ export function createUiTaskActions(set: UISliceSet, get: UISliceGet): Partial<U
     previousViewBeforeMobile: 'terminal',
     previousViewBeforePlugins: 'terminal',
     previousViewBeforeArtifacts: 'terminal',
-    setActiveView: (view) => set({ activeView: view }),
+    setActiveView: (view) => {
+      roanUi.closePanel()
+      set({ activeView: view })
+    },
     taskPageData: {},
     taskResumeState: undefined,
     taskListPosition: null,
     githubTaskDrawerWorkItem: null,
     newWorkspaceDraft: null,
     openTaskPage: (data = {}, options = {}) => {
+      roanUi.closePanel()
       if (!isMainWindow()) {
         routeAppViewToMainWindow({ view: 'tasks' })
         return

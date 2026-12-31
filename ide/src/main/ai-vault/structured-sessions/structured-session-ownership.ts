@@ -1,3 +1,4 @@
+import { journalRequiresOwner } from '../../roan/live/orca-journals'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../shared/execution-host/execution-host'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -16,7 +17,6 @@ import type { AiVaultListResult } from '../../../shared/ai-vault/contracts/ai-va
 import { ownedRowLastTurnPreview } from './owned-history-row-content'
 import { mergeCodexPaginatedSessionRows } from '../listing/codex-paginated-session-rows'
 import { isCursorAcpSessionRow } from '../../../shared/ai-vault/session-display/cursor-acp-session-path'
-import { isRoanJournalSessionPath } from '../../../shared/ai-vault/session-display/roan-journal-session-path'
 import { historyRowFallsBackToChatLabel } from '../../../shared/agent-session/view/structured-chat-row-name'
 import type { AiVaultSearchResponse } from '../../../shared/ai-vault/search/ai-vault-search-types'
 import type { AiVaultSearchNamedSession } from '../../../shared/ai-vault/search/ai-vault-search-title-match'
@@ -68,6 +68,7 @@ export function projectStructuredAiVaultSessions(
           hiddenRowCount: (result.hiddenRowCount ?? 0) + result.sessions.length - listed.length
         }
   }
+  const needsOwner = journalRequiresOwner()
   const rows = listed.flatMap(
     (session): HistoryRowWithOwner<(typeof result.sessions)[number]>[] => {
       const local = session.executionHostId === LOCAL_EXECUTION_HOST_ID
@@ -77,8 +78,7 @@ export function projectStructuredAiVaultSessions(
       const ownership = local ? owner(session) : null
       if (!ownership) {
         // A chat forgotten since the scan: its journal or ACP row no longer opens anywhere.
-        return local &&
-          (isCursorAcpSessionRow(session) || isRoanJournalSessionPath(session.filePath))
+        return local && (isCursorAcpSessionRow(session) || needsOwner(session.filePath))
           ? []
           : [{ row: session, ownership, filePath: session.filePath }]
       }
@@ -113,10 +113,11 @@ export function finalizeUnprojectedSearchResponse(
   if (response.kind !== 'results') {
     return response
   }
+  const needsOwner = journalRequiresOwner()
   return {
     ...response,
     hits: response.hits
-      .filter((hit) => !(hit.source.filePath && isRoanJournalSessionPath(hit.source.filePath)))
+      .filter((hit) => !needsOwner(hit.source.filePath))
       .map((hit) => redactForTransport(hit, transport))
   }
 }
@@ -135,15 +136,18 @@ export function projectStructuredAiVaultSearchResponse(
   if (!owner) {
     return finalizeUnprojectedSearchResponse(response, transport)
   }
+  const needsOwner = journalRequiresOwner()
   const rows = response.hits.flatMap(
     (hit): HistoryRowWithOwner<(typeof response.hits)[number]>[] => {
-      if (deleted?.(hit)) {
+      if (
+        deleted?.({ agent: hit.agent, sessionId: hit.sessionId, filePath: hit.source.filePath })
+      ) {
         return []
       }
       const filePath = hit.source.filePath
       const ownership = owner({ agent: hit.agent, sessionId: hit.sessionId, filePath })
       if (!ownership) {
-        return filePath && isRoanJournalSessionPath(filePath)
+        return needsOwner(filePath)
           ? []
           : [{ row: redactForTransport(hit, transport), ownership, filePath }]
       }

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { buildHarnessSwitcherChatEntries } from './native-chat-harness-switcher-options'
+import {
+  alternateSiteModel,
+  buildHarnessSwitcherChatEntries
+} from './native-chat-harness-switcher-options'
 import type { AgentPickerEntry } from '../../../../../../../shared/agent-launch/picker/agent-launch-picker'
 import { agentPickerModels } from '../../../../../../../shared/agent-launch/picker/agent-launch-picker-catalog'
 import type { SessionOptionDescriptor } from '../../../../../../../shared/native-chat/input/native-chat-session-options'
@@ -200,4 +203,29 @@ describe('buildHarnessSwitcherChatEntries', () => {
     expect(models[0]?.efforts).toEqual([{ value: 'high', label: 'high' }])
     expect(models[1]?.label).toBe('GPT-6.3 Astra')
   })
+})
+
+it('selects the other chat provider’s verified site default without carrying over a stale model', () => {
+  const entry: AgentPickerEntry = {
+    agent: 'codex',
+    label: 'Codex',
+    rows: [],
+    surfaces: ['chat'],
+    defaultSurface: 'chat',
+    terminal: {},
+    structured: { model: 'old' },
+    catalogRead: 'settled',
+    catalog: {
+      origin: 'probe',
+      fetchedAt: 1,
+      models: [
+        { id: 'first', label: 'First', efforts: [], isDefault: false },
+        { id: 'site', label: 'Site', efforts: [], isDefault: true }
+      ]
+    }
+  }
+  expect(alternateSiteModel([entry], 'claude')?.model.id).toBe('site')
+  expect(alternateSiteModel([entry], 'codex')).toBeNull()
+  expect(alternateSiteModel([{ ...entry, catalogRead: 'pending' }], 'claude')).toBeNull()
+  expect(alternateSiteModel([{ ...entry, catalog: { origin: 'unknown' } }], 'claude')).toBeNull()
 })

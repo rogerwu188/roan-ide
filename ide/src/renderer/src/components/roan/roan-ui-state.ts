@@ -28,6 +28,7 @@ export type RoanUiState = {
   conversation: number
   panelOpen: boolean
   tab: RoanTab
+  loginSite?: string
   loginOpen: boolean
   newTask: { open: boolean; seed: RoanNewTaskSeed | null }
   selectedTaskId: string | null
@@ -77,6 +78,7 @@ let viewKey: string | null = null
 let taskScopeKey: string | null = null
 let selectedTaskKey: string | null = null
 let restoreTask = false
+let finishLogin: ((accepted: boolean) => void) | undefined
 
 function readPreference(key: string | null): string | null {
   try {
@@ -101,11 +103,11 @@ export const roanUi = {
     viewKey = mainWindow && owner ? `roan.shell.view.v1.${owner}` : null
     selectedTaskKey = null
     taskScopeKey = owner ? `roan.tasks.scope.v1.${owner}` : null
-    restoreTask = mainWindow
+    restoreTask = mainWindow && !finishLogin
     set({
-      panelOpen: mainWindow,
+      panelOpen: false,
       tab: 'tasks',
-      poolEntry: mainWindow ? { startup: true } : null,
+      poolEntry: null,
       workspace: null,
       switchedProject: '',
       conversation: state.conversation + 1,
@@ -125,7 +127,6 @@ export const roanUi = {
         firstLoad &&
         restoreTask &&
         current &&
-        state.panelOpen &&
         state.tab === 'tasks' &&
         !state.newTask.open
       ) {
@@ -166,16 +167,31 @@ export const roanUi = {
     set({ panelOpen: true, tab, diff: null })
   },
   closePanel(): void {
+    if (!state.panelOpen && !state.diff) {
+      return
+    }
     set({ panelOpen: false, diff: null })
   },
   setTab(tab: RoanTab): void {
     set({ tab, diff: null })
   },
-  openLogin(): void {
-    set({ loginOpen: true })
+  openLogin(loginSite?: string): void {
+    set({ loginOpen: true, loginSite })
   },
-  closeLogin(): void {
-    set({ loginOpen: false })
+  requestLogin(): Promise<boolean> {
+    if (finishLogin) {
+      return Promise.resolve(false)
+    }
+    return new Promise((resolve) => {
+      finishLogin = resolve
+      set({ loginOpen: true })
+    })
+  },
+  closeLogin(accepted = false): void {
+    const finish = finishLogin
+    finishLogin = undefined
+    set({ loginOpen: false, loginSite: undefined })
+    finish?.(accepted)
   },
   openNewTask(seed: RoanNewTaskSeed = {}): void {
     if (state.newTask.open) {

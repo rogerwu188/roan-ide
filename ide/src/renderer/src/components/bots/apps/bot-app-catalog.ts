@@ -1,3 +1,4 @@
+import { offersIntegration } from '@/lib/roan-integrations'
 // What "Add to <bot>" lists: each app once, under the route that reaches it directly (ROAN IDE's own
 // connector, later an official server), in its natural category; Composio's apps in a section of
 // their own. A new MCP app is one BOT_MCP_APPS entry and its logo in BotAppBrandLogo.
@@ -56,15 +57,12 @@ export type BotDirectApp = { category: BotAppCategory; composio?: readonly strin
     }
 )
 
-export const DIRECT_APPS: readonly BotDirectApp[] = [
+const ALL_DIRECT_APPS: readonly BotDirectApp[] = [
   { route: 'connector', connector: 'github', category: 'coding', composio: ['github'] },
-  { route: 'connector', connector: 'slack', category: 'chat', composio: ['slack'] },
-  { route: 'connector', connector: 'discord', category: 'chat', composio: ['discord'] },
   { route: 'connector', connector: 'telegram', category: 'chat' },
   { route: 'connector', connector: 'imessage', category: 'chat' },
   { route: 'connector', connector: 'lark', category: 'chat' },
   { route: 'connector', connector: 'linear', category: 'docs', composio: ['linear'] },
-  { route: 'connector', connector: 'google', category: 'mail', composio: ['gmail'] },
   ...BOT_MCP_APPS.map(
     ({ id, name, line, url, variable, signIn, category, composio }): BotDirectApp => ({
       route: 'mcp',
@@ -79,6 +77,10 @@ export const DIRECT_APPS: readonly BotDirectApp[] = [
     })
   )
 ]
+
+export const DIRECT_APPS: readonly BotDirectApp[] = ALL_DIRECT_APPS.filter((app) =>
+  offersIntegration(app.route === 'connector' ? app.connector : app.id)
+)
 
 /** A row's one line: what the app does for the bot, before it is added. */
 export function directAppLine(app: BotDirectApp): string {
@@ -118,7 +120,7 @@ export const COMPOSIO_FIRST_LOOK = 6
 /** The curated Composio apps the section offers: none with a direct route, none the bot already has. */
 export function curatedComposioApps(connected: ReadonlySet<string>): ComposioCuratedApp[] {
   return COMPOSIO_CURATED_APPS.filter(
-    (app) => !hasDirectRoute(app.slug) && !connected.has(app.slug)
+    (app) => offersIntegration(app.slug) && !hasDirectRoute(app.slug) && !connected.has(app.slug)
   )
 }
 

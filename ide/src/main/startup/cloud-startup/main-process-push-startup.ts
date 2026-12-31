@@ -1,3 +1,4 @@
+import { controllerAccount } from '../../roan/controller/lifecycle'
 import { getRoanPushGatewayUrl } from '../../roan-profiles/cloud-auth/profile-cloud-auth-config'
 import type { RoanRuntimeService } from '../../runtime/roan-runtime'
 import type { RoanRuntimeRpcServer } from '../../runtime/rpc/server/runtime-rpc'
@@ -18,14 +19,22 @@ export function startDesktopPushService(runtimeRpc: RoanRuntimeRpcServer): void 
       if (state.isQuitting || state.core.runtime !== runtime) {
         return
       }
-      const pushService = DesktopPushService.create({
-        runtime,
-        runtimeRpc,
-        gatewayUrl: getRoanPushGatewayUrl(),
-        coverage: executionHostPushCoverage
-      })
-      pushService?.start()
-      state.core.desktopPushService = pushService
+      const restart = (): void => {
+        if (state.isQuitting || state.core.runtime !== runtime) {
+          return
+        }
+        state.core.desktopPushService?.stop()
+        const pushService = DesktopPushService.create({
+          runtime,
+          runtimeRpc,
+          gatewayUrl: getRoanPushGatewayUrl(),
+          coverage: executionHostPushCoverage
+        })
+        pushService?.start()
+        state.core.desktopPushService = pushService
+      }
+      controllerAccount.on('ready', restart)
+      restart()
     })
     .catch((error) => {
       console.warn(

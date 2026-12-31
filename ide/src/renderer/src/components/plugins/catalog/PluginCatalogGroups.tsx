@@ -1,5 +1,5 @@
 import {
-  OFFICIAL_MARKETPLACE_GIT_SOURCE,
+  browseOnlyListing,
   isOrcaCatalog
 } from '../../../../../shared/plugins/catalog/plugin-marketplace'
 import { pluginBlockCopy } from '../presentation/plugin-block-copy'
@@ -116,7 +116,7 @@ export function CatalogCard({
     </Badge>
   ) : null
   const onOpen = (): void => handlers.openEntry(entry.pluginKey)
-  const readOnly = !installed && listing?.marketplaceUrl === OFFICIAL_MARKETPLACE_GIT_SOURCE.url
+  const readOnly = !installed && browseOnlyListing(listing)
   const onIntent =
     listing && !installed && !readOnly ? () => handlers.prefetch.intend(listing) : undefined
   const action = readOnly ? (

@@ -20,6 +20,7 @@ from typing import Optional
 
 from fastapi import HTTPException
 
+from common import machine
 from server import site_reset
 from server import console_batch
 from server.run_models import MODEL_RE
@@ -241,7 +242,8 @@ def signed_in(s) -> set:
     """Executors this site has an account for: signed in on one of its terminals at some time. A machine that sleeps, a
     lost login or a spent quota keeps it; an account nobody ever connected is not one of this site's."""
     return {r["adapter"] for r in s.db.all("""SELECT u.* FROM adapter_usage u WHERE EXISTS(
-            SELECT 1 FROM workers w WHERE w.host=u.host AND w.status!='revoked')""") if not s.usage_view(r)["unused"]}
+            SELECT 1 FROM workers w WHERE w.host=u.host AND w.status!='revoked')""")
+            if not machine.is_cloud_host(r["host"]) and not s.usage_view(r)["unused"]}
 
 
 def connected(s) -> set:

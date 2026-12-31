@@ -252,7 +252,14 @@ const $t = (() => {
 </script>
 <main>
   <div class="brand">Roan 多智能体任务调度中心</div>
-  <section class="card" id="ask">
+  <section class="card" id="switchAccount" hidden>
+    <h1>请切换账号</h1>
+    <p class="lead">当前账号与 IDE 中的邮箱不一致。请退出当前账号，使用以下邮箱登录。</p>
+    <p class="lead"><b id="requested" data-i18n-skip>__SWITCH_EMAIL__</b></p>
+    <div class="actions"><button type="button" id="stay">取消</button><button type="button" class="primary" id="switch">切换账号</button></div>
+    <p class="err" id="switchErr" role="alert"></p>
+  </section>
+  <section class="card" id="ask" hidden>
     <div class="pair" aria-hidden="true"><span class="logo">IDE</span><span class="dots">•••</span><span class="logo hub">R</span></div>
     <h1>授权 ROAN IDE</h1>
     <p class="lead">授权账号<span class="nw">（<b id="who" data-i18n-skip>__EMAIL__</b>）</span></p>
@@ -287,19 +294,36 @@ const $t = (() => {
 $t.start();
 (() => {
   const $ = (s) => document.querySelector(s);
-  const q = new URLSearchParams(location.search), state = q.get("state") || "", redirect = q.get("redirect") || "";
-  const show = (id) => { for (const s of ["#ask", "#done", "#cancelled", "#bad"]) $(s).hidden = s !== id; };
+  // Match the last value validated by the server if a query field occurs twice.
+  const { state = "", redirect = "" } = Object.fromEntries(new URLSearchParams(location.search));
+  const show = (id) => { for (const s of ["#ask", "#switchAccount", "#done", "#cancelled", "#bad"]) $(s).hidden = s !== id; };
   if ($("#badMsg").textContent.trim()) { show("#bad"); return; }
   let code = "";
   const back = (params) => redirect + (redirect.includes("?") ? "&" : "?") + new URLSearchParams(params);
-  $("#cancel").onclick = () => { show("#cancelled"); location.href = back({ error: "access_denied", state }); };
+  $("#stay").onclick = $("#cancel").onclick = () => { show("#cancelled"); location.href = back({ error: "access_denied", state }); };
+  if ($("#requested").textContent) {
+    show("#switchAccount");
+    $("#switch").onclick = async () => {
+      $("#switch").disabled = true;
+      try {
+        const r = await fetch("/v1/auth/logout", { method: "POST", credentials: "same-origin", headers: { "X-AR-Session": "1" } });
+        if (r.ok) { location.reload(); return; }
+      } catch (e) { /* keep the current account until sign-out succeeds */ }
+      $("#switchErr").textContent = $t`连接失败，请稍后重试。`;
+      $("#switch").disabled = false;
+    };
+    return;
+  }
+  show("#ask");
+  const tag = "__IDE_SESSION__";
   $("#allow").onclick = async () => {
     const b = $("#allow"); b.disabled = true; $("#err").textContent = "";
     try {
       const r = await fetch("/v1/connect/ide/authorize", { method: "POST", credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-AR-Session": "1", "X-AR-Lang": $t.lang }, body: JSON.stringify({ state, redirect }) });
+        headers: { "Content-Type": "application/json", "X-AR-Session": "1", "X-AR-Lang": $t.lang,
+          ...(tag ? { "X-AR-IDE-Session": tag } : {}) }, body: JSON.stringify({ state, redirect }) });
       const data = await r.json().catch(() => ({}));
-      if (r.status === 401) { location.reload(); return; }
+      if (r.status === 401 || data.error_code === "IDE_SESSION_CHANGED") { location.reload(); return; }
       if (!r.ok) throw new Error($t.server(data).error_msg || $t`授权失败，请稍后重试。`);
       code = data.code; show("#done");
       location.href = data.redirect_url;

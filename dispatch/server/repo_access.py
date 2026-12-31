@@ -355,8 +355,10 @@ def mount(s):
             if s.shutting_down() or await request.is_disconnected():
                 return {"checks": []}
             checks, looks = take(s, body.worker_id), s.merge_look.take(body.worker_id)
-            if checks or looks or loop.time() >= deadline:
-                return {"checks": checks, **({"looks": looks} if looks else {})}
+            mail = s.letters.take(body.worker_id)
+            if checks or looks or mail or loop.time() >= deadline:
+                return {"checks": checks, **({"looks": looks} if looks else {}),
+                        **({"letters": mail} if mail else {})}
             while (wake.snapshot() == seen and not s.shutting_down()
                    and loop.time() < min(deadline, scanned + RESCAN_S)):
                 await wake.wait(seen, max(0.01, min(1, deadline - loop.time())))

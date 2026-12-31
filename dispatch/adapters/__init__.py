@@ -69,6 +69,8 @@ else:
 
 
 def gemini_requested() -> bool:
+    if os.environ.get("AGENT_RUNTIME_CLOUD_ID"):
+        return False
     if gemini_site is not None:
         return gemini_site["enabled"]
     return "gemini" in config.split_repos(config.get("AGENT_RUNTIME_ADAPTERS"))

@@ -19,8 +19,8 @@ import { throwIfAiVaultScanCancelled } from '../../scan-lifecycle/ai-vault-scan-
 import type { RoanJournalDiscoveryRow } from './roan-journal-sqlite-protocol'
 import { discoverRoanJournalRowsViaWorker } from './session-scanner-roan-journal-worker'
 
-// Embedded ACP sessions for these providers do not write searchable external transcript files.
-const JOURNAL_PRIMARY_AGENTS = new Set<AiVaultAgent>(['devin', 'cursor'])
+// Pool sessions and embedded ACP sessions may have no external transcript, even on a capped scan.
+const JOURNAL_PRIMARY_AGENTS = new Set<AiVaultAgent>(['devin', 'cursor', 'claude', 'codex'])
 
 type NativePathIndex = {
   hashIds: Set<string>
@@ -230,6 +230,11 @@ export async function roanJournalDiscoveries(
     const matchesScope = inScope ? inScope(row.cwd, dbPath) : false
     if (scopeOnly && !matchesScope) {
       return false
+    }
+    // Once a local transcript is continued in the pool, only the ROAN journal gets
+    // subsequent replies. Index both, then project one row per owned chat.
+    if (options.includePoolHistory && (row.agent === 'claude' || row.agent === 'codex')) {
+      return true
     }
     const primary = JOURNAL_PRIMARY_AGENTS.has(row.agent)
     const exhausted = exhaustiveByAgent.get(row.agent) ?? true

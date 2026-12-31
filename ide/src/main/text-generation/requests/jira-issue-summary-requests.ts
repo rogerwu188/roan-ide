@@ -11,7 +11,7 @@ import {
 } from '../../../shared/text-generation/text-generation-failure-copy'
 import { getStatus } from '../../jira/client'
 import {
-  prepareLocalCommitMessageAgentEnv,
+  prepareSourceControlGenerationEnv,
   type CommitMessageAgentEnvironmentResolvers
 } from '../execution/commit-message-agent-environment'
 import { resolveCommitMessageSettings as resolveTextGenerationParams } from '../commit-message-text-generation'
@@ -102,7 +102,7 @@ export async function generateJiraIssueSummaryRequest(
     if (!resolved.ok) {
       return { success: false, error: resolved.error, ...textGenerationFailureCodeFields(resolved) }
     }
-    const localEnv = await prepareLocalCommitMessageAgentEnv(
+    const localEnv = await prepareSourceControlGenerationEnv(
       resolved.params.agentId,
       host.getAgentEnvironment()
     )

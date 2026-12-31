@@ -1,3 +1,4 @@
+import { roanConnectorVisible } from './roan-connector-visibility'
 import type { IMessageCard } from '../connector-imessage-contract'
 // A bot's connectors as one list: each Slack workspace, Linear workspace and GitHub org it is in,
 // Google, Webhooks, the apps it signed in to through Composio, and the apps it has as tools. The
@@ -145,11 +146,13 @@ export function botToolAppsOf<Tool extends AppTool>(
   own: readonly Tool[],
   problems: Readonly<Record<string, BotToolProblem>>
 ): BotToolApp<Tool>[] {
-  return own.filter(isBotAppTool).map((tool) => ({
-    tool,
-    app: BOT_MCP_APPS.find((app) => app.id === tool.name) ?? null,
-    problem: problems[tool.name]
-  }))
+  return own
+    .filter((tool) => isBotAppTool(tool) && roanConnectorVisible(tool.name))
+    .map((tool) => ({
+      tool,
+      app: BOT_MCP_APPS.find((app) => app.id === tool.name) ?? null,
+      problem: problems[tool.name]
+    }))
 }
 
 /** Signing in again, entering a missing key, or fixing a server that won't start is the owner's to do. */
@@ -175,6 +178,7 @@ export function botConnectorEntries<Connection extends ComposioSignIn, Tool exte
     entry: UntitledEntry<Connection, Tool>,
     title: Omit<BotConnectorTitleParts, 'key'>
   ) => {
+    if (!roanConnectorVisible(entry.kind)) return
     entries.push(entry)
     parts.push({ key: entry.key, ...title })
   }
@@ -287,7 +291,7 @@ export function botConnectorEntries<Connection extends ComposioSignIn, Tool exte
   // Last known when the key or a read fails, so the apps stay listed with what to fix.
   const signIns = composio.connections.filter(
     // A sign-in still under way finishes in the browser; Add a connector shows it waiting.
-    (connection) => connection.status !== 'pending'
+    (connection) => connection.status !== 'pending' && roanConnectorVisible(connection.app)
   )
   for (const connection of signIns) {
     add(

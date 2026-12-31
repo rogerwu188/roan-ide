@@ -1,6 +1,6 @@
 // The one Share dialog every Share opens: the bot as the link shows it, then by the bot's state either
 // its contents and Publish link, or its live link, what Update link would send, and Stop sharing.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { useTranslate } from '@/i18n/use-translate'
@@ -15,7 +15,14 @@ import {
 } from '../../../../../shared/bots/bot-share-flag-spots'
 import { openBotHomeFileAtLine } from './bot-share-go-to-line'
 import type { BotShareContext, BotSharePage } from './bot-share-pages'
-import { publishBotShare, settleBotShare, stopBotShare, updateBotShare } from './bot-share-rpc'
+import type { BotAudience } from '../../../../../shared/bots/bot-share-status'
+import {
+  botAudience,
+  publishBotShare,
+  settleBotShare,
+  stopBotShare,
+  updateBotShare
+} from './bot-share-rpc'
 import {
   BotShareDrillIn,
   BotShareHero,
@@ -97,7 +104,28 @@ function ShareBody({
   onChanged?: () => void
 }): React.JSX.Element {
   const t = useTranslate()
-  const { read, setLink, reread } = linkState
+  const { read, setLink, reread, memberId, choose } = linkState
+  const [selected, setSelected] = useState<string>()
+  const [audience, setAudience] = useState<BotAudience>()
+  const [failed, setFailed] = useState(false)
+  const { id, hostId } = bot
+  const readable = read.kind === 'read'
+  useEffect(() => {
+    if (!readable) return
+    let closed = false
+    setFailed(false)
+    void botAudience({ id, hostId }, selected).then(
+      (value) => {
+        if (!closed) setAudience(value)
+      },
+      () => {
+        if (!closed) setFailed(true)
+      }
+    )
+    return () => {
+      closed = true
+    }
+  }, [id, hostId, selected, readable])
   const link = read.kind === 'read' ? read.link : null
   // A bot with a live link starts from what it was last published with; one without starts from the
   // defaults (memory off), whatever an older link left behind.
@@ -110,6 +138,12 @@ function ShareBody({
     start === 'stop' ? { kind: 'confirmStop' } : { kind: 'idle' }
   )
   const [error, setError] = useState<{ message: string; moved: boolean } | null>(null)
+  const project = link?.project ?? audience?.project
+  const canPublish =
+    !!project &&
+    !!audience &&
+    !failed &&
+    (!memberId || audience.members.some((member) => member.id === memberId))
   const [nav, setNav] = useState<BotSharePage[]>([])
 
   const spots = useMemo(
@@ -137,7 +171,7 @@ function ShareBody({
     retried = false,
     shown: BotShareCandidateSummary | null = candidate
   ): Promise<void> => {
-    if (!shown) {
+    if (!shown || !project || !canPublish) {
       return
     }
     setPhase({ kind: 'busy' })
@@ -148,7 +182,10 @@ function ShareBody({
             shareId: link.shareId,
             expectedVersionId: link.versionId
           })
-        : publishBotShare(bot, shown.candidateId, state.note)
+        : publishBotShare(bot, shown.candidateId, state.note, {
+            project,
+            memberId: memberId || undefined
+          })
     )
     if (!result.ok) {
       // An expired preview, or a package made meanwhile: build again from the same picks, once.
@@ -187,6 +224,8 @@ function ShareBody({
     const first = !link
     setLink({
       shareId: share.id,
+      project,
+      memberId,
       url: share.url,
       versionId: share.pinnedVersionId,
       updatedAt: justNow(),
@@ -250,6 +289,7 @@ function ShareBody({
         </div>
         <Footer
           {...{ bot, state, read, link, phase, error, secret, upToDate, start }}
+          canPublish={canPublish}
           onPublish={() => void publish()}
           onStop={() => void stop()}
           setPhase={setPhase}
@@ -272,6 +312,60 @@ function ShareBody({
           purpose={candidate ? candidate.bot.purpose : state.error ? null : undefined}
           compact={Boolean(link) && !done}
         />
+        {!done && audience && read.kind === 'read' && (
+          <fieldset className="grid gap-3 text-sm" disabled={phase.kind !== 'idle'}>
+            <label className="grid gap-1">
+              {t('botSite.project', 'Project')}
+              <select
+                className="rounded-md border bg-background p-2"
+                value={project}
+                disabled={audience.locked || !!link}
+                onChange={(event) => {
+                  setSelected(event.target.value)
+                  setAudience(undefined)
+                  choose('')
+                }}
+              >
+                {audience.projects.map((item) => (
+                  <option key={item.name} value={item.name}>
+                    {item.display_name || item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1">
+              {t('botSite.who', 'Who can install this bot?')}
+              <select
+                className="rounded-md border bg-background p-2"
+                value={memberId}
+                onChange={(event) => {
+                  setError(null)
+                  choose(event.target.value)
+                }}
+              >
+                <option value="">{t('botSite.any', 'Project members with the link')}</option>
+                {memberId && !audience.members.some((m) => m.id === memberId) && (
+                  <option value={memberId} disabled>
+                    {t('botSite.gone', 'Member unavailable')}
+                  </option>
+                )}
+                {audience.members.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </fieldset>
+        )}
+        {!done && (failed || (audience && !project)) && (
+          <div role="alert" className="text-sm text-destructive">
+            {t(
+              'botSite.noProject',
+              'Could not load the project or its members. Check your access and try again.'
+            )}
+          </div>
+        )}
         {read.kind === 'loading' ? (
           <BotShareLinkBlock url={null} copied={false} meta={null} onCopy={() => {}} />
         ) : read.kind === 'offline' ? (
@@ -291,7 +385,7 @@ function ShareBody({
                     <span aria-hidden className="opacity-60">
                       ·
                     </span>
-                    {t('bots.share.description', 'Anyone with the link can make a copy.')}
+                    {t('botSite.send', 'Send the link to the selected recipients.')}
                   </>
                 )
               ) : (
@@ -326,6 +420,7 @@ function ShareBody({
       </div>
       <Footer
         {...{ bot, state, read, link, phase, error, secret, upToDate, start }}
+        canPublish={canPublish}
         onPublish={() => void publish()}
         onStop={() => void stop()}
         setPhase={setPhase}

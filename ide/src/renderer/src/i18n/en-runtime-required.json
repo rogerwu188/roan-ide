@@ -3400,6 +3400,7 @@
     "antigravityKeychainUnanswered": "The keychain didn't answer. Unlock it and try again.",
     "antigravityMultipleSignInRequests": "Antigravity started more than one Google sign-in request.",
     "antigravitySigningInSelectLater": "Antigravity is signing in. Select an account after it finishes.",
+    "claudeAutoApprovalFallback": "Claude didn't start this chat in Full access, so Claude uses Approve for me instead.",
     "claudeUnrenderableContent": "Claude sent content ROAN IDE cannot display yet",
     "commandNotStarted": "The command has not started yet.",
     "desktopClientSteps": "In Google Cloud Console, open Credentials ({{page}}), choose Create credentials › OAuth client ID › Desktop app, then click Download JSON in the \"OAuth client created\" dialog.",
@@ -3643,7 +3644,13 @@
     "updateIncompleteRetryOrDownloadTheOfficialInstaller": "Update incomplete. Retry or download the official installer.",
     "usagePoolHint": "Check remaining quota and reset times in Usage. If your personal quota runs out, continue with the ROAN compute pool.",
     "verificationFailedDontInstallThisUpdateCheckThe": "Verification failed. Don’t install this update. Check the official release again.",
-    "waitingForFirstToken": "Waiting for first token…"
+    "waitingForFirstToken": "Waiting for first token…",
+    "workspaceApplyFailed": "Couldn’t write the changes to your local folder. Try again.",
+    "workspaceNotGit": "This folder isn’t a Git repository on this computer, so its code can’t be sent.",
+    "workspaceResultFailed": "The code changes couldn’t be brought back.",
+    "workspaceSnapshotFailed": "Couldn’t read the code in this folder.",
+    "workspaceTooLarge": "The code is larger than {{value0}} MiB. Add large files to .gitignore and send again.",
+    "workspaceUnsupported": "This ROAN OS site can’t work on local code yet. Try again after the site is updated."
   },
   "runtime": {
     "remoteServerPairingErrors": {

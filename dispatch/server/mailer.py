@@ -116,7 +116,7 @@ def send(to: str, subject: str, text: str, html: Optional[str] = None) -> str:
 
 
 def mask(email: str) -> str:
-    """For log lines: r***@gmail.com."""
+    """For log lines: r***@mail.example.com."""
     user, _, dom = email.partition("@")
     return (user[:1] + "***@" + dom) if dom else "***"
 

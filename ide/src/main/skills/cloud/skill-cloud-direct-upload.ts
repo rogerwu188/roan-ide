@@ -1,3 +1,4 @@
+import { assertSharingUrl, resolveArtifactCloudApiUrl } from '../../artifacts/artifact-cloud-config'
 import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
@@ -42,6 +43,7 @@ function fieldBytes(boundary: string, name: string, value: string): Buffer {
 }
 
 export async function uploadSkillPackageToSignedPolicy(input: {
+  apiUrl?: string
   policy: SignedPostPolicy
   archivePath: string
   expectedBytes: number
@@ -51,9 +53,7 @@ export async function uploadSkillPackageToSignedPolicy(input: {
   timeoutMs?: number
 }): Promise<void> {
   const policyUrl = new URL(input.policy.url)
-  if (policyUrl.protocol !== 'https:' || policyUrl.username || policyUrl.password) {
-    throw new Error('skill-cloud-upload-url-invalid')
-  }
+  assertSharingUrl(input.policy.url, resolveArtifactCloudApiUrl(input.apiUrl))
   const archive = await stat(input.archivePath)
   if (!archive.isFile() || archive.size !== input.expectedBytes) {
     throw new Error('skill-cloud-upload-source-changed')

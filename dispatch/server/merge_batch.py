@@ -15,13 +15,16 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from common import merge_tests
-from server import merge_execution as jobs, merge_queue as queue
+from server import merge_execution as jobs, merge_fix, merge_queue as queue
 
 FEATURE = "merge_batch_v1"
+ELSEWHERE = "merge_elsewhere_v1"
 JOB = "merge_test"
 LIMIT = 8            # orders in one candidate
 PARTS = 4            # test orders at the same time
 PICKUP_S = 12       # a spare slot that went away before it could claim a second copy
+DISK_ROOM_MB = 15 * 1024    # a merge goes first to machines with this much free disk
+DISK_MIN_MB = 5 * 1024      # and never to one with less than this
 PER_PART = 20        # fewer tests than this are not worth another slot
 OID = re.compile("[0-9a-f]{40}")
 SCHEMA = """
@@ -44,12 +47,14 @@ class Part(BaseModel):
 
 
 class Checks(BaseModel):
-    action: Literal["known", "start", "status", "withdraw", "landed"]
+    action: Literal["known", "start", "status", "withdraw", "landed", "elsewhere"]
     base: str = Field(pattern="^[0-9a-f]{40}$")
     main: str = Field("", max_length=200)
     parts: list[Part] = Field(default_factory=list, max_length=LIMIT)
     watch: list[str] = Field(default_factory=list, max_length=LIMIT)  # original shares of this round
     split: bool = False         # one part: divide its files
+    system: str = Field("", max_length=20)      # elsewhere: where these cases could not start
+    cases: list[str] = Field(default_factory=list, max_length=200)
     landed: dict[str, dict] = Field(default_factory=dict, max_length=LIMIT)      # job -> how its commit came into main
     failed: list[str] = Field(default_factory=list, max_length=500)
     passed: list[str] = Field(default_factory=list, max_length=500)
@@ -170,12 +175,15 @@ def authorize(t, action, sha, replaces, commits):
     raise HTTPException(409, {"error_code": "MERGE_GRANT_EXPIRED"})
 
 
-SHARED = ("merge_push", "test_evidence", "merge_baseline", "verified_release", "release_error", "merge_rounds")
+SHARED = ("merge_push", "test_evidence", "merge_baseline", "verified_release", "release_error", "merge_rounds", "merge_env")
 
 
 def finish(t):
     """Each order of the batch gets its own result. Those the leader says nothing about wait again."""
     result = queue._result(t)
+    if result.get("merge_errors"):
+        result = {**result, "merge_errors": errors(t, result["merge_errors"], result)}
+    env = result["merge_env"] = environment(t, result)
     told = result.get("merge_batch")
     told = {x["job"]: x for x in told if isinstance(x, dict) and isinstance(x.get("job"), str)} if isinstance(told, list) else {}
     mine = [t["id"], *(j["job_id"] for j in members(t["id"]))]
@@ -186,8 +194,22 @@ def finish(t):
             if not x or q["status"] != "queued":
                 continue
             q = close(q, x, t["id"])
-        jobs.finish_one(q, own(result, x) if x else result)
+        jobs.finish_one(q, own(result, dict(x, errors=errors(t, x.get("errors"), result))) if x else result)
     free(t["id"])
+    if env:
+        merge_fix.environment(env, mine)
+
+
+def environment(t, result):
+    """Tests that could not start on one system and passed on another, as far as the report says so properly."""
+    env = result.get("merge_env")
+    if (not isinstance(env, dict) or not isinstance(env.get("tests"), list) or not env["tests"]
+            or not all(isinstance(n, str) and n for n in env["tests"])
+            or not {str(env.get("system")), str(env.get("passed_on"))} <= set(merge_tests.SYSTEMS)):
+        return None
+    return {k: env[k] for k in ("system", "passed_on")} | {
+        "job": str(env.get("job") or ""), "tests": [merge_fix.scrub(n, 400) for n in env["tests"][:200]],
+        "errors": errors(t, env.get("errors"), result)}
 
 
 def own(result, x):
@@ -196,7 +218,8 @@ def own(result, x):
     if x.get("state") == "found":
         return {"merge_found": x.get("found")}
     return {"merge_cause": x.get("cause"), "merge_reason": str(x.get("reason") or "")[:600],
-            "merge_error": str(x.get("reason") or "")[:600], "final_text": str(x.get("text") or "")[:3000]}
+            "merge_error": str(x.get("reason") or "")[:600], "final_text": str(x.get("text") or "")[:3000],
+            "merge_errors": x.get("errors")}
 
 
 def landed(m, sha, leader):
@@ -300,17 +323,77 @@ def ready(worker):
                         and s.mem_fits(room, {"task_type": "coding"}, "standard"))
 
 
+def disk_room(host, fresh=False):
+    """Free disk from the heartbeat, up to what is enough. A machine that reports none counts as having enough."""
+    free = s.fixed_admission.disk_free_mib(s, host, fresh)
+    return DISK_ROOM_MB if free is None else min(free, DISK_ROOM_MB)
+
+
+def by_system(task):
+    """Merges, their checks and repairs that the system ordered itself, and nobody tied to one machine."""
+    return (task.get("created_by") in ("merge-pool", "merge-fix") and not task.get("pin_worker")
+            and "_own_host" not in task)
+
+
+def disk_rank(task, host):
+    """To compare machines for this order. The same for every machine when a person sent it."""
+    return disk_room(host) if by_system(task) else DISK_ROOM_MB
+
+
+def disk_low(task, host, fresh=False):
+    return by_system(task) and task.get("status") == "queued" and disk_room(host, fresh) < DISK_MIN_MB
+
+
+def any_disk(task):
+    """For the question whether a machine is left at all: one that is only short of disk now is waited for."""
+    return dict(task, created_by=None)
+
+
 def eligible(task, worker):
     if not ready(worker):
+        return False
+    row = s.db.one("SELECT json_extract(spec,'$.system') system FROM merge_tests WHERE task_id=?", task["id"])
+    if row and row["system"] and not other_system(worker, row["system"]):
         return False
     # A second copy on the slow host would compete with the very work it is meant to help.
     return not s.db.one("SELECT 1 FROM merge_tests WHERE task_id=? AND json_extract(spec,'$.avoid')=?",
                         task["id"], worker["host"])
 
 
-def helpers(t, avoid=None):
-    return {w["host"] for w in s.online_executors() if w["host"] not in (t.get("worker_host"), avoid)
-            and ready(w) and not s.repo_denied(t, w)}
+def other_system(worker, system):
+    """Able to run single cases again that broke on that system."""
+    return s.has_feature(worker, ELSEWHERE) and s.worker_os(worker) in merge_tests.SYSTEMS and s.worker_os(worker) != system
+
+
+def elsewhere(t, body):
+    """These cases could not start on one system. One order for an idle machine with another, or none."""
+    good, drop = rows(t, body.parts[0].jobs) if body.parts and body.cases else ([], [])
+    hosts = helpers(t, system=body.system) if good and not drop and body.system in merge_tests.SYSTEMS else ()
+    if not hosts:
+        return {"parts": []}
+    part = body.parts[0]
+    found = next(s.worker_os(w) for w in s.online_executors() if w["host"] in hosts and other_system(w, body.system))
+    spec = dict(base=body.base, main=body.main, tree=part.tree, tests=sorted(part.tests), compare=False,
+                members=[{"branch": m["branch"], "commit_sha": m["source"]} for m in good],
+                known={"failed": [], "passed": []}, system=body.system, previous=merge_tests.once_more(body.cases, body.system))
+    tid = order(t, spec)
+    if not tid:
+        return {"parts": []}
+    s.db.run("UPDATE tasks SET pin_os=? WHERE id=?", found, tid)
+    return {"parts": [{"id": tid, "jobs": part.jobs, "tests": spec["tests"], "tree": part.tree, "compare": False}],
+            "system": found}
+
+
+def helpers(t, avoid=None, system=None):
+    """Those with enough disk. If there is none, only the one with the most, unless that is too little as well."""
+    rooms = {w["host"]: disk_room(w["host"]) for w in s.online_executors()
+             if w["host"] not in (t.get("worker_host"), avoid) and ready(w) and not s.repo_denied(t, w)
+             and (system is None or other_system(w, system))}
+    most = max(rooms.values(), default=0)
+    if most < DISK_MIN_MB:
+        return set()
+    best = [host for host, room in rooms.items() if room == most]
+    return set(best if most == DISK_ROOM_MB else best[:1])
 
 
 def divide(tests, slots=None):
@@ -328,6 +411,8 @@ def checks(t, body):
         return known(t, body.base)
     if body.action == "start":
         return start(t, body)
+    if body.action == "elsewhere":
+        return elsewhere(t, body)
     if body.action == "landed":
         return leave(t, body.landed)
     rows = {r["id"]: r for r in s.db.all("""SELECT t.*,x.spec FROM merge_tests x JOIN tasks t ON t.id=x.task_id
@@ -336,6 +421,8 @@ def checks(t, body):
         r["spec"] = json.loads(r["spec"])
         result = queue._result(r)
         r["part"] = result.get("merge_part") if r["status"] == "succeeded" else None
+        if isinstance(r["part"], dict) and r["part"].get("errors"):
+            r["part"] = dict(r["part"], errors=errors(r, r["part"]["errors"], result))
         if (r["status"] == "failed" and r["error_code"] == "MERGE_REJECTED" and result.get("merge_cause") == "tests"
                 and str(result.get("merge_reason")).startswith(merge_tests.undefined(""))):
             # A newer checker may spot a name the leader missed. Never turn that into an ordinary lost share.
@@ -429,7 +516,7 @@ def order(t, spec):
 
 
 def prompt(spec):   # i18n-skip: for the AI, not a page
-    return merge_tests.prompt(spec["tests"], spec["base"], spec["known"], spec["compare"])
+    return merge_tests.prompt(spec["tests"], spec["base"], spec["known"], spec["compare"], left=spec.get("previous"))
 
 
 def withdraw_test(tid):
@@ -463,6 +550,16 @@ def contract(t):
     row = s.db.one("""SELECT x.spec FROM merge_tests x JOIN tasks j ON j.id=x.job_id AND j.leased_at=x.leased_at
                       WHERE x.task_id=? AND j.status IN ('leased','running')""", t["id"])
     return row and json.loads(row["spec"])
+
+
+def errors(t, found, result):
+    """What failed tests said, and on which machine. Those of another slot already carry its name."""
+    env = result.get("test_env")
+    here = {"machine": s.machine_label(t["worker_id"]) if t.get("worker_id") else None,
+            "python": env.get("python") if isinstance(env, dict) else None}
+    found = [x if x.get("machine") else {**here, **{k: v for k, v in x.items() if v}}
+             for x in found if isinstance(x, dict)] if isinstance(found, list) else []
+    return s.project_board.scrub(merge_tests.cleaned(found))
 
 
 def tested(t):

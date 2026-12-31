@@ -44,7 +44,7 @@ export const orgMismatch = defineFixture({
       cloud: {
         cloudProfileId: 'prof_1',
         userId: 'usr_1',
-        email: 'personal@gmail.com',
+        email: 'personal@mail.example.com',
         linkedAt: 1
       },
       managedGate: {

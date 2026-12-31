@@ -1,3 +1,8 @@
+import type { ManagedSkillInstall } from '../../../../../shared/skills/installation/skill-install-contract'
+import { matchingManagedSkillShareInstall } from './skill-share-package-selection'
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
+import { useRoanUi } from '@/components/roan/roan-ui-state'
+import { sharingAccount, signInForSharing, runSharingAction } from '@/components/roan/sharing-auth'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Share2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,7 +15,6 @@ import {
   type SkillSharePreview,
   type SkillShareProgress
 } from '../../../../../shared/skills/sharing/skill-sharing-contract'
-import type { ManagedSkillInstall } from '../../../../../shared/skills/installation/skill-install-contract'
 import type { DiscoveredSkill } from '../../../../../shared/skills/discovery/skills'
 import {
   SkillShareDialogHeader,
@@ -19,7 +23,6 @@ import {
   SkillSharePublishedLink,
   skillShareDialogHasDescription
 } from './SkillShareReviewContent'
-import { matchingManagedSkillShareInstall } from './skill-share-package-selection'
 import { derivedBundleName } from './skill-bundle-name'
 import { appStoreActions } from '@/store/actions'
 
@@ -28,18 +31,6 @@ type SkillShareDialogProps = {
   skill?: DiscoveredSkill | null
   open: boolean
   onOpenChange: (open: boolean) => void
-}
-
-function operationError(status: string): string {
-  return status === 'reconnect-required'
-    ? translate(
-        'auto.components.skills.SkillShareDialog.reconnect',
-        'Reconnect your ROAN IDE account before sharing.'
-      )
-    : translate(
-        'auto.components.skills.SkillShareDialog.unconfigured',
-        'Connect an ROAN IDE Cloud account before sharing.'
-      )
 }
 
 // Why: IPC wraps the main-process message, so match it as a substring.
@@ -62,8 +53,9 @@ export function SkillShareDialog({
   const t = useTranslate()
   const selectedSkills = useMemo(() => skills ?? (skill ? [skill] : []), [skill, skills])
   const [preview, setPreview] = useState<SkillSharePreview | null>(null)
-  // Publishing requires a Cloud account; this dialog needs presence, not publisher identity.
-  const [hasCloudAccount, setHasCloudAccount] = useState(false)
+  const { status } = useRoanAuth()
+  const account = sharingAccount(status)
+  const { loginOpen } = useRoanUi()
   const [releaseNotes, setReleaseNotes] = useState('')
   const [progress, setProgress] = useState<SkillShareProgress | null>(null)
   const [shareUrl, setShareUrl] = useState<string | null>(null)
@@ -93,6 +85,10 @@ export function SkillShareDialog({
     setPreparing(true)
     const bundleName = derivedBundleName(selectedSkills)
     void (async () => {
+      if (!account) {
+        await signInForSharing()
+        return null
+      }
       let managedInstall: ManagedSkillInstall | null = null
       try {
         const operation = await window.api.skills.listManagedInstalls()
@@ -102,27 +98,38 @@ export function SkillShareDialog({
       } catch (cause) {
         console.warn('[skills] managed install lookup failed during share:', cause)
       }
-      const nextPreview = await window.api.skills.prepareShare({
-        skillIds: selectedSkills.map((skill) => skill.id),
-        // Only these folders' roots may start a stopped WSL distro.
-        skillDirectories: selectedSkills.map((skill) => skill.directoryPath),
-        bundleName,
-        ...(managedInstall ? { packageId: managedInstall.packageId } : {})
+      const prepare = () =>
+        window.api.skills.prepareShare({
+          skillIds: selectedSkills.map((skill) => skill.id),
+          skillDirectories: selectedSkills.map((skill) => skill.directoryPath),
+          bundleName,
+          ...(managedInstall ? { packageId: managedInstall.packageId } : {})
+        })
+      const nextPreview = await prepare().catch(async (error: unknown) => {
+        if (
+          !String(error).includes('skill-share-sign-in-required') ||
+          !(await signInForSharing(true)) ||
+          disposed
+        ) {
+          throw error
+        }
+        return prepare()
       })
       retainedPreparationId = nextPreview.preparationId
-      const auth = await window.api.roanProfiles.authStatus()
-      return { nextPreview, auth, managedInstall }
+      return { nextPreview }
     })()
-      .then(async ({ nextPreview, auth, managedInstall }) => {
+      .then(async (prepared) => {
+        if (!prepared) {
+          return
+        }
+        const { nextPreview } = prepared
         if (disposed || generation.current !== current) {
           await window.api.skills.releaseShare(nextPreview.preparationId)
           return
         }
         retainedPreparationId = nextPreview.preparationId
         setPreview(nextPreview)
-        setPublishingNewVersion(managedInstall !== null)
-        const cloud = auth.cloud
-        setHasCloudAccount(Boolean(cloud?.displayName || cloud?.email))
+        setPublishingNewVersion(Boolean(nextPreview.updating))
       })
       .catch(async (cause) => {
         const preparationId = retainedPreparationId
@@ -161,7 +168,7 @@ export function SkillShareDialog({
         })
       }
     }
-  }, [open, selectedSkills])
+  }, [account, open, selectedSkills])
 
   useEffect(() => {
     if (!preview) {
@@ -207,12 +214,14 @@ export function SkillShareDialog({
     cancellationRequested.current = false
     setError(null)
     try {
-      const result = await window.api.skills.publishShare({
-        preparationId: preview.preparationId,
-        releaseNotes
-      })
+      const result = await runSharingAction(() =>
+        window.api.skills.publishShare({
+          preparationId: preview.preparationId,
+          releaseNotes
+        })
+      )
       if (result.status !== 'ok') {
-        setError(operationError(result.status))
+        setError(t('roan.signInToROANOS308', 'Sign in to ROAN OS'))
         return
       }
       setShareUrl(result.value.share.url)
@@ -267,7 +276,7 @@ export function SkillShareDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && !publishing && void close()}>
+    <Dialog open={open && !loginOpen} onOpenChange={(next) => !next && !publishing && void close()}>
       {/* Scroll review independently so progress, errors and publishing controls stay visible in short windows. */}
       <DialogContent
         className="grid max-h-[calc(100vh-3rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-xl [&>*]:min-w-0"
@@ -282,6 +291,11 @@ export function SkillShareDialog({
         />
 
         <div className="scrollbar-sleek -mx-1 min-h-0 overflow-y-auto px-1">
+          {!account && !preparing && (
+            <Button onClick={() => void signInForSharing()}>
+              {t('roan.signInToROANOS308', 'Sign in to ROAN OS')}
+            </Button>
+          )}
           {preparing ? (
             <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
@@ -290,7 +304,7 @@ export function SkillShareDialog({
           ) : preview && !shareUrl ? (
             <SkillSharePreparationReview
               preview={preview}
-              hasCloudAccount={hasCloudAccount}
+              hasCloudAccount={Boolean(account)}
               releaseNotes={releaseNotes}
               publishingNewVersion={publishingNewVersion}
               onReleaseNotesChange={setReleaseNotes}

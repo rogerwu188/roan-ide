@@ -1,3 +1,4 @@
+import { sessionForChat } from './ai-vault-orca-chat'
 import {
   notifyAiVaultSessionNoContinuationContext,
   notifyAiVaultSessionPreparationFailure,
@@ -203,7 +204,8 @@ export function useAiVaultSessionLaunchActions({
   )
 
   const handleResumeInNewChat = useCallback(
-    (session: AiVaultSession, targetWorktreeId?: string): void => {
+    (row: AiVaultSession, targetWorktreeId?: string): void => {
+      const session = sessionForChat(row)
       if (!adoptsCliConversations(session.agent)) {
         return
       }

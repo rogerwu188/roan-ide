@@ -1,8 +1,8 @@
 import { useTranslate } from '@/i18n/use-translate'
-import { openPoolFromAccount } from '../../host-access/native-pool-action'
+import { canRunRoanNative } from '../../../../../../shared/roan/execution-policy'
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
 import { UsersRound } from 'lucide-react'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
-import { Button } from '@/components/ui/button'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { appStoreActions } from '@/store/actions'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
@@ -11,7 +11,6 @@ import type { RuntimeClientTarget } from '../../../../../../shared/remote-runtim
 
 export function NativeChatAccountChoice({
   provider,
-  draftScope,
   target,
   close,
   menu = false
@@ -27,29 +26,9 @@ export function NativeChatAccountChoice({
   const distro = useAppStoreKey('runtimeEnvironments', (hosts) =>
     wslHostDistroForTarget(target, hosts)
   )
-  if (isWebClientLocation()) {
+  const { status } = useRoanAuth()
+  if (isWebClientLocation() || !canRunRoanNative(status)) {
     return null
-  }
-  if (!menu && draftScope) {
-    return (
-      <div className="flex flex-wrap items-center gap-2 border-b border-sidebar-border px-3 py-2">
-        <span className="min-w-0 flex-1 basis-40 text-xs text-muted-foreground">
-          {t(
-            'roan.poolQuotaHint',
-            'Out of personal quota? Continue this conversation in the ROAN compute pool.'
-          )}
-        </span>
-        <Button
-          size="toolbar"
-          onClick={() => {
-            openPoolFromAccount(draftScope)
-            close()
-          }}
-        >
-          {t('roan.continueInPool', 'Continue with the compute pool')}
-        </Button>
-      </div>
-    )
   }
   if (!menu || (provider !== 'claude' && provider !== 'codex')) {
     return null

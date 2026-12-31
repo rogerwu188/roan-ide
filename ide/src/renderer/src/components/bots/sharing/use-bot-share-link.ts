@@ -1,9 +1,10 @@
 // The bot's one live link as the Share dialog reads it: from the caller, or read from ROAN IDE Cloud.
 import { useCallback, useEffect, useState } from 'react'
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
 import { translate } from '@/i18n/i18n'
 import type { BotRef } from '@/lib/bot-hosts'
 import {
-  botShareStatusOf,
+  botShareForRecipient,
   type BotOwnedShare,
   type BotShareStatus
 } from '../../../../../shared/bots/bot-share-status'
@@ -13,6 +14,8 @@ import { listBotShares } from './bot-share-rpc'
 
 export type BotShareLink = {
   shareId: string
+  memberId?: string | null
+  project?: string
   url: string
   versionId: string
   /** When the link last changed; null when unknown. */
@@ -38,6 +41,8 @@ export function botShareLinkOf(status: BotShareStatus): BotShareLink | null {
 function botShareLinkOfShare(share: BotOwnedShare): BotShareLink {
   return {
     shareId: share.id,
+    memberId: share.memberId,
+    project: share.project,
     url: share.url,
     versionId: share.pinnedVersionId ?? '',
     updatedAt: share.pinnedPublishedAt ?? share.createdAt,
@@ -59,18 +64,22 @@ export function useBotShareLink(
   shareId?: string
 ): {
   read: LinkRead
+  memberId: string
+  choose: (id: string) => void
   setLink: (link: BotShareLink | null) => void
   reread: () => void
   /** The owner has live links for other bots too (as of the last read). */
   otherLinks: boolean
 } {
   const { hostId, id: botId } = bot
+  const owner = useRoanAuth().status?.reviewOwner
   const [read, setRead] = useState<LinkRead>(
     signedOut || known === undefined ? { kind: 'loading' } : { kind: 'read', link: known }
   )
   const [otherLinks, setOtherLinks] = useState(false)
   const [version, setVersion] = useState(signedOut || known === undefined ? 1 : 0)
-  const selectedShareId = shareId ?? known?.shareId
+  const [member, select] = useState<string>()
+  const selectedShareId = member === undefined ? (shareId ?? known?.shareId) : undefined
   useEffect(() => {
     if (version === 0 || signedOut) {
       return
@@ -83,7 +92,8 @@ export function useBotShareLink(
           return
         }
         if (!selectedShareId) {
-          const link = botShareLinkOf(botShareStatusOf(shares, botId))
+          const row = botShareForRecipient(shares, botId, member)
+          const link = row ? botShareLinkOfShare(row) : null
           setOtherLinks(shares.some((share) => share.id !== link?.shareId))
           setRead({ kind: 'read', link })
           return
@@ -116,8 +126,14 @@ export function useBotShareLink(
     return () => {
       live = false
     }
-  }, [hostId, botId, selectedShareId, version, signedOut])
+  }, [hostId, botId, selectedShareId, version, signedOut, member, owner])
   return {
+    memberId: member ?? (read.kind === 'read' ? read.link?.memberId : null) ?? '',
+    choose: (id) => {
+      setRead({ kind: 'loading' })
+      select(id)
+      setVersion((value) => value + 1)
+    },
     read: signedOut ? { kind: 'signIn' } : read,
     otherLinks,
     setLink: useCallback((link) => setRead({ kind: 'read', link }), []),

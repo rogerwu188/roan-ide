@@ -167,7 +167,7 @@ describe('evaluateManagedAuthGate', () => {
           cloud: {
             cloudProfileId: 'p1',
             userId: 'u1',
-            email: 'user@gmail.com',
+            email: 'user@mail.example.com',
             activeOrgId: 'org_other',
             linkedAt: now
           },

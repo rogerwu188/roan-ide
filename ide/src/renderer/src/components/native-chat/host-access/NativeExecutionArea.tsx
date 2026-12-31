@@ -15,7 +15,7 @@ import { useBotHostLabel } from '@/components/bots/use-bot-host-label'
 import { useAppStoreFieldsWhen } from '@/store/use-app-store-keys'
 import { workspaceOwnerKeys } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 import { getResolvedExecutionHostIdForWorktree } from '@/lib/workspace/ownership/resolved-worktree-execution-host'
-import { canRunRoanNative } from '../../../../../shared/roan/execution-policy'
+import { canRunRoanNative, isPoolChat } from '../../../../../shared/roan/execution-policy'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { parseWslUncPath } from '../../../../../shared/file-access/wsl-paths'
 
@@ -102,25 +102,25 @@ export function NativeExecutionArea({
           : t('roan.usePool', 'Use compute pool')}
     </Button>
   )
+  const distro = execution.wslDistro ?? parseWslUncPath(execution.worktreePath ?? '')?.distro
+  if (!execution.terminal && !distro && isPoolChat(agent, hostId, status)) {
+    return <>{children}</>
+  }
   if (!canRunRoanNative(status)) {
+    // The composer stays usable. Its messages go to the compute pool.
     return (
-      <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border p-3 text-xs text-muted-foreground">
-        {loading ? (
-          t('roan.checkingExecutionPermissions', 'Checking execution permissions…')
-        ) : (
-          <>
-            {poolAction}
-            {onSwitchToTerminal && (
-              <Button size="xs" variant="outline" onClick={onSwitchToTerminal}>
-                {t('roan.backToTerminal', 'Back to terminal')}
-              </Button>
-            )}
-          </>
+      <>
+        {onSwitchToTerminal && !loading && (
+          <div className="flex shrink-0 justify-center p-2">
+            <Button size="xs" variant="outline" onClick={onSwitchToTerminal}>
+              {t('roan.backToTerminal', 'Back to terminal')}
+            </Button>
+          </div>
         )}
-      </div>
+        {children}
+      </>
     )
   }
-  const distro = execution.wslDistro ?? parseWslUncPath(execution.worktreePath ?? '')?.distro
   const host = distro
     ? `WSL · ${distro}`
     : hostLabel ||

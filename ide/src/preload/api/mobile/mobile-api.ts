@@ -6,6 +6,7 @@ import type { MobileRelayMintFailure } from '../../../shared/remote-runtime/rela
 import type { RuntimeAccessGrant } from '../../../shared/remote-runtime/host-catalog/runtime-access-grants'
 
 export type MobileApi = {
+  phoneChats: (owner: string) => Promise<{ id: string; title: string }[]>
   listNetworkInterfaces: () => Promise<{
     interfaces: { name: string; address: string; hasDefaultRoute?: boolean; tunnel?: boolean }[]
   }>

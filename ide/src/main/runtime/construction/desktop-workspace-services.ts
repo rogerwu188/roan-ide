@@ -1,3 +1,5 @@
+import { setSharingSiteReader } from '../../artifacts/artifact-cloud-config'
+import { sharingOrigin } from '../../roan/roan-sharing-session'
 import type { Store } from '../../persistence/loading-store/store'
 import type { RoanRuntimeService } from '../roan-runtime'
 import type { RuntimeConstructionDependencies } from './runtime-construction-dependencies'
@@ -74,6 +76,7 @@ export function configureDesktopCloudServices(
   getSettings: () => ReturnType<Store['getSettings']> | undefined,
   userDataPath: string
 ): void {
+  setSharingSiteReader(sharingOrigin)
   runtime.setArtifactService(
     new ArtifactCloudService(userDataPath, () => isArtifactSharingEnabled(getSettings()))
   )

@@ -2,10 +2,17 @@
 export async function fetchBoundedJson(
   fetcher: typeof fetch,
   url: string,
-  { label, maxBytes, timeoutMs }: { label: string; maxBytes: number; timeoutMs: number }
+  {
+    label,
+    maxBytes,
+    timeoutMs,
+    language
+  }: { label: string; maxBytes: number; timeoutMs: number; language?: string }
 ): Promise<unknown> {
   const response = await fetcher(url, {
     cache: 'no-store',
+    redirect: 'error',
+    headers: language ? { 'X-AR-Lang': language } : {},
     credentials: 'omit',
     signal: AbortSignal.timeout(timeoutMs)
   })

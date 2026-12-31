@@ -20,7 +20,10 @@ import { openCodeVariantRetryPlan } from '../../shared/text-generation/launch/op
 import { cursorUnsupportedTrustRetryPlan } from './failures/cursor-unsupported-trust-retry'
 import { copilotUnavailableModelRetryPlan } from './failures/copilot-unavailable-model-retry'
 import { codexUnavailableModelRetryPlan } from './failures/codex-unavailable-model-retry'
-import { runLocalPlanForAgent } from './execution/source-control-local-generation'
+import {
+  runLocalPlanForAgent,
+  runPoolPlanIfEnabled
+} from './execution/source-control-local-generation'
 import { SOURCE_CONTROL_GENERATION_TIMEOUT_MS } from './execution/source-control-generation-limits'
 import { managedGenerationBinary } from './execution/managed-generation-binary'
 import { runCancelableLocalGeneration } from './execution/source-control-generation-lanes'
@@ -51,6 +54,10 @@ export async function runGenerationRequest(input: {
   spawnAgent: SpawnSourceControlAgent
   shouldExecute?: () => boolean
 }): Promise<InternalTextGenerationResult> {
+  const pool = runPoolPlanIfEnabled(input)
+  if (pool) {
+    return pool
+  }
   const params = {
     ...input.params,
     backslash: commandBackslashMode(input.target),

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { runProcess } from '@roan/process-host'
+import { isDesktopAgentCommand } from '../../../agent-launch/preflight/desktop-agent-command'
 import { removeTree } from '../../../../shared/file-write/windows-transient-lock-removal'
 import '../../../codex-cli/command'
 import { withCliRuntimeOnPathAsync } from '../../../../shared/shell/command-resolution/node-cli-command-async-resolution'
@@ -82,7 +83,9 @@ export async function deriveCodexHookHashes(
       }
     }
     if (!hashes) {
-      return refused(`${describeCodexVersion(codexVersion)} did not recognize ROAN IDE's status hook`)
+      return refused(
+        `${describeCodexVersion(codexVersion)} did not recognize ROAN IDE's status hook`
+      )
     }
     return { kind: 'hashes', codexVersion, hashes }
   } catch (error) {
@@ -251,6 +254,9 @@ function formatFingerprint(
 }
 
 export async function probeCodexVersion(codexCommand: string): Promise<string | null> {
+  if (isDesktopAgentCommand(codexCommand)) {
+    return null
+  }
   // Even --version creates tmp/arg0 in CODEX_HOME; isolate it from real homes.
   const scratchHome = await mkdtemp(join(tmpdir(), SCRATCH_PREFIXES[1]))
   try {

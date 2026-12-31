@@ -169,7 +169,11 @@ export default function SkillsPage(): React.JSX.Element {
     if (!pendingSkillShareId) {
       return
     }
-    setInstallLink(`https://app.ide.roan.example.com/skills/share/${pendingSkillShareId}`)
+    setInstallLink(
+      pendingSkillShareId.startsWith('https:')
+        ? pendingSkillShareId
+        : `roan://skills/share/${pendingSkillShareId}`
+    )
     setInstallOpen(true)
     clearPendingSkillShare()
   }, [clearPendingSkillShare, pendingSkillShareId])
@@ -234,6 +238,7 @@ export default function SkillsPage(): React.JSX.Element {
   }
 
   const closeShare = (): void => {
+    ownedShares.refresh()
     setShareSkills([])
     exitSelection()
   }

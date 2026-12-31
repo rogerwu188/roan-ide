@@ -1,3 +1,4 @@
+import { roanSitePage } from '@/components/roan/roan-auth-state'
 import { Download, ExternalLink } from 'lucide-react'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import type { PluginLanguagePackRegistration } from '../../../../../shared/plugins/artifacts/plugin-language-pack-artifact'
@@ -13,8 +14,6 @@ import type {
   SettingsSearchableSelectGroup,
   SettingsSearchableSelectOption
 } from '../form-controls/SettingsSearchableSelect'
-
-const COMMUNITY_TRANSLATIONS_URL = 'https://agents.roan.example.com/v1/ide/downloads'
 
 /** Prefix for a catalog pack's dropdown value: choosing it installs, not switches. */
 export const INSTALL_LANGUAGE_VALUE_PREFIX = 'install-language:'
@@ -95,7 +94,7 @@ export function languageDropdownGroups({
                 'Browse community translations on ide.roan.example.com (opens in your browser)'
               ),
               icon: <ExternalLink className="size-3" />,
-              onSelect: () => openAppHttpLink(COMMUNITY_TRANSLATIONS_URL, { destination: 'system' })
+              onSelect: () => openAppHttpLink(roanSitePage(), { destination: 'system' })
             },
             options: community
           }

@@ -55,8 +55,6 @@ import {
 } from '../browser/client-hosting/desktop-browser-bridge-protocol'
 import { MobileWebBundleChunkParamsSchema } from '../mobile-web-bundle/bundle-rpc-contract'
 import { MobileWebBundleLocaleCatalogParamsSchema } from '../mobile-web-bundle/locale-catalog-contract'
-import { RoandMigrationBlobChunkRequestSchema } from '../roand-migration/roand-migration-blob-transfer'
-import { RoandMigrationSnapshotChunkRequestSchema } from '../roand-migration/roand-migration-scrollback'
 import {
   WorkerDockAcknowledge,
   WorkerDockRead,
@@ -69,11 +67,6 @@ import {
   WorkerApprovalsUnsubscribeParams
 } from '../orchestration/orchestration-crew'
 import { PeerRunCancelParams } from '../orchestration/remote-owned-wire'
-import {
-  RoandDeclareClientParamsSchema,
-  RoandPeerDesktopsParamsSchema
-} from '../remote-runtime/roand-lifecycle/roand-peer-desktops-contract'
-import { RoandTerminalCensusParamsSchema } from '../remote-runtime/roand-lifecycle/roand-terminal-census'
 import { DelegatedMobileDeviceSyncParamsSchema } from '../remote-runtime/pairing/delegated-mobile-device-contract'
 import { DelegatedPhoneServerOfferParamsSchema } from '../remote-runtime/pairing/delegated-phone-server-offer-contract'
 import { RegisterDeviceKeyParamsSchema } from '../remote-runtime/pairing/device-key-registration-contract'
@@ -92,6 +85,13 @@ import {
   PairingProvisionRelayParamsSchema
 } from '../remote-runtime/relay/mobile-relay-credential-contract'
 import { MobileRelayHostWorktreesParamsSchema } from '../remote-runtime/relay/mobile-relay-hosts-contract'
+import {
+  RoandDeclareClientParamsSchema,
+  RoandPeerDesktopsParamsSchema
+} from '../remote-runtime/roand-lifecycle/roand-peer-desktops-contract'
+import { RoandTerminalCensusParamsSchema } from '../remote-runtime/roand-lifecycle/roand-terminal-census'
+import { RoandMigrationBlobChunkRequestSchema } from '../roand-migration/roand-migration-blob-transfer'
+import { RoandMigrationSnapshotChunkRequestSchema } from '../roand-migration/roand-migration-scrollback'
 import {
   AccountsUnsubscribeParams,
   AddClaudeFromConfigDirParams,
@@ -162,6 +162,8 @@ import {
 import {
   ArtifactsDeleteParams,
   ListOptions,
+  PatchArtifactParams,
+  ReadArtifactParams,
   SourceRequest,
   WriteRequest
 } from './artifacts/artifacts-params'
@@ -304,6 +306,7 @@ import {
   BotTakeOverParams
 } from './bots-params'
 import {
+  BotShareAudience,
   BotSharePartView,
   BotSharePrepare,
   BotSharePublish,
@@ -676,12 +679,12 @@ import {
   ManagedServerStatus,
   ManagedServerUpdate
 } from './host-management/managed-server-params'
+import { RecipeVmWakeParams } from './host-management/recipe-vm-wake-params'
 import {
   RoandMigrationCatalogParams,
   RoandMigrationCatalogReferenceParams,
   RoandMigrationCommitCatalogParams
 } from './host-management/roand-migration-params'
-import { RecipeVmWakeParams } from './host-management/recipe-vm-wake-params'
 import { ClientCapabilitiesUpdate } from './host-management/runtime-client-capabilities-params'
 import { StatusGetParams } from './host-management/status-params'
 import { JiraFavouriteFilterParams } from './jira/jira-favourite-filter-params'
@@ -779,14 +782,6 @@ import {
   NotificationUnsubscribeParams,
   NotificationsSubscribeParams
 } from './notifications/notifications-params'
-import {
-  RoanAccountSelectOrgParams,
-  RoanAccountSignInCompleteParams,
-  RoanAccountSignInFlowParams,
-  RoanAccountSignInStartParams,
-  RoanAccountSignInWaitParams,
-  RoanAccountUnsubscribeParams
-} from './roan-account-params'
 import { ApprovalAnswerParams } from './orchestration/orchestration-approval-answer-params'
 import {
   FederationDispatchParams,
@@ -933,6 +928,14 @@ import {
   RepoUpdate
 } from './projects/repo-params'
 import { ReferenceFind, ReferenceList } from './references/reference-params'
+import {
+  RoanAccountSelectOrgParams,
+  RoanAccountSignInCompleteParams,
+  RoanAccountSignInFlowParams,
+  RoanAccountSignInStartParams,
+  RoanAccountSignInWaitParams,
+  RoanAccountUnsubscribeParams
+} from './roan-account-params'
 import { BrowserTarget, ExpectUrlBrowserTarget } from './rpc-param-primitives'
 import { OpenFileTab } from './session-tabs/session-tab-open-file-params'
 import {
@@ -1451,7 +1454,9 @@ export const RPC_PARAMS_BY_METHOD = {
   'artifacts.delete': ArtifactsDeleteParams,
   'artifacts.getPublishedLink': SourceRequest,
   'artifacts.list': ListOptions,
+  'artifacts.patch': PatchArtifactParams,
   'artifacts.publish': WriteRequest,
+  'artifacts.read': ReadArtifactParams,
   'artifacts.share': WriteRequest,
   'artifacts.unshare': SourceRequest,
   'artifacts.update': WriteRequest,
@@ -1601,6 +1606,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.roster': BotRoster,
   'bots.sendRunAgain': BotRunSendAgainParams,
   'bots.session.start': BotSessionStart,
+  'bots.share.audience': BotShareAudience,
   'bots.share.prepare': BotSharePrepare,
   'bots.share.publish': BotSharePublish,
   'bots.share.review': BotShareReviewParams,
@@ -2233,23 +2239,6 @@ export const RPC_PARAMS_BY_METHOD = {
   'notifications.testPush': null,
   'notifications.unregisterPush': null,
   'notifications.unsubscribe': NotificationUnsubscribeParams,
-  'roanAccount.selectOrg': RoanAccountSelectOrgParams,
-  'roanAccount.signIn.cancel': RoanAccountSignInFlowParams,
-  'roanAccount.signIn.complete': RoanAccountSignInCompleteParams,
-  'roanAccount.signIn.start': RoanAccountSignInStartParams,
-  'roanAccount.signIn.wait': RoanAccountSignInWaitParams,
-  'roanAccount.signOut': null,
-  'roanAccount.status': null,
-  'roanAccount.subscribe': null,
-  'roanAccount.unsubscribe': RoanAccountUnsubscribeParams,
-  'roand.migration.abortCatalog': RoandMigrationCatalogParams,
-  'roand.migration.abortCatalogByReference': RoandMigrationCatalogReferenceParams,
-  'roand.migration.catalogState': RoandMigrationCatalogParams,
-  'roand.migration.commitCatalog': RoandMigrationCommitCatalogParams,
-  'roand.migration.stageBlobChunk': RoandMigrationBlobChunkRequestSchema,
-  'roand.migration.stageCatalog': RoandMigrationCatalogParams,
-  'roand.migration.stageSnapshotChunk': RoandMigrationSnapshotChunkRequestSchema,
-  'roand.terminalCensus': RoandTerminalCensusParamsSchema,
   'orchestration.approvalAnswer': ApprovalAnswerParams,
   'orchestration.ask': AskParams,
   'orchestration.brief': BriefParams,
@@ -2415,6 +2404,23 @@ export const RPC_PARAMS_BY_METHOD = {
   'repo.show': RepoWithHost,
   'repo.sparsePresets': RepoSelector,
   'repo.update': RepoUpdate,
+  'roanAccount.selectOrg': RoanAccountSelectOrgParams,
+  'roanAccount.signIn.cancel': RoanAccountSignInFlowParams,
+  'roanAccount.signIn.complete': RoanAccountSignInCompleteParams,
+  'roanAccount.signIn.start': RoanAccountSignInStartParams,
+  'roanAccount.signIn.wait': RoanAccountSignInWaitParams,
+  'roanAccount.signOut': null,
+  'roanAccount.status': null,
+  'roanAccount.subscribe': null,
+  'roanAccount.unsubscribe': RoanAccountUnsubscribeParams,
+  'roand.migration.abortCatalog': RoandMigrationCatalogParams,
+  'roand.migration.abortCatalogByReference': RoandMigrationCatalogReferenceParams,
+  'roand.migration.catalogState': RoandMigrationCatalogParams,
+  'roand.migration.commitCatalog': RoandMigrationCommitCatalogParams,
+  'roand.migration.stageBlobChunk': RoandMigrationBlobChunkRequestSchema,
+  'roand.migration.stageCatalog': RoandMigrationCatalogParams,
+  'roand.migration.stageSnapshotChunk': RoandMigrationSnapshotChunkRequestSchema,
+  'roand.terminalCensus': RoandTerminalCensusParamsSchema,
   'runtime.automaticWork.resume': null,
   'runtime.automaticWork.status': null,
   'runtime.clientCapabilities.update': ClientCapabilitiesUpdate,
@@ -2592,12 +2598,12 @@ export const RPC_PARAMS_BY_METHOD = {
   'workspaceCleanup.deleteOldRoanChats': WorkspaceCleanupDeleteOldRoanChatsParams,
   'workspaceCleanup.getCachedScan': null,
   'workspaceCleanup.oldRoanChats': null,
-  'workspaceCleanup.roanChatHistoryDiskUsage': null,
   'workspaceCleanup.preview': WorkspaceCleanupPreviewParams,
   'workspaceCleanup.releaseCodexHistoryDiskUsage':
     WorkspaceCleanupReleaseCodexHistoryDiskUsageParams,
   'workspaceCleanup.report': null,
   'workspaceCleanup.reportUnsavedEditors': WorkspaceCleanupReportUnsavedEditorsParams,
+  'workspaceCleanup.roanChatHistoryDiskUsage': null,
   'workspaceCleanup.runNow': WorkspaceCleanupRunNowParams,
   'workspaceCleanup.scan': WorkspaceCleanupScanParams,
   'workspaceCleanup.scanStream': WorkspaceCleanupScanParams,

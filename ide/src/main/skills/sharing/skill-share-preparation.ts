@@ -1,3 +1,5 @@
+import { SkillShareSession, type SharingIdentity } from './skill-share-session'
+import { sharePublishedVersion } from './share-published-version'
 import { randomUUID } from 'node:crypto'
 import { mkdir, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -21,14 +23,12 @@ const PREPARATION_TTL_MS = 30 * 60 * 1000
 const MAX_PREPARATIONS = 8
 
 type Preparation = {
+  session: SkillShareSession
+  updating: boolean
   created: CreatedSkillBundle
   expiresAt: number
   controller: AbortController | null
   publishedVersion: SkillCloudVersion | null
-}
-
-function shareIdempotencyKey(preparationId: string): string {
-  return `${preparationId}_share`
 }
 
 function preview(id: string, value: Preparation): SkillSharePreview {
@@ -36,6 +36,7 @@ function preview(id: string, value: Preparation): SkillSharePreview {
   const files = manifest.skills.flatMap((skill) => skill.files)
   return {
     preparationId: id,
+    updating: value.updating,
     packageId: manifest.packageId,
     versionId: manifest.versionId,
     name: manifest.bundleName,
@@ -74,8 +75,9 @@ export class SkillSharePreparationService {
     private readonly cloud: Pick<
       SkillCloudService,
       'createShare' | 'findOwnedPackageId' | 'publishVersion'
-    >,
-    private readonly options: {
+    > &
+      Partial<Pick<SkillCloudService, 'getPackage'>>,
+    private readonly options: SharingIdentity & {
       initializeRoot?: () => Promise<void>
       installStateDirectory?: string
       platform?: NodeJS.Platform
@@ -89,6 +91,7 @@ export class SkillSharePreparationService {
     description?: string
     packageId?: string
   }): Promise<SkillSharePreview> {
+    const session = await SkillShareSession.capture(this.options)
     await this.initialize()
     await this.prune()
     if (this.preparations.size + this.preparingCount >= MAX_PREPARATIONS) {
@@ -133,15 +136,30 @@ export class SkillSharePreparationService {
         })
       )
       const bundleName = input.bundleName ?? 'shared-skill'
+      let existing = await this.packageIdForName(bundleName)
+      if (!existing && input.packageId && this.cloud.getPackage) {
+        const source = await this.cloud.getPackage(input.packageId, {}).catch((error: unknown) => {
+          if (error instanceof SkillCloudRequestError && error.statusCode === 404) {
+            return null
+          }
+          throw error
+        })
+        if (source?.status === 'ok' && source.value.canManage) {
+          existing = source.value.id
+        }
+      }
       const created = await createSkillBundleArchive({
         sources,
         bundleName,
         description: input.description,
         archivePath: join(directory, 'package.tar.gz'),
-        packageId: input.packageId ?? (await this.packageIdForName(bundleName)),
+        packageId: existing ?? randomUUID(),
         versionId: randomUUID()
       })
+      session.assertCurrent()
       const value: Preparation = {
+        session,
+        updating: !!existing,
         created,
         expiresAt: Date.now() + PREPARATION_TTL_MS,
         controller: null,
@@ -166,6 +184,7 @@ export class SkillSharePreparationService {
     if (!preparation || preparation.expiresAt <= Date.now()) {
       throw new Error('skill-share-preparation-expired')
     }
+    await preparation.session.authorize()
     if (preparation.controller) {
       throw new Error('skill-share-publish-in-progress')
     }
@@ -185,6 +204,9 @@ export class SkillSharePreparationService {
           onProgress: (progress) =>
             onProgress?.({ preparationId: input.preparationId, ...progress })
         })
+        if (published.status === 'reconnect-required') {
+          preparation.session.requireReconnect()
+        }
         if (published.status !== 'ok') {
           return published
         }
@@ -197,10 +219,17 @@ export class SkillSharePreparationService {
         bytesSent: preparation.created.compressedBytes,
         totalBytes: preparation.created.compressedBytes
       })
-      const shared = await this.cloud.createShare(version.packageId, {
-        idempotencyKey: shareIdempotencyKey(input.preparationId),
-        signal: controller.signal
+      preparation.session.assertCurrent()
+      const shared = await sharePublishedVersion(this.cloud, {
+        packageId: version.packageId,
+        preparationId: input.preparationId,
+        updating: preparation.updating,
+        signal: controller.signal,
+        current: preparation.session.current
       })
+      if (shared.status === 'reconnect-required') {
+        preparation.session.requireReconnect()
+      }
       if (shared.status !== 'ok') {
         return shared
       }
@@ -218,14 +247,16 @@ export class SkillSharePreparationService {
   }
 
   // Cloud names have one live package; its id is part of archive identity.
-  private async packageIdForName(bundleName: string): Promise<string> {
+  private async packageIdForName(bundleName: string): Promise<string | null> {
     const owned = await this.cloud.findOwnedPackageId(bundleName, {}).catch((error: unknown) => {
       throw error instanceof SkillCloudRequestError && error.code === 'skill_package_name_taken'
         ? new Error(SKILL_SHARE_NAME_TAKEN_ERROR, { cause: error })
         : error
     })
-    // Preview works signed out; publish handles authentication.
-    return (owned.status === 'ok' && owned.value) || randomUUID()
+    if (owned.status !== 'ok') {
+      throw new Error('skill-share-sign-in-required')
+    }
+    return owned.value
   }
 
   cancel(preparationId: string): void {

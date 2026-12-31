@@ -25,7 +25,7 @@ from typing import Optional
 import httpx
 
 from common import command_tools, config, deployment, trust, executor_limits, push_policy, priority, shield, dispatch_tools
-from worker import event_buffer, threads, uplink, live as live_output
+from worker import event_buffer, threads, uplink, live as live_output, ide_live
 from common import machine as machine_info, merge_tests
 
 config.load_env()
@@ -45,15 +45,16 @@ from common.version import USER_AGENT, VERSION  # noqa: E402,F401  (VERSION: re-
 from worker import attachments as att  # noqa: E402
 # merge_job and mirror_history import prep, whose depth setting is read once at import.
 from worker import merge_batch, merge_job, mirror_history, network  # noqa: E402
-from worker import account_checks, gemini, in_place, probe as probes, read_probe, startup  # noqa: E402
+from worker import account_checks, controller, gemini, in_place, probe as probes, read_probe, startup  # noqa: E402
 from worker import cleanup, deep_cleanup, dedicated, machine_type, deps, homecache, mempressure, prep, resguard, storage, upgrade  # noqa: E402
 from worker import output_handoff, storage_gate, wsl  # noqa: E402
 from worker import outbox, folder_backfill, kept_outputs, exitnote, generations, isolation, provision, runtime, selfcheck, sshkey, handover  # noqa: E402
 from worker import task_deletion, clean_policy, cleanup_audit, cleaner, evict, input_cache, kept, openai_entry, order_limits, pace, recovery_review  # noqa: E402
 from worker.kept import Kept  # noqa: E402
 from worker import rustdesk, mirror_fresh, spares, sparse_prep, progress_notes, executor_view, wb_history, snapshot_marks, work_snapshot  # noqa: E402
-from worker import finishing, stall_signals, session_slim, supervisor, task_append, tmp_expire  # noqa: E402
-from worker import local_snapshot, repo_index, rescue_bundle, salvage, selfstat, usage_backfill, repo_check, main_look, cloud_space, cloud_cleanup, cloud_legacy, task_preserve  # noqa: E402
+from worker import finishing, stall_signals, session_slim, supervisor, task_append, tmp_expire, unattended  # noqa: E402
+from worker import workspace  # noqa: E402
+from worker import local_snapshot, repo_index, rescue_bundle, salvage, selfstat, usage_backfill, repo_check, mail_look, main_look, cloud_space, cloud_cleanup, cloud_legacy, task_preserve  # noqa: E402
 from common import recovery_review as review
 from common import cloud_git, output_note, session_usage, tool_preview  # noqa: E402
 from worker.beat_manager import Beat, REASON as SLOW_REASON  # noqa: E402
@@ -156,16 +157,18 @@ MEM_GATE = config.get("AGENT_RUNTIME_MEM_GATE") == "1"   # legacy host-pressure 
 MEM_KILL_GAP_S = 20
 MEM_EVICT_AFTER = 3
 INPUTS_STAGE = "附件"   # the stage while large input files arrive: 「备料中：附件 320 / 1123 MB」
-WORKER_FEATURES = (account_checks.FEATURE, dispatch_tools.FEATURE, "inbox_jobs_v1", merge_job.FEATURE, merge_batch.FEATURE, "attachments", "previous_outputs", "output_recovery", "completion_replay", "prep", "subdir", "capabilities", "slots",
+WORKER_FEATURES = (ide_live.FEATURE, account_checks.FEATURE, dispatch_tools.FEATURE, dispatch_tools.CONTROLLER, "inbox_jobs_v1", merge_job.FEATURE, merge_batch.FEATURE, merge_batch.ELSEWHERE, "attachments", "previous_outputs", "output_recovery", "completion_replay", "prep", "subdir", "capabilities", "slots",
                    live_output.FEATURE, "idle_upgrade", "progress_notes", "executor_view", work_snapshot.FEATURE, "wb_output_isolation", "wb_history",
-                   "lease_diag", "branch_repair", "start_check", "codex_defaults_v1", repo_check.FEATURE, main_look.FEATURE, "checkout_paths", "checkout_only",
-                   local_snapshot.FEATURE, task_model.FEATURE, cli_policy.FEATURE, model_gateway.FEATURE, model_gateway.RETURN,
+                   "lease_diag", "branch_repair", "start_check", "codex_defaults_v1", repo_check.FEATURE, main_look.FEATURE, mail_look.FEATURE, "checkout_paths", "checkout_only",
+                   local_snapshot.FEATURE, workspace.FEATURE, task_model.FEATURE, cli_policy.FEATURE, model_gateway.FEATURE, model_gateway.RETURN,
                    task_append.FEATURE, task_append.FEATURE_V2, exec_model_report.FEATURE, session_usage.FEATURE,
                    "cloud_space_v1", cloud_space.UPLOAD_FEATURE, cloud_git.CONTINUATION)
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
 def worker_features():
+    if os.environ.get("AGENT_RUNTIME_CLOUD_ID"):
+        return [f for f in WORKER_FEATURES if f != account_checks.FEATURE]
     return [*WORKER_FEATURES, *([gemini.FEATURE, gemini.SITE_FEATURE] if "gemini" in ADAPTERS else [])]
 
 
@@ -497,7 +500,7 @@ class Worker:
         self.headers = {"Authorization": "Bearer " + config.get("AGENT_RUNTIME_WORKER_TOKEN"),
                         "User-Agent": USER_AGENT}
         self.name = config.get("AGENT_RUNTIME_WORKER_NAME")
-        self.host = socket.gethostname()
+        self.host = machine_info.worker_host(socket.gethostname())
         self.dedicated = None
         self.cleanup_device = machine_type.device_key(self.url)
         self.adapters = available([a.strip() for a in config.get("AGENT_RUNTIME_ADAPTERS").split(",")])
@@ -1087,6 +1090,8 @@ class Worker:
     def note_gemini(self, reply) -> None:
         """The owner's Gemini switch and the site's model for it (`gemini` in the reply). Beside the heartbeat: the
         check runs agy, which may take up to 40 seconds."""
+        if machine_info.is_cloud_host(getattr(self, "host", None)):
+            return
         said = gemini.site_setting(reply)
         task = getattr(self, "gemini_task", None)
         if said is False or said == adapters.gemini_site or (task and not task.done()):
@@ -1960,7 +1965,7 @@ class Worker:
             **self.runtime_report(), **Worker.onboard_report(self), **report})
         if response.status_code == 200 and response.content:
             command = response.json()
-            if command.get("account_tests"):
+            if command.get("account_tests") and not machine_info.is_cloud_host(getattr(self, "host", None)):
                 account_checks.receive(self, command["account_tests"])
             if batch and command.get("cleanup_ack"):
                 await asyncio.to_thread(cleanup_audit.acknowledge, self, batch, command["cleanup_ack"])
@@ -2086,6 +2091,8 @@ class Worker:
 
     async def probe_once(self, names=None) -> dict:
         """Report each adapter independently, even while a launch is stuck."""
+        if machine_info.is_cloud_host(getattr(self, "host", None)):
+            return {}  # No local account. The gateway supplies credentials only for a lease.
         if names is None:
             names = list(self.adapters)
             if gemini.gemini_requested() and "gemini" not in names:
@@ -3770,6 +3777,7 @@ class Worker:
             await asyncio.gather(*(a.cancel() for a in list(self.live_adapters.values())), return_exceptions=True)
         if self.running:
             await asyncio.wait(list(self.running.values()), timeout=15)
+        await ide_live.shutdown(self)
         if self.worker_id and not retiring:
             try:
                 r = await asyncio.wait_for(self.http.post(
@@ -3884,9 +3892,11 @@ class Worker:
         if isinstance(self, Worker) and config.get("AGENT_RUNTIME_USAGE_BACKFILL") != "0":
             # usage_backfill_v1: only while nothing runs; an older server (404) switches it off.
             self.background.append(asyncio.create_task(usage_backfill.loop(self)))
-        if onboarding:   # chat requests without tools, a lane of its own beside the orders
-            self.openai_lane = openai_entry.Lane(self, log)
-            self.background.append(asyncio.create_task(self.openai_lane.loop(), name=KEEP_LANE))
+        if onboarding:
+            # The separate chat lane runs on local accounts without a gateway grant.
+            if not machine_info.is_cloud_host(getattr(self, "host", None)):
+                self.openai_lane = openai_entry.Lane(self, log)
+                self.background.append(asyncio.create_task(self.openai_lane.loop(), name=KEEP_LANE))
             # read-only repository checks the server asks for; beside the orders, never in their way
             self.background.append(asyncio.create_task(repo_check.loop(
                 self, lambda: config.get("AGENT_RUNTIME_GIT_BASE") or "")))
@@ -4407,6 +4417,15 @@ class Worker:
     async def _run_leased_task(self, task, owner):
         received = task.get("_received_at", time.monotonic())
         tid = task["id"]
+        if machine_info.is_cloud_host(getattr(self, "host", None)):
+            grant = task.get(model_gateway.FEATURE)
+            if (task.get("adapter") not in ("claude_code", "codex") or not isinstance(grant, dict)
+                    or not grant.get("token") or not str(grant.get("base_url")).startswith("/w/model/")):
+                await gemini.reject_lease(self, tid, {**owner, "completion_key": task["completion_key"]}
+                                          if task.get("completion_key") else owner, "Cloud worker requires a site API grant")
+                return
+        if task.get(ide_live.FEATURE):
+            return await ide_live.run(self, task, owner)
         saved = []
         missing = 0
         handed = False      # outputs left to the background upload
@@ -4527,6 +4546,7 @@ class Worker:
         cloud_upstream = None
         transfer = None
         preserve = bool(managed and resume)
+        project = None      # workspace.Job
         directory_ready = False
         created_fd = None
         deps_early = None
@@ -4602,7 +4622,7 @@ class Worker:
                 except Exception as e:
                     log(f"task {tid} stall signals skipped ({type(e).__name__})")
 
-        dispatch_token = None
+        dispatch_token = controller_packet = None
 
         async def close_dispatch():
             nonlocal dispatch_token
@@ -4906,6 +4926,13 @@ class Worker:
                     native or bound_session or task.get("native_session_id"), previous=retries.sessions)
             except Exception:
                 pass  # optional metering must never strand a completion
+
+        async def return_project():
+            """The user's changes go back before the task ends, however it ends."""
+            nonlocal preserve
+            if project and project.ready and not project.done:
+                if (await workspace.give_back(self, task, project, log)).get("kept"):
+                    preserve = True
 
         async def checkpoint(packet):
             nonlocal preserve
@@ -5337,7 +5364,8 @@ class Worker:
             prompt = task["prompt"]
             batch, batched = None, False      # merge_batch.Batch, and whether it goes out as one candidate
             lone = None         # merge_job.Lookout of an order that goes out by itself
-            coding = bool(task.get("repo"))   # chats, light and drawing orders keep the normal priority
+            project = workspace.Job(task, self.work_root, workdir) if task.get("workspace") else None
+            coding = bool(task.get("repo") or project)   # chats, light and drawing orders keep the normal priority
             start_check = None
             ctx.say("任务目录")
             snapshot_base = None
@@ -5780,9 +5808,28 @@ class Worker:
                 prompt += local_snapshot.NOTE if snapshot_task else att.OUTPUT_NOTE
                 if output_baseline:
                     prompt += "\noutputs/ 里原有的文件不会随本单上报，只有本单新增或改动的文件会上传。"
+            if project:     # the user's own project in repo/ (docs/ide-workspace.md)
+                prepping[0] = True
+                timing.step("还原本地项目")
+                ctx.say("下载本地项目")
+                try:
+                    inputs_fetch = att.Fetch(project.files, self.work_root, fresh_url)
+                    att.track(inputs_fetch)
+                    await inputs_arrived(att.in_download_thread(project.download))
+                    await asyncio.to_thread(project.prepare, ctx)
+                except (att.AttachmentError, prep.PrepError, OSError) as e:
+                    e = prep.path_error(ctx.stage, e) if isinstance(e, OSError) else e
+                    prepping[0] = False
+                    code, msg = stop[0] if stop else (e.code, str(e))
+                    if not stop:
+                        await emit("prep", {"text": f"备料失败：{msg}", "error": code, "stage": ctx.stage})
+                    await finish("failed", error_code=code, error_msg=msg)
+                    return
+                prepping[0] = False
+                prompt += project.note()
             # leave the lease, adapter permissions and managed push path alone.
             # Only examine the original order, never instructions appended for attachments.
-            if (not snapshot_task and preparation.get("checkout", True) and mode == trust.INTERNAL
+            if (not snapshot_task and not project and preparation.get("checkout", True) and mode == trust.INTERNAL
                     and not (task.get("repo") or stop or cancel.is_set() or self.stopping)):
                 try:
                     line = sparse_prep.match(task, sub, self.repos(), getattr(self, "capabilities", None))
@@ -5805,11 +5852,12 @@ class Worker:
                     timing.step("还原进度包")
                 prompt = await transfer.resume(previous_folder) + prompt
             push_branch = None
+            project_deps_lang = task.get("project_deps_lang") if coding else None
             if repo_info:
                 push_branch = branch if want in (True, "true", "1", 1) else (str(want).strip() if want else None)
                 if only:
                     repo_info["checkout_only"] = only
-                prompt += prep.repo_note(repo_info, push_branch)
+                prompt += prep.repo_note(repo_info, push_branch, project_deps=bool(project_deps_lang))
             if coding:
                 prompt += order_limits.NOTE
             if stop:
@@ -5848,25 +5896,31 @@ class Worker:
                             tmp_expire.fallback, tid, self.work_root / ".state", workdir)))
                     except OSError:
                         pass
+            # Keep launchers with the task so they disappear at teardown. A short TMPDIR
+            # for Unix sockets can live outside the task until a later guard sweep.
+            launcher_dir = guard_env.get(resguard.RENDER_ENV) or guard_env.get("TMPDIR")
             if deps_early is not None:
                 timing.step("测试环境")
                 try:
                     deps_info, deps_request = await asyncio.to_thread(
-                        deps.prepare, self.work_root, task["repo"], repo_dir, guard_env.get("TMPDIR"), ctx.limit_s,
+                        deps.prepare, self.work_root, task["repo"], repo_dir, launcher_dir, ctx.limit_s,
                         seen=await deps_early)
                 except Exception as exc:  # optional, even when there is no usable scratch space
                     deps_info = {"ok": False, "detail": type(exc).__name__, "files": [], "failed": []}
                 if deps_info:
                     adapter.extra_env = deps.task_env(deps_info)
                     adapter.test_bin = deps_info.get("bin", "")
-                    prompt += deps.note(deps_info)
                     await report_deps(deps_info)
                 if deps_request:
                     helpers.append(asyncio.create_task(on_demand()))
+            # A Node-only checkout has no shared Python environment.
+            prompt += deps.note(deps_info, project_lang=project_deps_lang)
             if merging:
                 prompt += merge_job.INSTALL_NOTE + merge_job.main_note(repo_info.get("latest_main"))
             launch_env = runtime.apply_path_prepend({**(order_limits.env() if coding else {}),
                                                      **(getattr(adapter, "extra_env", None) or {}), **guard_env})
+            launch_env.update(await asyncio.to_thread(      # no command of the task waits for a person's answer
+                unattended.env, launcher_dir, launch_env.get("PATH")))
             if name == "gemini":
                 timing.step("执行器探测")
                 failure = await gemini.preflight(self, task, probes.probe)
@@ -5931,7 +5985,7 @@ class Worker:
                 helpers.append(asyncio.create_task(merge_watch()))
 
             async def run_turn(text, session, *, addition=False, output_tag=None, until=None):
-                nonlocal codex_request, request_pending, draft, dispatch_token
+                nonlocal codex_request, request_pending, draft, dispatch_token, controller_packet
                 if generation and publisher and publisher.enabled and isinstance(adapter, CliAdapter):
                     draft = draft or publisher.start(tid, generation["executor_lease"], private_values)
                     draft.reset()
@@ -5977,8 +6031,15 @@ class Worker:
                         dispatch_token = response.json()["token"]
                         if not dispatch_tools.TOKEN.fullmatch(dispatch_token):
                             raise ValueError("Invalid dispatch grant")
-                    adapter.dispatch_url = self.url.rstrip("/") + "/mcp"
-                    adapter.dispatch_token = dispatch_token
+                        if task.get(dispatch_tools.CONTROLLER):
+                            controller_packet = response.json()["controller"]
+                    if controller_packet:
+                        adapter.controller_only = True
+                        adapter.trusted = False
+                        text = controller.prompt(text, controller_packet, name == "gemini")
+                    if name != "gemini":
+                        adapter.dispatch_url = self.url.rstrip("/") + "/mcp"
+                        adapter.dispatch_token = dispatch_token
                 await self.launch(adapter, text, str(workdir), session, cancel, stopped)
                 await report_timing(True)
                 if inbox and not addition and not inbox.receiver:
@@ -6117,6 +6178,9 @@ class Worker:
                     retry.requested_model = self.claude_fallback if self.claude_fallback in choices else choices[0]
                 self.live_adapters[tid] = adapter = retry
             retries.finish(res)
+            if controller_packet and name == "gemini" and res.get("ok") and not hung and not interrupted():
+                res["final_text"] = await controller.apply_gemini(
+                    self.post, dispatch_token, controller_packet, res.get("final_text") or "", interrupted)
             evidence = getattr(adapter, "evidence", None)
             missing_commands = res.get("ok") and command_tools.reported(
                 task, res, command_seen=bool(evidence.calls) if hasattr(evidence, "calls") else None)
@@ -6339,6 +6403,8 @@ class Worker:
                             if proof:
                                 res.update(commit_sha=batch.tip, test_evidence=batch.facts["evidence"])
                                 existing = batch.facts["existing"]
+                                if batch.env:
+                                    res["merge_env"] = batch.env
                         while proof is None and not batched:
                             try:
                                 proof = await merge_and_push()
@@ -6372,7 +6438,8 @@ class Worker:
                         if own and own["state"] == "found" and not proof:
                             res.update(merge_found=own["found"], final_text=merge_job.ALREADY)
                         elif own and own["state"] == "returned":     # the others went out, this one did not
-                            res.update(merge_error=own["reason"], merge_reason=own["reason"], merge_cause=own["cause"])
+                            res.update(merge_error=own["reason"], merge_reason=own["reason"], merge_cause=own["cause"],
+                                       merge_errors=own.get("errors") or [])
                             if own["reason"].startswith(merge_tests.undefined("")):
                                 res["final_text"] = own["text"]
                     except merge_batch.Interrupted:
@@ -6384,13 +6451,15 @@ class Worker:
                         res["merge_error"] = reason + " · " + (res.get("final_text") or "")[:500]
                         res["merge_reason"] = reason[:600]
                         res["merge_cause"] = getattr(exc, "cause", "other")
+                        if res["merge_cause"] == "tests":
+                            res["merge_errors"] = merge_job.errors(getattr(adapter, "evidence", None))
                 if (merging and not batched and not task.get("merge_test") and not interrupted() and not res.get("merge_push") and not res.get("merge_found")
                         and (res.get("merge_error") or not ok)):
                     found = await asyncio.to_thread(merge_job.look, mirror, repo_dir,
                                                     task.get("merge_job") or task["merge_fix"])
                     if found:
                         res["merge_found"] = found
-                        for key in ("merge_error", "merge_reason", "merge_cause"):
+                        for key in ("merge_error", "merge_reason", "merge_cause", "merge_errors"):
                             res.pop(key, None)
                 async def publish_final():
                     """Push this round's commits. Success or failure: local commits always go up; a round that
@@ -6449,6 +6518,7 @@ class Worker:
                 res |= {"branch": branch, "commit_sha": sha.strip()}
             else:
                 res |= {"branch": None, "commit_sha": None}
+            await return_project()
             if cancel.is_set() and not (ok and not hung and task.get("completion_key")):
                 log(f"task {tid} cancelled")
                 # The lease was lost mid-run: keep the commits on the round branch.
@@ -6694,6 +6764,7 @@ class Worker:
                 await finish("failed", error_code=error.code, error_msg=str(error))
                 return
             log(f"task {tid} error: {e!r}")
+            await return_project()
             await finish("failed", error_code="WORKER_ERROR", error_msg=repr(e)[:2000])
         finally:
             await close_dispatch()
@@ -6719,6 +6790,8 @@ class Worker:
             if deps_request:
                 deps_request.close()
             prep.lend_cache(repo_dir, None)
+            if project and not project.done:        # it never came to run
+                await asyncio.to_thread(project.clear)
             self.retrying.pop(tid, None)
             self.task_stops.pop(tid, None)
             self.live_adapters.pop(tid, None)

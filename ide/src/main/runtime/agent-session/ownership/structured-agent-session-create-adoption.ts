@@ -2,6 +2,7 @@ import {
   agentSessionRefusalError,
   isAgentSessionRefusalError
 } from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
+import { usesPool } from '../../../roan/live/live-source'
 import { prepareCodexAdoption } from '../../../native-chat/conversation-adoption/codex-adoption-preparation'
 import { isAiVaultTitleAgent } from '../../../../shared/ai-vault/contracts/ai-vault-session-title'
 import { resolveLocalAiVaultSessionTitles } from '../../../ai-vault/session-titles/session-title-resolver'
@@ -120,7 +121,7 @@ export async function resolveStructuredAgentSessionAdoptionForCreate(
     const { adoption, candidates } = await findStructuredAgentSessionAdoptionTranscript(input)
     // Title from where History found the transcript: Codex preparation may copy it to another home.
     const [prepared, conversationName, folder] = await Promise.all([
-      input.agent === 'codex'
+      input.agent === 'codex' && !usesPool('codex')
         ? prepareCodexAdoption(
             adoption,
             input.providerSessionId,
@@ -144,6 +145,19 @@ export async function resolveStructuredAgentSessionAdoptionForCreate(
     return { ...prepared, conversationName, folder }
   } catch (error) {
     if (isAgentSessionRefusalError(error)) {
+      // Preserve the normal CLI lookup and its ownership checks. An Orca-only conversation
+      // has a journal but no CLI file, and needs no local account preparation.
+      if (
+        error.refusal.code === 'agent_session_identity_required' &&
+        error.refusal.details?.reason === 'transcriptNotFound' &&
+        (input.agent === 'claude' || input.agent === 'codex')
+      ) {
+        const { findOrcaAdoption } = await import('../../../roan/live/orca-history')
+        const legacy = await findOrcaAdoption(input)
+        if (legacy) {
+          return legacy
+        }
+      }
       throw error
     }
     throw agentSessionRefusalError(

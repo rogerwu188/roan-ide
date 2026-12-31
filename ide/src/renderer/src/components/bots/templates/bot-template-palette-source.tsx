@@ -1,3 +1,4 @@
+import { offersBotTemplate } from '@/lib/roan-integrations'
 import { useMemo } from 'react'
 import {
   matchPaletteExtraFields,
@@ -26,6 +27,9 @@ export function useBotTemplatePaletteSource({
       return []
     }
     return BOT_TEMPLATES.flatMap((template, order): PaletteExtraResult[] => {
+      if (!offersBotTemplate(template)) {
+        return []
+      }
       const id = `bot-template:${template.id}`
       const name = botTemplateWord(template, 'name', t)
       const line = botTemplateWord(template, 'line', t)

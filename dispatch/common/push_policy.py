@@ -26,7 +26,7 @@ def round_of(name, base):
 
 def protected_branches(repo: str) -> list[str]:
     """Match owner/repo across short names, clone URLs and git@host:owner/repo.git."""
-    entries = config.get("AGENT_RUNTIME_PROTECTED_BRANCHES").strip() or "ar-release"
+    entries = config.get("AGENT_RUNTIME_PROTECTED_BRANCHES").strip() or "release"
     path = (repo or "").strip()
     if "://" in path:
         try:

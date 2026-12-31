@@ -120,6 +120,8 @@ export type WebhookSummary = {
   url: string
   /** Whose signature calls must carry, or null while the hook is key-only. */
   adapter: WebhookAdapterId | null
+  /** Allowed sender types from this host’s signed-in site. */
+  siteAdapters?: WebhookAdapterId[]
   lastCall: { at: number; state: WebhookCallState; signatureValid: boolean } | null
   /** Where the hook's execution host stands, in the wording other connectors use. */
   host: 'online' | 'offline'

@@ -1,3 +1,4 @@
+import { getRoanAuthState } from '@/components/roan/roan-auth-state'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -9,7 +10,7 @@ import type {
   SkillInstallPreview,
   SkillInstallResult
 } from '../../../../../shared/skills/installation/skill-install-contract'
-import { parseSkillShareId } from '../../../../../shared/skills/sharing/skill-share-link'
+import { parseSkillShareLink } from '../../../../../shared/skills/sharing/skill-share-link'
 import { skillInstallWorkspaceChoices } from './skill-install-workspace-choices'
 import {
   isSkillBundleVersion,
@@ -83,8 +84,8 @@ export function SkillInstallDialog({
   )
 
   const resolveLink = useCallback(async (value: string): Promise<void> => {
-    const shareId = parseSkillShareId(value)
-    if (!shareId) {
+    const parsed = parseSkillShareLink(value, getRoanAuthState().status?.baseUrl)
+    if (!parsed) {
       setError(
         translate(
           'auto.components.skills.install.enterShareLink',
@@ -97,7 +98,7 @@ export function SkillInstallDialog({
     setError(null)
     setResult(null)
     try {
-      const operation = await resolveSkillShareForInstall(shareId)
+      const operation = await resolveSkillShareForInstall(parsed.id, parsed.origin)
       if (operation.status !== 'ok') {
         setError(
           operation.status === 'unconfigured'
@@ -109,7 +110,7 @@ export function SkillInstallDialog({
         )
         return
       }
-      setPreview({ shareId, version: operation.value.version })
+      setPreview({ shareId: parsed.id, origin: parsed.origin, version: operation.value.version })
     } catch (cause) {
       console.warn('[skills] share resolution failed:', cause)
       setError(
@@ -185,6 +186,7 @@ export function SkillInstallDialog({
       installProgress.begin(operationId)
       const operation = await window.api.skills.installShare({
         shareId: preview.shareId,
+        origin: preview.origin,
         versionId: preview.version.versionId,
         operationId,
         ...(environmentId === 'local' ? {} : { environmentId }),
@@ -287,6 +289,7 @@ export function SkillInstallDialog({
         ) : bundleVersion ? (
           <SkillBundleInstallFlow
             shareId={preview.shareId}
+            origin={preview.origin}
             version={bundleVersion}
             onClose={close}
             onBusyChange={setBundleBusy}

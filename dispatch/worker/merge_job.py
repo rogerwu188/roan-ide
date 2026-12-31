@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import time
 
-from common import main_check, merge_tests, merged
+from common import machine, main_check, merge_tests, merged
 from worker import git_safe, merge_names, prep
 
 FEATURE = "merge_rounds_v1"   # starts from the newest main by itself and says why a merge was refused (merge_cause)
@@ -384,6 +384,15 @@ def tested(result, failures=None, base="", passing=0, cut=()):
         refused("没有这些测试在主分支上也不过的记录，按新增失败处理：" + named(fresh), "tests")
     facts["failed"] = counts[1] + len(cut)
     return names
+
+
+def errors(evidence):
+    """What the failed tests of a single order said. Those that main has as well are not its fault."""
+    if not evidence:
+        return []
+    main, found = set(evidence.failures()["main"]), evidence.details()
+    return merge_tests.cleaned([{"test": n, **found[n], "os": found[n].get("os") or machine.os_id()}
+                                for n in sorted(found) if n not in main])
 
 
 def verify_baseline(workdir, base):

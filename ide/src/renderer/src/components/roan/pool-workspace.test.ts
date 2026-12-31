@@ -43,18 +43,18 @@ describe('project chat dispatch', () => {
   })
 
   it('starts from the branch the project chose, not the one checked out here', () => {
-    const inbox = { ...local, branch: 'pm-inbox' }
-    const project = { ...atlas, default_base_ref: 'ar-release' }
+    const inbox = { ...local, branch: 'project-inbox' }
+    const project = { ...atlas, default_base_ref: 'release' }
     expect(poolRepository(project, inbox)).toMatchObject({
       repo: 'demo/atlas',
-      baseRef: 'ar-release'
+      baseRef: 'release'
     })
-    expect(poolRepository({ ...atlas, default_base_ref: '' }, inbox).baseRef).toBe('pm-inbox')
-    const single = { name: 'docs', default_repo: 'demo/docs', default_base_ref: 'ar-release' }
+    expect(poolRepository({ ...atlas, default_base_ref: '' }, inbox).baseRef).toBe('project-inbox')
+    const single = { name: 'docs', default_repo: 'demo/docs', default_base_ref: 'release' }
     expect(
       poolRepository({ ...single, repos: ['demo/docs'], default_branch: 'main' }).baseRef
-    ).toBe('ar-release')
-    expect(projectBaseRef(single, 'https://github.com/demo/docs.git')).toBe('ar-release')
+    ).toBe('release')
+    expect(projectBaseRef(single, 'https://github.com/demo/docs.git')).toBe('release')
     // A repository the project does not own keeps its own branch.
     expect(projectBaseRef(project, 'other/site')).toBe('')
     expect(projectBaseRef(project, '')).toBe('')
@@ -192,13 +192,14 @@ describe('project chat dispatch', () => {
     roanUi.openPool({ prompt: 'private draft' })
     roanUi.setTab('workers')
     roanUi.resetAccount(true, 'other')
+    // Signing in keeps the workspace the user is in.
     expect(getRoanUiState()).toMatchObject({
-      panelOpen: true,
+      panelOpen: false,
       tab: 'tasks',
+      poolEntry: null,
       workspace: null,
       selectedTaskId: null
     })
-    expect(getRoanUiState().poolEntry).toEqual({ startup: true })
     roanUi.resetAccount()
   })
 })

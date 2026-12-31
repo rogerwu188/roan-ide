@@ -54,12 +54,12 @@ function run(
 describe('roan google bot', () => {
   it('sends --accounts as a list with Google on, and --on/--off without one', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
-    const accounts = run({ accounts: ' Me@Work.com,me@gmail.com,me@work.com ' })
+    const accounts = run({ accounts: ' Me@Work.com,me@mail.example.com,me@work.com ' })
     await accounts.done
     expect(accounts.call).toHaveBeenLastCalledWith('google.bot.set', {
       botId: 'scout',
       on: true,
-      accounts: ['me@work.com', 'me@gmail.com']
+      accounts: ['me@work.com', 'me@mail.example.com']
     })
     const on = run({ on: true })
     await on.done
@@ -115,11 +115,11 @@ describe('roan google bot', () => {
   it('marks the default in roan google status whatever the email case', () => {
     const status = formatGoogleStatus({
       client: null,
-      accounts: [{ email: 'Me@Gmail.com', status: 'connected', services: [], connectedAt: 0 }],
-      defaultAccount: 'me@gmail.com',
+      accounts: [{ email: 'Me@mail.example.com', status: 'connected', services: [], connectedAt: 0 }],
+      defaultAccount: 'me@mail.example.com',
       bots: []
     })
-    expect(status).toContain('Me@Gmail.com (default): connected')
+    expect(status).toContain('Me@mail.example.com (default): connected')
   })
   it('says Reconnect once for an ended account in roan google status', () => {
     const status = formatGoogleStatus({

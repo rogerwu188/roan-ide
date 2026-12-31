@@ -8,7 +8,7 @@ from pathlib import Path
 from starlette.datastructures import MutableHeaders
 
 from common import config
-from server import i18n, ide_download_page, login_links, onboard
+from server import i18n, ide_download_page, login_links, onboard, self_host_release
 
 ORIGIN = "https://" + onboard.PRIMARY_HOST
 PATHS = {"zh": "/", "en": "/en", "ko": "/ko", "es": "/es"}
@@ -160,7 +160,7 @@ def render(lang: str, downloads: dict, commit: str = "unknown") -> str:
     # The guide numbers are part of the accessible names, not translation keys.
     guide = re.sub(r'aria-label="(\d+\. )([^"]+)"', lambda m: f'aria-label="{m[1]}{escape(i18n.tr(lang, m[2]))}"', guide)
     template = _template()
-    if config.get("ROAN_SELF_HOST_ENABLED") != "1" or config.self_managed():
+    if not self_host_release.on() or config.self_managed():
         template = re.sub(r'<!-- SELF_HOST -->.*?<!-- /SELF_HOST -->', "", template, flags=re.S)
     page = i18n.page(template, lang)
     parts = {

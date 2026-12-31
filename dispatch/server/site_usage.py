@@ -28,7 +28,7 @@ KINDS = ("task", "api", "assist")
 def daily_rows(db, first, today, settlement=None, as_of=None, evidence=None):
     """Reduce the exact same subtotals as the unfiltered administrator report, before any UI visibility rules.
     A dict in evidence asks for each row's price basis and receives the pieces priced without a receipt."""
-    remote = config.self_managed()
+    remote = mirror_storage.remote_accounting()
     if remote:
         if not db.settlement_site:
             raise ValueError("unregistered site")
@@ -112,7 +112,7 @@ def frames(day, rows):
     if len(json.dumps(message)) + 1 < limit:  # same ASCII encoding and newline as _exchange
         yield message
         return
-    if config.self_managed():
+    if mirror_storage.remote_accounting():
         from server import site_amounts
         rows = list(site_amounts.fragments(rows, limit))
     batch = secrets.token_hex(16)
@@ -137,11 +137,11 @@ def report(app, today, recent):
     settlement = None
     key = site_models.owner(plan.site)
     as_of = time.time_ns()
-    if config.self_managed():
+    if mirror_storage.remote_accounting():
         from server import site_link_client
         as_of = site_link_client.accounting_time(as_of)
     # Older peers still receive the original wire format, never synthetic par charges.
-    if config.self_managed():
+    if mirror_storage.remote_accounting():
         if db.settlement_site != plan.site:
             return
         settlement = key, dict(extended=True, replay="self3")
@@ -217,7 +217,7 @@ def _fetch_mix(db, models):
     found = {}
     try:
         for model in sorted(models)[:32]:
-            if config.self_managed() and not site_link_wire.public_model(model):
+            if mirror_storage.remote_accounting() and not site_link_wire.public_model(model):
                 continue
             if counts := _mix(model):
                 found[model] = counts
@@ -267,7 +267,7 @@ def _report_amounts(app, today, recent):
     days = usage_report.official_days(app.db, start.isoformat(), today.isoformat())
     if days:
         reply = site_relay.send_usage(dict(op="site_usage", days=days))
-        if config.self_managed() and reply != {"ok": True}:
+        if mirror_storage.remote_accounting() and reply != {"ok": True}:
             return
         if refresh:
             plan.next_reconciliation = time.monotonic() + 6 * 3600

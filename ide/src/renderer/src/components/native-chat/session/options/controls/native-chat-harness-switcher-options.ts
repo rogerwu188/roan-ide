@@ -310,3 +310,22 @@ export function sessionOptionTriggerCopy(
     ariaDescription: [fullEffort, pendingSwitchHint].filter(Boolean).join('. ') || undefined
   }
 }
+
+// Use the other provider's verified default for this site, ignoring saved choices from a prior login.
+export function alternateSiteModel(entries: readonly AgentPickerEntry[], current: string) {
+  const other = current === 'claude' ? 'codex' : current === 'codex' ? 'claude' : null
+  const entry = entries.find(
+    (candidate) => candidate.agent === other && candidate.surfaces.includes('chat')
+  )
+  if (
+    !entry ||
+    entry.catalog.origin !== 'probe' ||
+    entry.catalog.unavailable ||
+    entry.catalogRead !== 'settled'
+  ) {
+    return null
+  }
+  const models = entry.catalog.models
+  const model = models.find((option) => option.isDefault) ?? models[0]
+  return model ? { entry, model } : null
+}

@@ -71,6 +71,8 @@ export type AiVaultScanOptions = {
   dshSessionsDir?: string
   /** ROAN IDE's chat journal database (`agent-session-domain.db`) for embedded sessions lacking native files. */
   roanJournalDbPath?: string
+  orcaJournalDbPaths?: string[]
+  includePoolHistory?: boolean
   /** Folder workspace id -> directory path for journal records without a pinned launchDirectory. */
   folderWorkspacePathsById?: Readonly<Record<string, string>>
   limit?: number

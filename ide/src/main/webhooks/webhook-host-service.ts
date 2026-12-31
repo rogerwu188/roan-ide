@@ -78,6 +78,11 @@ export type WebhookHostServiceDeps = {
   ) => Promise<AutomationRun | null>
   /** For tests: the routes, instead of the connector's. */
   routes?: WebhookCloudCalls
+  site?: {
+    current: () => boolean
+    reveal: (id: string) => Promise<WebhookKey>
+    adapters: () => WebhookSummary['siteAdapters']
+  }
 }
 
 export class WebhookHostService {
@@ -140,11 +145,13 @@ export class WebhookHostService {
 
   /** Signed out of ROAN IDE, so no event or webhook call reaches this host's bots. */
   signedOut(): boolean {
+    if (this.deps.site) return !this.deps.site.current()
     return roanCloudNeedsSignIn(this.deps.cloud()?.status?.())
   }
 
   /** Whether this host's ROAN IDE Cloud takes webhooks; until a hello says, assume it does and let the mint decide. */
   advertised(): boolean {
+    if (this.deps.site) return this.deps.site.current()
     return this.deps.cloud()?.cloudFeatures()?.has(CLOUD_WEBHOOKS_FEATURE) ?? true
   }
 
@@ -203,6 +210,17 @@ export class WebhookHostService {
     return true
   }
 
+  receiveSiteEvent(input: import('./site-hook-inbox').SiteEvent): boolean {
+    if (!this.deps.site?.current()) return false
+    const { triggerId, automationId, callId, occurredAt, subject, epoch } = input
+    const accepted = this.runs.receive(
+      { triggerId, automationId, event: { webhook: { callId, epoch } } },
+      { triggerId, source: 'webhook', event: 'call', key: callId, occurredAt, subject }
+    )
+    this.sweep.arm()
+    return accepted
+  }
+
   receive(delivery: TriggerDelivery, event: AutomationRunEvent): boolean {
     const taken = this.runs.receive(delivery, event)
     this.sweep.arm()
@@ -245,6 +263,12 @@ export class WebhookHostService {
     return automation
   }
 
+  private summary(...args: Parameters<typeof webhookSummary>): WebhookSummary {
+    const summary = webhookSummary(...args)
+    if (this.deps.site) summary.siteAdapters = this.deps.site.adapters()
+    return summary
+  }
+
   async list(botId: string): Promise<WebhookSummary[]> {
     const { hooks } = webhookReadValue(await this.routes.list(botId))
     const here = new Map(
@@ -255,7 +279,7 @@ export class WebhookHostService {
     )
     return hooks.flatMap((hook) => {
       const automation = here.get(hook.hookId)
-      return automation ? [webhookSummary(hook, automation)] : []
+      return automation ? [this.summary(hook, automation)] : []
     })
   }
 
@@ -263,7 +287,7 @@ export class WebhookHostService {
     const automation = this.automationOf(hookId)
     const hook = webhookReadValue(await this.routes.get(hookId))
     this.hooks.remember(hook)
-    return webhookSummary(hook, automation)
+    return this.summary(hook, automation)
   }
 
   /** The cloud's verdicts, with what this host did with each call it took. */
@@ -295,6 +319,7 @@ export class WebhookHostService {
   async reveal(hookId: string): Promise<WebhookKey> {
     this.automationOf(hookId)
     const hook = webhookReadValue(await this.routes.get(hookId))
+    if (this.deps.site) return this.deps.site.reveal(hookId)
     const { key } = webhookReadValue(await this.routes.reveal(hookId, {}))
     return { key, url: `${hook.url}/${key}` }
   }

@@ -1,3 +1,5 @@
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
+import { sharingAccount, runSharingAction } from '@/components/roan/sharing-auth'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { SkillCloudOwnedShare } from '../../../../../shared/skills/sharing/skill-cloud-contract'
@@ -25,6 +27,7 @@ export type OwnedSkillShares = {
 }
 
 export function useOwnedSkillShares(): OwnedSkillShares {
+  const account = sharingAccount(useRoanAuth().status)
   const [shares, setShares] = useState<SkillCloudOwnedShare[]>([])
   const [loading, setLoading] = useState(true)
   const [busyShareId, setBusyShareId] = useState<string | null>(null)
@@ -33,10 +36,14 @@ export function useOwnedSkillShares(): OwnedSkillShares {
 
   const load = useCallback(async (): Promise<void> => {
     const current = ++generation.current
+    if (!account) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     setError(null)
     try {
-      const operation = await window.api.skills.listOwnedShares()
+      const operation = await runSharingAction(() => window.api.skills.listOwnedShares())
       if (generation.current !== current) {
         return
       }
@@ -54,9 +61,10 @@ export function useOwnedSkillShares(): OwnedSkillShares {
         setLoading(false)
       }
     }
-  }, [])
+  }, [account])
 
   useEffect(() => {
+    setShares([])
     void load()
     return () => {
       generation.current += 1
@@ -67,7 +75,7 @@ export function useOwnedSkillShares(): OwnedSkillShares {
     setBusyShareId(share.id)
     setError(null)
     try {
-      const operation = await window.api.skills.revokeShare(share.id)
+      const operation = await runSharingAction(() => window.api.skills.revokeShare(share.id))
       if (operation.status !== 'ok') {
         setError(inventoryError(operation.status))
         return

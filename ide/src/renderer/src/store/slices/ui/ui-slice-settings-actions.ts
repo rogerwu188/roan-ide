@@ -1,3 +1,4 @@
+import { roanUi } from '@/components/roan/roan-ui-state'
 import { isMainWindow } from '@/lib/workspace/ownership/window-ownership-client'
 import { routeAppViewToMainWindow } from '@/lib/workspace/ownership/route-app-view-to-main-window'
 import type { UISlice, UISliceGet, UISliceSet } from './ui-slice-contract'
@@ -7,6 +8,7 @@ import { isFloatingWorkspaceInSettings } from '../../../../../shared/settings/fl
 export function createUiSettingsActions(set: UISliceSet, get: UISliceGet): Partial<UISlice> {
   return {
     openSettingsPage: () => {
+      roanUi.closePanel()
       if (!isMainWindow()) {
         // Settings opens in the main window for all secondary windows (plan §1.3), re-creating main if closed.
         const target = get().settingsNavigationTarget

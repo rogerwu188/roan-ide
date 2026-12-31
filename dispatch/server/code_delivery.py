@@ -56,7 +56,7 @@ def can_pass_blocked(s, row):
         return False
     t = row if "require_parent_delivery" in row else s.db.one("SELECT * FROM tasks WHERE id=?", row["id"])
     if (not t or t["kind"] != "run" or not required(t) or t.get("require_parent_delivery") != 0
-            or not t.get("continued_from") or t.get("base_ref") != "ar-release"
+            or not t.get("continued_from") or t.get("base_ref") != "release"
             or not continuation.authorized(s, t)):
         return False
     earlier = s.db.all("""SELECT * FROM tasks WHERE session_key=? AND id!=? AND

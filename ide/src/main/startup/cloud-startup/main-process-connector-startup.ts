@@ -33,7 +33,8 @@ export function installMainProcessConnectorCloud(serve: boolean): void {
     store: state.store,
     userDataPath,
     kind: serve ? 'serve' : 'desktop',
-    isFenced: isMainProcessCloudFenced
+    isFenced: isMainProcessCloudFenced,
+    loadSiteHooks: () => import('../../webhooks/site-hook-host')
   })
   // `roan serve` runs agents too, with its own offscreen browser or a paired desktop's.
   installGoogleSetupHostWatch(runtime, {

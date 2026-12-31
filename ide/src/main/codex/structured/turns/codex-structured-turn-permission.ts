@@ -13,6 +13,18 @@ import { readCodexAutoSandbox } from '../launch/codex-structured-auto-sandbox'
 import { codexStructuredPermissionPolicy } from '../../../../shared/agent-launch/permissions/codex-permission-policy'
 import type { CodexSandboxPolicy } from '../launch/codex-structured-sandbox-policy'
 
+export type CodexTurnPermissions = {
+  acquiredMode: AgentChatPermissionChoice
+  appliedMode?: AgentChatPermissionChoice
+  acquiredSandbox?: CodexSandboxPolicy
+  launchSandboxIntact: boolean
+  cwd: string
+  visualsFolder?: string
+  preparedMode?: AgentChatPermissionChoice
+  localAutoSandbox?: CodexSandboxPolicy
+  preparedAuto?: CodexSandboxPolicy
+}
+
 type PermissionHost = Pick<CodexSession, 'readOnly'> & {
   connection: Pick<CodexSession['connection'], 'request'>
   permissions?: CodexSession['permissions']
@@ -31,9 +43,13 @@ export async function prepareCodexTurnPermission(
   const auto =
     mode !== 'auto'
       ? undefined
-      : state.acquiredMode === 'auto' && state.launchSandboxIntact
-        ? state.acquiredSandbox
-        : await waitForPromiseWithSignal(readCodexAutoSandbox(session.connection, state), signal)
+      : (state.localAutoSandbox ??
+        (state.acquiredMode === 'auto' && state.launchSandboxIntact
+          ? state.acquiredSandbox
+          : await waitForPromiseWithSignal(
+              readCodexAutoSandbox(session.connection, state),
+              signal
+            )))
   signal?.throwIfAborted()
   state.preparedAuto = auto
   state.preparedMode = mode
@@ -126,7 +142,26 @@ export async function admitCodexTurnPermission(
   }
 }
 
-/** Codex applies a pick when its next turn starts. */
+/** Local pool tools can take a pick immediately. Native Codex takes it on turn/start. */
+export function applyCodexLocalToolPermission(
+  sessions: ReadonlyMap<string, CodexSession>
+): NonNullable<StructuredAgentSessionAdapter['applyPermissionMode']> {
+  return async ({ sessionId, fence, mode }) => {
+    const session = sessions.get(sessionId)
+    if (
+      !session?.connection.setLocalToolPermission ||
+      session.fence !== fence ||
+      session.ended ||
+      session.readOnly ||
+      !session.permissions
+    ) {
+      return
+    }
+    session.connection.setLocalToolPermission(mode)
+    session.permissions.appliedMode = mode
+  }
+}
+
 export function codexRunningPermissionMode(
   sessions: ReadonlyMap<string, CodexSession>
 ): NonNullable<StructuredAgentSessionAdapter['runningPermissionMode']> {

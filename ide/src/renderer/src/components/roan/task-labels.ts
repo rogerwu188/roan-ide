@@ -25,9 +25,7 @@ function clientLabel(task: RoanTask, t: typeof translate): string {
 
 export function taskOrigin(task: RoanTask, myName: string, t = translate): string {
   const name = typeof task.submitter === 'string' && task.submitter.trim()
-  const who = isMyTask(task, myName)
-    ? t('roan.taskMe', 'Me')
-    : name || t('roan.unknown', 'Unknown')
+  const who = isMyTask(task, myName) ? t('roan.taskMe', 'Me') : name || t('roan.unknown', 'Unknown')
   return [who, clientLabel(task, t)].join(' · ')
 }
 

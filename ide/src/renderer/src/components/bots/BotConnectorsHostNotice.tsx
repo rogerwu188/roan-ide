@@ -259,15 +259,11 @@ function ServerNotice({
   }
   const name = bot?.name ?? ''
   const lead = !bot
-    ? t(
-        'bots.host.notice.notReachingHost',
-        'Slack, Linear and GitHub aren’t reaching bots on {{host}}.',
-        {
-          host
-        }
-      )
+    ? t('bots.host.notice.notReachingHost', 'Linear and GitHub can’t reach bots on {{host}}.', {
+        host
+      })
     : botHasConnector(bot)
-      ? t('bots.host.notice.notReaching', 'Slack, Linear and GitHub aren’t reaching {{name}}.', {
+      ? t('bots.host.notice.notReaching', 'Linear and GitHub can’t reach {{name}}.', {
           name
         })
       : null
@@ -308,15 +304,21 @@ function ServerNotice({
           </>
         )
       case 'unreachable':
-        return line(t('bots.host.notice.unreachable', '{{host}} can’t reach ROAN IDE Cloud.', { host }))
+        return line(
+          t('bots.host.notice.unreachable', '{{host}} can’t reach ROAN IDE Cloud.', { host })
+        )
       case 'cant-save':
         return (
           <>
             {line(
-              t('bots.host.notice.cantSave', '{{host}} can’t save an ROAN IDE sign-in: {{reason}}', {
-                host,
-                reason: state.reason
-              })
+              t(
+                'bots.host.notice.cantSave',
+                '{{host}} can’t save an ROAN IDE sign-in: {{reason}}',
+                {
+                  host,
+                  reason: state.reason
+                }
+              )
             )}
             <p>
               {t(
@@ -332,10 +334,14 @@ function ServerNotice({
           <>
             {line(
               state.email
-                ? t('bots.host.notice.lapsed', '{{host}}’s ROAN IDE sign-in for {{email}} changed.', {
-                    host,
-                    email: state.email
-                  })
+                ? t(
+                    'bots.host.notice.lapsed',
+                    '{{host}}’s ROAN IDE sign-in for {{email}} changed.',
+                    {
+                      host,
+                      email: state.email
+                    }
+                  )
                 : t('bots.host.notice.lapsedNoEmail', '{{host}}’s ROAN IDE sign-in changed.', {
                     host
                   })
@@ -350,7 +356,9 @@ function ServerNotice({
               ? line(
                   joinSentences(
                     [
-                      t('bots.host.notice.signedOut', '{{host}} is signed out of ROAN IDE.', { host }),
+                      t('bots.host.notice.signedOut', '{{host}} is signed out of ROAN IDE.', {
+                        host
+                      }),
                       state.linkedTo?.email === null
                         ? t(
                             'bots.host.notice.linksBelongElsewhere',
@@ -370,7 +378,7 @@ function ServerNotice({
               : line(
                   t(
                     'bots.host.notice.signedOutFirst',
-                    '{{host}} is signed out of ROAN IDE, so {{name}} can’t use Slack, Linear or GitHub yet.',
+                    '{{host}} is signed out of ROAN IDE, so {{name}} can’t use Linear or GitHub yet.',
                     { host, name }
                   )
                 )}

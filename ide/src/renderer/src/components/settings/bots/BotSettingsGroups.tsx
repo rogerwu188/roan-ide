@@ -1,5 +1,3 @@
-// Settings › Bots below the switches: each ROAN IDE account's Slack, Linear and GitHub once, then each
-// computer's own group (its Enable switch, connectors, Google and Composio key).
 import React, { useSyncExternalStore } from 'react'
 import { ChevronRight, Laptop, Server, UserRound } from 'lucide-react'
 import {
@@ -12,15 +10,8 @@ import { BotHostSignInNotice } from '@/components/bots/BotConnectorsHostNotice'
 import { ComposioKeyControl } from '@/components/bots/composio/ComposioKeyControl'
 import { useComposioEventsHolder } from '@/components/bots/composio/composio-key-client'
 import { selectExecutionHostDisplayLabel } from '@/runtime/hosts/display/execution-host-display-label'
-import { DiscordAccountSettings } from '@/components/bots/discord/DiscordAccountSettings'
 import { GitHubAccountSettings } from '@/components/bots/github/GitHubAccountSettings'
-import { GoogleAccountSettings } from '@/components/bots/google/GoogleAccountSettings'
-import { useGoogleHost } from '@/components/bots/google/google-connect-client'
 import { LinearAccountSettings } from '@/components/bots/linear/LinearAccountSettings'
-import {
-  slackWorkspaces,
-  SlackWorkspacesSettings
-} from '@/components/bots/slack/SlackWorkspacesSettings'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { translate } from '@/i18n/i18n'
@@ -29,7 +20,6 @@ import { useHostBots } from '@/lib/bot-catalog'
 import { useBotHostRoanAccount } from '@/lib/bot-host-roan-account'
 import { useBotHostNeedsBot } from '@/lib/bot-host-page'
 import { botHostNeedsBotMessage } from '@/components/bots/bot-host-copy'
-import { botHostTarget } from '@/lib/bot-hosts'
 import { useAppStore } from '@/store'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import type { Bot } from '../../../../../shared/bot-types'
@@ -102,7 +92,7 @@ function SettingsGroup({
   )
 }
 
-/** An ROAN IDE account's Slack workspaces, Linear and GitHub, answered by one computer on it. */
+/** An ROAN IDE account's Linear and GitHub, answered by one computer on it. */
 export function BotAccountGroup({ account }: { account: BotSettingsAccount }): React.JSX.Element {
   const t = useTranslate()
   const computers = account.computers.join(', ')
@@ -118,47 +108,28 @@ export function BotAccountGroup({ account }: { account: BotSettingsAccount }): R
             : computers
       }
     >
-      <SlackWorkspacesSettings
-        hostId={account.hostId}
-        botHostIds={account.hostIds}
-        account={account.email}
-      />
       <LinearAccountSettings hostId={account.hostId} hostName={account.hostName} />
-      <DiscordAccountSettings
-        hostId={account.hostId}
-        botHostIds={account.hostIds}
-        hostName={account.hostName}
-      />
       <GitHubAccountSettings hostId={account.hostId} hostName={account.hostName} />
     </SettingsGroup>
   )
 }
 
-function connectorSummary(
-  id: BotConnector['id'],
-  bots: readonly Bot[],
-  googleConnected: boolean
-): string {
+function connectorSummary(id: BotConnector['id'], bots: readonly Bot[]): string {
   if (id === 'discord' || id === 'telegram' || id === 'lark') {
     return botsLinkSummary(bots, id)
   }
   const connected =
     id === 'linear'
       ? bots.some((bot) => bot.linear)
-      : id === 'github'
-        ? bots.some((bot) => bot.github)
-        : id === 'google'
-          ? googleConnected
-          : slackWorkspaces(bots).length > 0
+      : id === 'github' && bots.some((bot) => bot.github)
   if (connected) {
     return translate('settings.bots.slackConnected', 'Connected')
   }
   const empty: Partial<Record<BotConnector['id'], string>> = {
     linear: translate('settings.bots.noLinearBots', 'No bots on Linear yet'),
-    github: translate('settings.bots.noGitHubBots', 'No bots on GitHub yet'),
-    google: translate('settings.bots.googleNotConnected', 'Not connected yet')
+    github: translate('settings.bots.noGitHubBots', 'No bots on GitHub yet')
   }
-  return empty[id] ?? translate('settings.bots.noSlackWorkspaces', 'No Slack workspaces yet')
+  return empty[id] ?? ''
 }
 
 /** Where people can reach one computer's bots, and why not when its server isn't signed in. */
@@ -166,8 +137,6 @@ function ComputerConnectors({ computer }: { computer: BotSettingsComputer }): Re
   const t = useTranslate()
   const bots = useHostBots(computer.hostId)
   const available = useBotConnectorAvailable(computer.hostId)
-  const google = useGoogleHost(botHostTarget(computer.hostId))
-  const googleConnected = google.status === 'ready' && google.google.accounts.length > 0
   return (
     <section className="space-y-3">
       <SettingsSubsectionHeader
@@ -196,7 +165,7 @@ function ComputerConnectors({ computer }: { computer: BotSettingsComputer }): Re
             <span className="min-w-0 flex-1">{connector.label}</span>
             <span className="text-xs text-muted-foreground">
               {available(connector)
-                ? connectorSummary(connector.id, bots, googleConnected)
+                ? connectorSummary(connector.id, bots)
                 : t('settings.bots.comingSoon', 'Coming soon')}
             </span>
           </li>
@@ -315,7 +284,6 @@ function LiveServerGroup({ computer }: { computer: BotSettingsComputer }): React
       <ComputerBots computer={computer} />
       <PairedHostServerAccessSwitches hostId={computer.hostId} />
       <ComputerConnectors computer={computer} />
-      <GoogleAccountSettings target={botHostTarget(computer.hostId)} />
       <ComposioKeySection
         computer={computer}
         description={t(
@@ -392,7 +360,7 @@ function LocalPairedServers(): React.JSX.Element | null {
   )
 }
 
-/** This computer's group: its connectors, Google and Composio key; its switch is at the top. */
+/** This computer's group: its connectors and Composio key; its switch is at the top. */
 function LocalGroup({ computer }: { computer: BotSettingsComputer }): React.JSX.Element {
   const t = useTranslate()
   const email = useAppStoreKey('roanProfileAuthStatus', (s) => s?.cloud?.email ?? null)
@@ -401,7 +369,6 @@ function LocalGroup({ computer }: { computer: BotSettingsComputer }): React.JSX.
       <ComputerBots computer={computer} />
       <LocalPairedServers />
       <ComputerConnectors computer={computer} />
-      <GoogleAccountSettings target={botHostTarget(computer.hostId)} />
       <ComposioKeySection
         computer={computer}
         description={t(

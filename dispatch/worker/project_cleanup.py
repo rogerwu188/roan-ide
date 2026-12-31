@@ -113,7 +113,7 @@ def published(policy, repo, head, branch, push):
     local = set(git(repo, "for-each-ref", "--contains", head, "--format=%(objectname)").splitlines())
     if head in tips or tips.intersection(local):
         return False
-    if policy.dry_run or not push or "HEAD" not in refs or not branch or branch in ("ar-release", "master", "main"):
+    if policy.dry_run or not push or "HEAD" not in refs or not branch or branch in ("release", "master", "main"):
         raise Keep("unknown", f"{Path(repo).name}: HEAD not on the remote and not safe to push")
     ref = "refs/heads/" + branch
     if any(line == f"ref: {ref}\tHEAD" for line in lines):

@@ -49,9 +49,10 @@ def _recipient(conn, site, project, target, *, strict=False):
 
 def system_notice(t):
     internal = not t.get("client_key_id") and not t.get("submitter_email")
-    return internal and (t.get("created_by") in ("disk-monitor", "lease-monitor", "receipts", "release-watch",
-                                                 "channel-budget", "model-monitor", "site-reminder")
-                         or (t.get("submitter") or "").startswith("release-watch@")
+    return internal and (t.get("created_by") in ("disk-monitor", "lease-monitor", "receipts", "release-monitor",
+                                                 "channel-budget", "model-monitor", "site-reminder",
+                                                 "letters-monitor", "upgrade-monitor", "capacity-monitor")
+                         or (t.get("submitter") or "").startswith("release-monitor@")
                          and (t.get("idempotency_key") or "").startswith("release-"))
 
 
@@ -371,8 +372,10 @@ def messages(user):
                        (SELECT line_id FROM merge_notices WHERE ticket_id=t.id AND kind IN
                           ('pending','overdue','review','failed','returned','handoff','unconfirmed','held')) notice_line,
                        EXISTS(SELECT 1 FROM merge_notices WHERE ticket_id=t.id AND kind='held') hold_notice,
-                       (SELECT title_en FROM merge_notices WHERE ticket_id=t.id) title_en,
-                       (SELECT prompt_en FROM merge_notices WHERE ticket_id=t.id) prompt_en {VISIBLE}
+                       COALESCE((SELECT title_en FROM merge_notices WHERE ticket_id=t.id),
+                                (SELECT title_en FROM letter_notices WHERE ticket_id=t.id)) title_en,
+                       COALESCE((SELECT prompt_en FROM merge_notices WHERE ticket_id=t.id),
+                                (SELECT prompt_en FROM letter_notices WHERE ticket_id=t.id)) prompt_en {VISIBLE}
                        AND d.member_id=? ORDER BY d.arrived""", mid)
     links = {}
     person = s.merge_approval.member(user)
@@ -406,6 +409,13 @@ def messages(user):
             if m.pop("awaiting") and m["state"] == "merged":
                 m["progress"], m["progress_en"] = s.merge_queue.WAITING
     s.merge_queue.inbox_display(rows)
+    # Show live queue status without storing a handoff or detaching the reply from its ticket.
+    answers = [r["ai_id"] for r in rows if r["ai_id"]]
+    waiting = {}
+    if answers:
+        jobs = s.db.all("""SELECT * FROM tasks WHERE id IN (SELECT value FROM json_each(?))
+                           AND status='queued' AND internal_job='answer'""", json.dumps(answers))
+        waiting = s.queue_view.views(s, jobs, user, summary=True)
     for row in rows:
         held = row.pop("hold_notice")
         if review := reviews.get(row.pop("notice_line")):
@@ -417,19 +427,24 @@ def messages(user):
                                          can_release=can_release and s.merge_auto.automatic(review))
             elif not held:
                 action = s.merge_approval.summary(review, person)
-                if action["can_approve"] or action["can_retry"]:
+                if action["can_approve"] or action["can_retry"] or action["can_backfill"] and action["can_renew"]:
                     row["review"] = action
         if row["attention"]:
             row["attention"], row["attention_en"] = json.loads(row["attention"])
+        elif waiting.get(row["ai_id"], {}).get("queue_reason") == "sandbox_unavailable":
+            row["attention"] = s.queue_view.TEXT["sandbox_unavailable"]
         row["links"] = links.get(row["id"], [])
         row["can_close"] = all(m["can_handle"] for m in row["links"] if m["state"] == "pending")
         row["display_name"] = s.db.project_display(row["project"])
+    if rows and user.get("role") == "admin" and user.get("via") == "session":
+        s.ide_feedback.enrich(s, rows, mid)
     system = [r for r in rows if r["system"]]
     if s._admin_role(user):
         system.extend(item for item in s.cloud_space.admin_notices(s.db, mid)
                       if site_reset.visible_time(s.db, item["arrived"]))
     return {"items": [r for r in rows if not r["system"]], "system": system,
-            "preferences": preferences(mid), "member_id": mid}
+            "preferences": preferences(mid), "member_id": mid,
+            **s.letters.listed(user, mid, {r["id"] for r in rows})}
 
 
 class Settings(BaseModel):

@@ -1,7 +1,9 @@
-import { memo, Suspense, useCallback, useRef, useState } from 'react'
+import { roanUi } from '@/components/roan/roan-ui-state'
+import { onWorkspaceActivation } from '@/lib/workspace/activation/workspace-activation-signal'
+import { memo, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { useTranslate } from '@/i18n/use-translate'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { subscribeAppStoreKeys, useAppStoreKey } from '@/store/use-app-store-keys'
 import { usePluginViewCaptureStore } from '@/store/plugins/capture/plugin-view-capture'
 import { pendingCreationOpensNativeChat } from '@/lib/workspace/creation/pending-worktree-creation'
 import { showsFloatingRightSidebarToggle } from '@/components/right-sidebar/visibility/right-sidebar-visibility'
@@ -133,6 +135,8 @@ export function AppWorkspaceShell(props: {
   layout: AppChromeLayout
   floatingWorkspace: FloatingWorkspacePanelState
 }): React.JSX.Element {
+  useEffect(() => onWorkspaceActivation(roanUi.closePanel), [])
+  useEffect(() => subscribeAppStoreKeys(['activeView'], roanUi.closePanel), [])
   const t = useTranslate()
   const { layout, floatingWorkspace } = props
   const titlebarLeftControls = <TitlebarLeftControls layout={layout} />

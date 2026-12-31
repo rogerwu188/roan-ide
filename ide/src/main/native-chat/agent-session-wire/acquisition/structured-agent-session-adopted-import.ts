@@ -1,3 +1,4 @@
+import { isRoanJournalSessionPath } from '../../../../shared/ai-vault/session-display/roan-journal-session-path'
 import type { JournalForkInstall } from '../../agent-session-journal/journal-fork-stages'
 import type { AgentSessionRecordStore } from '../../../runtime/agent-session/records/agent-session-record-store'
 import {
@@ -72,6 +73,21 @@ async function readAdoptedTranscript(
     throw agentSessionRefusalError('agent_session_identity_required', {
       reason: 'transcriptNotFound'
     })
+  }
+  if (isRoanJournalSessionPath(adopt.transcriptPath)) {
+    const { readOrcaItems } = await import('../../../roan/live/orca-history')
+    const items = readOrcaItems(
+      adopt.transcriptPath,
+      params.agent,
+      adopt.providerHandle.nativeId,
+      signal
+    )
+    if (!items) {
+      throw agentSessionRefusalError('agent_session_identity_required', {
+        reason: 'transcriptUnreadable'
+      })
+    }
+    return items
   }
   const prepared = await prepareLegacyTranscriptImport({
     agent: params.agent,

@@ -61,6 +61,17 @@ MCP `update_inbox_branch` 接受 `branch`、`message`、`files` 和可选的 `ba
 
 系统只做快进推送。远端同时更新时，系统将本次改动变基到最新提交，最多重试 3 次。冲突返回 `INBOX_CONFLICT`，请基于最新内容处理冲突后重新提交。成功返回 `branch`、`commit_sha`、`changed`，发生推送时还返回 `retries`。
 
+### 自动处理来信
+
+在项目设置中打开「自动处理来信」，或向 `PATCH /v1/projects/{name}/prefs` 提交 `{"auto_letters":true}`。仅 `example-team` 默认打开，其他项目默认关闭。
+
+- **收信**：发给该项目的收件单（`kind=inbox`）自动进入处理。配置了 `inbox` 信箱分支的项目，每分钟另读取一次 `LETTERS.md` 和 `REQUESTS.md`，每封新信建一张收件单。同一编号的内容有改动时追加到原单，原文删除不影响已收的单。系统通知不进入处理。
+- **处理**：每封信派一张处理单。询问类直接答复，故障类修复后按项目的合并发布规则处理。涉及花钱、停机器、删数据、密钥和对客户承诺的事项不执行，列出选项后转项目负责人决定。处理失败时换一台机器重试一次，仍失败则转项目负责人并写明原因。
+- **答复**：写入收件单。Git 来信同时写回 `REPLIES.md` 或 `REQUESTS.md`。
+- **提醒**：收到 10 分钟仍未开始处理，或 60 分钟仍无答复，提醒项目负责人。
+
+`GET /v1/me/inbox` 的 `letters` 返回本人发出和所负责项目收到的来信，`state` 为 `received`、`working`、`answered` 或 `lead`（等负责人决定），`overdue` 表示超时未答复，`letters_overdue` 为所负责项目的超时数量。
+
 ## 安全策略与管理接口
 
 管理员在「安全与访问 › 安全策略」（`/admin#security/policy`）查看两项独立设置。

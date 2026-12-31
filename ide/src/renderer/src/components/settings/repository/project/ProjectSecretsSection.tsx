@@ -1,3 +1,4 @@
+import { roanSitePage } from '@/components/roan/roan-auth-state'
 import { useMemo, useRef, useState } from 'react'
 import { ExternalLink, KeyRound, Plus, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
@@ -26,8 +27,6 @@ import {
 } from './ProjectSecretBindingDialog'
 import { ProjectSecretRow } from './ProjectSecretRow'
 import { useProjectSecretsState } from './use-project-secrets-state'
-
-const SECRETS_DOCS_URL = 'https://agents.roan.example.com/v1/ide/downloads'
 
 type ProjectSecretsSectionProps = {
   project: Project | null
@@ -207,7 +206,7 @@ export function ProjectSecretsSection({
             ) : null}
             <button
               type="button"
-              onClick={() => void openSystemHttpLink(SECRETS_DOCS_URL)}
+              onClick={() => void openSystemHttpLink(roanSitePage())}
               className="inline-flex items-center gap-0.5 text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground"
             >
               {t('settings.project.secrets.docsLink', 'Docs')}

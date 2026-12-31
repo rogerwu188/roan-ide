@@ -259,7 +259,7 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
                              controller.error(400, "CONTROLLER_INVALID"))
             bound = controller.restricted(ops, user)
             if bound:
-                _call(controller.deny_tool, ops, user, bound)
+                _call(controller.deny_tool, ops, user, bound, name)
             submits = name in ("submit_task", "append_task", "generate_image", "generate_video", "run_automation")
             if submits:
                 entry_access.task_call(append=name == "append_task")
@@ -411,7 +411,7 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
         By default a failed or cancelled parent without a delivery does not block the next coding turn.
         when_busy=wait waits for the parent to finish, even if it delivers no code.
         A continuation without base_ref starts from the commit its parent delivered (else the nearest delivered
-        ancestor); an explicit base_ref is used as given. For independent repair pass false and explicitly set base_ref to ar-release or a full SHA. Untyped turns inherit
+        ancestor); an explicit base_ref is used as given. For independent repair pass false and explicitly set base_ref to release or a full SHA. Untyped turns inherit
         the parent change requirement. A new explicit SHA defaults to independent recovery.
         require_changes: defaults to true for explicit coding with repo and push. Set false for review or no-op.
         push: true selects the task branch. A branch name selects a specific target. The worker also
@@ -882,8 +882,9 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
     @mcp.tool()
     def list_merge_requests(project: str, state: str = "pending", limit: int = 50) -> dict:
         """项目负责人（及管理员）用：列出该项目的待合并记录，按完成时间从早到晚。state: pending（默认，待合并）|
-        merged | returned | void | all。每条含 task_id、title、submitter（派单人）、by_lead（是否负责人自己派的）、
-        repo、base_ref、base_commit、branch、commit_sha、finished_at、tests（执行器测试结论摘要，可空）、state、
+        merged | returned（已退回，不算待合并，新退回的在前）| void | all。每条含 task_id、title、submitter（派单人）、by_lead（是否负责人自己派的）、
+        repo、base_ref、base_commit、branch、commit_sha、finished_at、tests（执行器测试结论摘要，可空）、
+        failed_tests（最近一次合并没过的测试、报错和机器，没有时不带）、state、
         new_commits（有新提交）、overdue（有人请求合并、超过 30 分钟没有结果，排在最前）、inbox_requests（收件单编号、派单人留言及是否要求发布）。
         项目绑定的负责人会话可查转交给自己的记录。按 notice_id 核对合并提醒。收到 release_instruction 时，
         只核对 state=merged 且 awaiting_release=true 的对应交付及 merged_commit，不要再次合并。
@@ -899,7 +900,8 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
         不需要合并）。转交的请求用当前 task_id，负责人会话回填合并须提供核实的完整源提交号 expected_commit
         和合并后完整提交号 merged_commit。明确要求发布且实际发布成功才传 published=true。没过的测试在最新主分支上
         单独跑同一条，主分支也不过的算原有失败，不挡合并，在 note 写「主分支原有失败 N 条，未新增」。冲突无法解决、
-        有新增失败或提交号不符时直接退回，逐条说明原因。退回后同一派单人修好重交，系统自动按原请求重新请求。同一结果重复调用是幂等的（changed=false）。错误码：
+        有新增失败或提交号不符时直接退回，逐条说明原因。退回后同一派单人修好重交，系统自动按原请求重新请求。已退回的记录可以补填 merged 或 void，会留操作记录；
+        代码已在目标分支上的由系统自动改为 merged。同一结果重复调用是幂等的（changed=false）。错误码：
         403 MERGE_LEAD_REQUIRED、404 MERGE_REQUEST_NOT_FOUND、400 BAD_STATE / NOTE_REQUIRED / BAD_COMMIT。"""
         return _call(merge_queue.op_resolve, CURRENT_USER.get(), task_id, state, note, merged_commit,
                      expected_commit, published)
@@ -921,7 +923,10 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
             return await controller.invoke(ops, CURRENT_USER.get() or {}, project, tool, body)
         except HTTPException as exc:
             entry_access.error(exc.detail["error_code"], tool_status=exc.status_code)
-            raise ToolError(f"{exc.status_code} {json.dumps(exc.detail, ensure_ascii=False)}") from None
+            detail = exc.detail
+            if detail["error_code"] == "CONTROLLER_STALE":
+                detail = detail | {"next_tool": "get_project_brief"}
+            raise ToolError(f"{exc.status_code} {json.dumps(detail, ensure_ascii=False)}") from None
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     async def get_controller(project: str) -> dict:
@@ -942,10 +947,13 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
         return await controller_call("take_controller", project, **body)
 
     @mcp.tool()
-    async def renew_controller(project: str, session_id: str, sequence: StrictInt) -> dict:
+    async def renew_controller(project: str, session_id: str, sequence: StrictInt,
+                               quota_exhausted: StrictBool = False) -> dict:
         """接手后每隔时限的三分之一报到。序号失效立即停止，读取交接说明。
-        Renew before the deadline. On CONTROLLER_STALE stop and call get_project_brief."""
-        return await controller_call("renew_controller", project, session_id=session_id, sequence=sequence)
+        Renew before the deadline. Report quota_exhausted only on confirmed exhaustion.
+        On CONTROLLER_STALE stop and call get_project_brief."""
+        return await controller_call("renew_controller", project, session_id=session_id, sequence=sequence,
+                                     quota_exhausted=quota_exhausted)
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     async def get_project_brief(project: str) -> dict:
@@ -962,7 +970,7 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
 
     @mcp.tool()
     async def controller_action(project: str, session_id: str, sequence: StrictInt, action: str, arguments: dict) -> dict:
-        """接手后用此工具查单、派单、追加和发收件单。仅自动合并发布项目可请求和回填。其余事项记入等用户决定。
+        """接手后用此工具查单、派单、追加和发收件单。仅自动合并发布项目可请求和回填。其余事项记入等负责人处理。
         After takeover use list_tasks(status?,limit?), get_task_status/get_task_result(task_id),
         submit_task(prompt,title?,adapter?,task_type?,priority?,continue_from?,idempotency_key?),
         append_task(task_id,prompt), send_ticket(target,prompt), list_merge_requests({}),

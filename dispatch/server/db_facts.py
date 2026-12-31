@@ -26,6 +26,7 @@ class Facts:
         self.clock, self.changed, self.all_changed = 0, {}, 0
         self.dirty, self.dirty_all, self.stale_schema = set(), False, False
         self.outside, self.looked = None, 0.0
+        self.on_change = {}   # committed table -> refresh a snapshot while still holding the writer lock
 
     def ready(self):
         """Once the tables exist. Until then nothing is kept. Holds the connection's lock."""
@@ -86,9 +87,13 @@ class Facts:
             for table in self.dirty:
                 self.changed[table] = clock
             self.clock = clock
+            changed = self.dirty
             self.dirty, self.dirty_all = set(), False
             if self.stale_schema:
                 self.ready()
+            for table, refresh in self.on_change.items():
+                if table in changed:
+                    refresh()
 
     def rolled_back(self):
         self.dirty, self.dirty_all, self.stale_schema = set(), False, False

@@ -62,8 +62,11 @@ def local_site(primary):
 
 
 def activate(primary, code, hostname, version):
-    if not mirror_storage.uses_site_link() or hostname != config.get("AGENT_RUNTIME_PUBLIC_HOST"):
+    if not config.self_managed() or mirror_storage.moved_site() or hostname != config.get("AGENT_RUNTIME_PUBLIC_HOST"):
         raise ValueError("check site mode and hostname")
+    if config.get("AGENT_RUNTIME_SITE_LINK_FILE"):
+        # A second key would retire the installer's key, which installation() keeps reading.
+        raise ValueError("use the installer to activate this site")
     key = Ed25519PrivateKey.generate()
     message = dict(code=code, hostname=hostname, version=version,
                    public_key=base64.b64encode(key.public_key().public_bytes_raw()).decode())
@@ -92,9 +95,12 @@ def activate(primary, code, hostname, version):
     return data
 
 
+
+
 def bind(db, primary):
     global _active
     _active = db.plan.link = None
+    mirror_storage._hosted_env = None
     db.plan.remote = mirror_storage.uses_site_link()
     if db.settlement_site and config.self_managed() and not db.plan.remote:
         from server import site_amounts
@@ -124,7 +130,8 @@ class Client:
         self.reports = Reports()
         self.url = endpoint(primary)
         self.version = releases.installed(Path(__file__).resolve().parents[1]) or ""
-        if config.get("AGENT_RUNTIME_SITE_LINK_FILE"):
+        self.hosted = mirror_storage.remote_hosted()
+        if not self.hosted and config.get("AGENT_RUNTIME_SITE_LINK_FILE"):
             pem = Path(config.get("AGENT_RUNTIME_SITE_LINK_KEY")).read_bytes()
             self.key = serialization.load_pem_private_key(pem, password=None)
             if not isinstance(self.key, Ed25519PrivateKey):
@@ -194,7 +201,7 @@ class Client:
         if message.get("op") == "site_plan" and self.version:
             message = dict(message, version=self.version)
         try:
-            op = wire.validate(message)
+            op = wire.validate(message, hosted=self.hosted)
         except (AttributeError, TypeError, KeyError, ArithmeticError, RecursionError) as exc:
             raise ValueError("invalid site message") from exc
         body = json.dumps(message, separators=(",", ":"), allow_nan=False).encode()
@@ -202,10 +209,12 @@ class Client:
             raise ValueError("site message too large")
         path = wire.BASE + "exchange"
         try:
-            with httpx.Client(trust_env=False, timeout=wait) as https:
+            from server.site_models import private_transport
+            with private_transport(), httpx.Client(trust_env=False, timeout=wait) as https:
                 headers = self.headers("POST", path, body)
                 start, sent = time.monotonic_ns(), time.time_ns()
-                self.reports.record(body)
+                if not self.hosted:
+                    self.reports.record(body)
                 response = https.post(self.url + path, headers=headers, content=body)
                 received, elapsed = time.time_ns(), time.monotonic_ns() - start
         except httpx.HTTPError:
@@ -242,8 +251,10 @@ class Client:
         """Reader interface used by the existing plan and policy update loops."""
         path = wire.BASE + "watch"
         try:
-            async with httpx.AsyncClient(trust_env=False, timeout=53) as https:
-                response = await https.get(self.url + path, headers=self.headers("GET", path, b""))
+            from server.site_models import private_transport
+            with private_transport():
+                async with httpx.AsyncClient(trust_env=False, timeout=53) as https:
+                    response = await https.get(self.url + path, headers=self.headers("GET", path, b""))
             await asyncio.to_thread(self.check, response)
         except (httpx.HTTPError, OSError, ValueError):
             await asyncio.sleep(2)

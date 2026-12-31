@@ -57,7 +57,7 @@ export function structuredChatUnavailableText(reason?: string): string {
     : reason === 'remote'
       ? translate(
           'components.native-chat.explicitChatSsh',
-          'Chat is unavailable over SSH. Start a conversation in the ROAN compute pool.'
+          'Chat is not available over SSH. Open the agent in a terminal instead.'
         )
       : reason === 'windows'
         ? translate(

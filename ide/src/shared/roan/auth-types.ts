@@ -1,4 +1,8 @@
+import type { PoolChatSupport } from './pool-selection'
+
 export type RoanMe = {
+  live_v1?: boolean
+  task_v1?: boolean
   name?: string
   role?: string
   via?: string
@@ -8,7 +12,11 @@ export type RoanMe = {
   [key: string]: unknown
 }
 
+export type RoanAccount = { owner: string; baseUrl: string; email: string; siteName?: string }
+
 export type RoanAuthStatus = {
+  siteName?: string
+  accounts?: RoanAccount[]
   localExecutionEnabled?: boolean
   roanPoolClaudeEnabled?: boolean
   roanPoolCodexEnabled?: boolean
@@ -18,6 +26,8 @@ export type RoanAuthStatus = {
   baseUrl: string
   me: RoanMe | null
   reviewOwner?: string
+  /** Only for resuming a pending sign-in. Null means this installation has no prior site. */
+  resumeOwner?: string | null
   errorCode?: string
   errorMsg?: string
 }
@@ -70,11 +80,28 @@ export type RoanWebAuthStartResult = {
   expiresIn?: number
 } & RoanActionResult
 
+export type RoanSite = { url: string; name: string }
+export type RoanSiteLookup =
+  | { kind: 'found'; sites: RoanSite[]; preferred?: string }
+  | { kind: 'invalid' | 'limited' | 'manual' }
+
+export type LiveWait = { id: string; reason: string }
+
 export type RoanAuthApi = {
+  consumeLoginSite(): Promise<string | null>
+  onLoginSuggested(listener: () => void): () => void
+  switchAccount(owner: string): Promise<RoanActionResult>
+  findSites(email: string): Promise<RoanSiteLookup>
+  watchLiveWait(sessionId: string, listener: (wait: LiveWait | null) => void): () => void
+  stopLiveWait(sessionId: string, id: string): Promise<void>
   getAuthStatus(): Promise<RoanAuthStatus>
+  getPoolChatSupport(): Promise<PoolChatSupport>
   logout(): Promise<RoanActionResult>
   /** 网页授权：打开调度中心 /connect/ide，监听 roan://auth 与本机回环回调。 */
-  startWebAuth(baseUrl?: string, options?: { loopback?: boolean }): Promise<RoanWebAuthStartResult>
+  startWebAuth(
+    baseUrl?: string,
+    options?: { loopback?: boolean; email?: string }
+  ): Promise<RoanWebAuthStartResult>
   cancelWebAuth(): Promise<RoanActionResult>
   consumeWebAuthResult(): Promise<RoanWebAuthResult | null>
   onWebAuthResult(listener: (result: RoanWebAuthResult) => void): () => void

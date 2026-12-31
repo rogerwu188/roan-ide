@@ -80,7 +80,10 @@ export class RuntimeSkillCommands
           publishVersion: (input) => cloud.publishVersion(input),
           createShare: (packageId, input) => cloud.createShare(packageId, input)
         },
-        { installStateDirectory: join(this.userDataPath(), 'skill-installs') }
+        {
+          session: cloud.session,
+          installStateDirectory: join(this.userDataPath(), 'skill-installs')
+        }
       )
       let preparationId: string | null = null
       const cancel = () => {

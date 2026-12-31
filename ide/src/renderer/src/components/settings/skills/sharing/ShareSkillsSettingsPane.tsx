@@ -1,12 +1,12 @@
+import { useRoanAuth, roanAuthIsConnected } from '@/components/roan/roan-auth-state'
+import { signInForSharing } from '@/components/roan/sharing-auth'
 import { ArrowRight, BookOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useRoanProfileAuthStatusRefresh } from '@/components/roan-profiles/use-roan-profile-auth-status-refresh'
 import { useTranslate } from '@/i18n/use-translate'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { SettingsSwitchRow } from '../../form-controls/SettingsFormControls'
 import { SettingsGroup } from '../../section-layout/SettingsGroup'
-import { RoanSignInButton, RoanSignInWaitNotice } from '../../../roan-profiles/RoanSignInProgress'
 import type { SettingsHostScope } from '../../host-scope/settings-host-scope'
 import {
   getHostSettingUnsupportedNote,
@@ -29,8 +29,8 @@ export function ShareSkillsSettingsPane({
   const openSkillsSharedLinks = appStoreActions.openSkillsSharedLinks
   const settings = useAppStoreKey('settings')
   const updateSettings = appStoreActions.updateSettings
-  const authStatus = useAppStoreKey('roanProfileAuthStatus')
-  const signedIn = authStatus?.state === 'connected'
+  const { status: authStatus } = useRoanAuth()
+  const signedIn = roanAuthIsConnected(authStatus)
   const isWebClient = isWebClientLocation()
   const hostLabel = usePickedSettingsHostName() ?? getLocalExecutionHostLabel()
   // The host that runs an agent or the CLI checks its own switch, so the row edits that host's.
@@ -81,8 +81,6 @@ export function ShareSkillsSettingsPane({
       'Let commands publish explicitly named installed skills. Skill folders can contain scripts, configuration, or secrets, so this is off by default.'
     )
   }
-
-  useRoanProfileAuthStatusRefresh()
 
   const steps: HowToStep[] = [
     {
@@ -170,18 +168,17 @@ export function ShareSkillsSettingsPane({
                     )
                   : t(
                       'auto.components.settings.shareSkills.signInDescription',
-                      'Use your ROAN IDE account to publish bundles and manage their links. Recipients do not need an account.'
+                      'Sign in to ROAN OS to share skills and manage links.'
                     )}
               </p>
             </div>
             {!isWebClient ? (
-              <RoanSignInButton size="sm" disabled={authStatus?.configured !== true}>
-                {authStatus?.state === 'reconnect-required'
+              <Button size="sm" onClick={() => void signInForSharing()}>
+                {authStatus?.configured === true
                   ? t('auto.components.settings.shareSkills.signInAgain', 'Sign in again')
-                  : t('auto.components.settings.shareSkills.signIn', 'Sign in to ROAN IDE')}
-              </RoanSignInButton>
+                  : t('auto.components.settings.shareSkills.signIn', 'Sign in to ROAN OS')}
+              </Button>
             ) : null}
-            {!isWebClient ? <RoanSignInWaitNotice className="basis-full" /> : null}
           </section>
         ) : null}
 

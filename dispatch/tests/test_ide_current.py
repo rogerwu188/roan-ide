@@ -39,11 +39,11 @@ def client(monkeypatch, tmp_path):
 
 
 def test_current_versions_per_platform():
-    assert (MAC_VERSION, WIN_VERSION) == ("0.1.24", "0.1.24")
-    assert CURRENT_VERSION == "0.1.24"  # the newer of the two
+    assert (MAC_VERSION, WIN_VERSION) == ("0.1.33", "0.1.33")
+    assert CURRENT_VERSION == "0.1.33"  # the newer of the two
 
 
-@pytest.mark.parametrize("old", ["0.1.23", "0.1.21", "0.1.20", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.0.9"])  # 发布前的 0.1.6、更早的主站 0.1.5、0.1.4、samplesite 镜像 0.1.3
+@pytest.mark.parametrize("old", ["0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.0.9"])  # 发布前的 0.1.6、更早的主站 0.1.5、0.1.4、samplesite 镜像 0.1.3
 def test_older_official_follows_current(old):
     cfg = official(old, version=old, note="keep-me")
     cfg["mac"]["sha"] = "synthetic"
@@ -63,9 +63,9 @@ def test_without_version_fields_only_links_move():
 
 
 def _bad_configs():
-    yield "equal", official("0.1.24")
+    yield "equal", official("0.1.33")
     yield "already-split", {"mac": official("0.1.7")["mac"], "win": official("0.1.8")["win"]}
-    yield "higher", official("0.1.25")
+    yield "higher", official("0.1.34")
     yield "higher-major", official("1.0.0")
     yield "empty", {}
     yield "not-dict", ["x"]
@@ -105,7 +105,7 @@ def test_everything_else_unchanged(name, cfg):
     assert ide_current.follow_current(cfg) == before
 
 
-@pytest.mark.parametrize("old", ["0.1.23", "0.1.21", "0.1.20", "0.1.8", "0.1.7", "0.1.6", "0.1.4", "0.1.3"])
+@pytest.mark.parametrize("old", ["0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.8", "0.1.7", "0.1.6", "0.1.4", "0.1.3"])
 @pytest.mark.parametrize("host", ["agents.example", "samplesite.example"])
 def test_scheduler_json_html_and_connect_line(client, monkeypatch, old, host):
     monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(official(old)))
@@ -120,7 +120,7 @@ def test_scheduler_json_html_and_connect_line(client, monkeypatch, old, host):
     assert CUR["win"]["url"] in line and CUR["mac"]["url"] in line and f"{old}-win" not in line
 
 
-@pytest.mark.parametrize("old", ["0.1.23", "0.1.21", "0.1.20", "0.1.4"])
+@pytest.mark.parametrize("old", ["0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.4"])
 def test_official_site(client, monkeypatch, old):
     monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(official(old)))
     page = client.get("/", headers={"Host": "ide.roan.example.com"}).text
@@ -128,7 +128,7 @@ def test_official_site(client, monkeypatch, old):
     assert f"下载 {MAC_VERSION}" in page and f"下载 {WIN_VERSION}" in page and old not in page
 
 
-@pytest.mark.parametrize("cfg", [official("0.1.25"), {"mac": {"url": "https://dl.example/a.dmg", "version": "0.1.3"},
+@pytest.mark.parametrize("cfg", [official("0.1.34"), {"mac": {"url": "https://dl.example/a.dmg", "version": "0.1.3"},
                                                       "win": {"url": "https://dl.example/w.exe", "version": "0.1.3"}}])
 def test_custom_or_newer_served_as_configured(client, monkeypatch, cfg):
     monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(cfg))

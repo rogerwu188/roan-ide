@@ -42,7 +42,7 @@ export function createReadOwner(
     canTrim: () => !disposed && !parked && historyReaders.size === 0
   })
   const { getWorkingSnapshot, trimUnusedHistory } = store
-  const { beginStaging, releaseStaging, apply } = createReadOwnerStaging({
+  const { beginStaging, releaseStaging, beginSend, apply } = createReadOwnerStaging({
     sessionId,
     store,
     flushPending: () => transport.flushPending()
@@ -174,7 +174,7 @@ export function createReadOwner(
         () => ({ issue: () => {}, settle: () => {} }),
         (c) => c.trackSend(id),
         () => {
-          releaseStaging(true)
+          beginSend()
           return activity.trackSend(id)
         }
       ),

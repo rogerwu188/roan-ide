@@ -1,4 +1,3 @@
-import { translate } from '@/i18n/i18n'
 import React, { useCallback, useRef, useState } from 'react'
 import { FolderOpen, Globe, Plus, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
@@ -30,7 +29,7 @@ const ACTION_ITEMS: readonly {
   {
     action: 'browse',
     Icon: FolderOpen,
-    label: () => translate('roan.openLocalFolder', 'Open local folder…'),
+    label: (t) => t('auto.components.sidebar.AddProjectMenu.browseFolder', 'Browse folder…'),
     showShortcut: true
   },
   {
@@ -41,7 +40,8 @@ const ACTION_ITEMS: readonly {
   {
     action: 'create',
     Icon: Plus,
-    label: () => translate('roan.newLocalFolder', 'New local folder…')
+    label: (t) =>
+      t('auto.components.sidebar.AddProjectMenu.createNewProject', 'Create new project…')
   }
 ]
 
@@ -142,7 +142,7 @@ export function AddProjectMenuOpenContent({
         )}
       >
         <span className="shrink-0 text-2xs font-semibold text-muted-foreground select-none">
-          {t('roan.workspaceFolder', 'Workspace folder')}
+          {t('auto.components.sidebar.SidebarHeader.addProject', 'Add project')}
         </span>
         <AddProjectHostSubmenu
           hostSelection={hostSelection}

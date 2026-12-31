@@ -67,6 +67,7 @@ export function WebhookKeyFields({
   disabled: boolean
 }): React.JSX.Element {
   const t = useTranslate()
+  const site = summary.url.endsWith('/v1/hooks')
   const keyControls = useWebhookKey({ target, hookId: summary.hookId, botName })
   const { revealed, busy } = keyControls
   const copyLabel = t('bots.webhooks.copy', 'Copy')
@@ -103,9 +104,11 @@ export function WebhookKeyFields({
           {revealed ? revealed.url : `${summary.url}/${MASK}`}
         </WebhookField>
       ) : null}
-      {headerKey ? (
+      {headerKey && (!site || summary.adapter !== 'linear') ? (
         <WebhookField
-          label={t('bots.webhooks.headerKey', 'Header key')}
+          label={
+            site ? t('siteHook.key', 'Signing key') : t('bots.webhooks.headerKey', 'Header key')
+          }
           mono
           actions={
             <Button
@@ -119,7 +122,7 @@ export function WebhookKeyFields({
             </Button>
           }
         >
-          {`${BEARER_HEADER} ${revealed ? revealed.key : MASK}`}
+          {site ? (revealed?.key ?? MASK) : `${BEARER_HEADER} ${revealed ? revealed.key : MASK}`}
         </WebhookField>
       ) : null}
     </>

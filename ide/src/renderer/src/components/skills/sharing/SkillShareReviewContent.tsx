@@ -82,12 +82,9 @@ function SkillShareAccessSummary({
       {hasCloudAccount
         ? t(
             'auto.components.skills.share.accessSummaryPlain',
-            'Unlisted link — anyone with it can install this.'
+            'Anyone with the link can install these skills.'
           )
-        : t(
-            'auto.components.skills.SkillShareReviewContent.c15d90c10b',
-            'A connected ROAN IDE Cloud account is required.'
-          )}
+        : t('auto.components.skills.SkillShareReviewContent.c15d90c10b', 'Sign in to ROAN OS')}
     </p>
   )
 }

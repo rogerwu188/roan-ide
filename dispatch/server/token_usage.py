@@ -220,8 +220,14 @@ def lease_parts(conn, t, live_account=None, *, fallback=True, meters=None, throu
     codex_events = []
 
     gateway = None
+    setup_only = False
 
     def finish_part():
+        # The scheduler returned this handshake before dispatching user input.
+        # Preserve any actual counters or provider receipts even in that case.
+        if setup_only and not gateway and not current and not (meter and meter.entries):
+            codex_events.clear()
+            return
         if gateway:
             # One ledger part per channel used by this lease. Ignore CLI rollups,
             # retained results and backfill: only provider receipts are authoritative.
@@ -234,6 +240,8 @@ def lease_parts(conn, t, live_account=None, *, fallback=True, meters=None, throu
                 factor = (entry or {}).get("site_factor", "0")
                 key = row["platform"], row["channel"], factor
                 groups.setdefault(key, []).append((row["receipt"], row["counters"], entry))
+            if setup_only and not groups:
+                return
             for (name, _, factor), records in (groups or {(gateway["platform"], None, "0"): []}).items():
                 turns = [v for _, counters, _ in records if (v := json.loads(counters))]
                 parts.append((host, adapter, "relay", turns))
@@ -278,12 +286,16 @@ def lease_parts(conn, t, live_account=None, *, fallback=True, meters=None, throu
         if e["kind"] in ("succeeded", "failed", "cancelled"):
             break
         if e["kind"] in ("requeued", "lease_returned"):
+            if (active and e["kind"] == "lease_returned" and "ide_live" in t.keys() and t["ide_live"]
+                    and parse(e["payload"]).get("reason") == "IDE_MODEL_CHANGED"):
+                setup_only = True
             active = False
             continue
         obj = parse(e["payload"])
         if e["kind"] == "leased":
             if have_lease:
                 finish_part()
+            setup_only = False
             gateway = (dict(lease=e["id"], platform=obj["gateway"]) if obj.get("gateway") else None)
             current = []
             seen.clear()

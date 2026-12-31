@@ -1,6 +1,7 @@
 // Hook state read from the execution host while shown and ROAN IDE is visible; after an owner action, or
 // the host's botsChanged (a call's run started or ended), every reader reads again.
 import { useCallback, useSyncExternalStore } from 'react'
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
 import { BOTS_CHANGED_EVENT } from '@/lib/bots-changed-window-event'
 import { installWindowVisibilityTimeoutPoller } from '@/lib/window-activity/window-visibility-timeout-poller'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
@@ -147,8 +148,10 @@ const useCallsRead = hostReads<WebhookCallRow[]>()
 // The saved-automation card needs a hook only until it's live, so it stops polling then.
 const usePendingSummaryRead = hostReads<WebhookSummary>((summary) => summary.state === 'pending')
 
-function targetKey(target: RuntimeClientTarget): string {
-  return target.kind === 'local' ? 'local' : `env:${target.environmentId}`
+function useTargetKey(target: RuntimeClientTarget): string {
+  const { status } = useRoanAuth()
+  const host = target.kind === 'local' ? 'local' : `env:${target.environmentId}`
+  return JSON.stringify([host, status?.baseUrl, status?.reviewOwner])
 }
 
 /** One hook, for its chat card. */
@@ -156,7 +159,7 @@ export function useWebhookSummary(
   target: RuntimeClientTarget,
   hookId: string
 ): WebhookRead<WebhookSummary> {
-  return useSummaryRead(`${targetKey(target)}|card|${hookId}`, () =>
+  return useSummaryRead(`${useTargetKey(target)}|card|${hookId}`, () =>
     callWebhookHost(target, 'webhooks.card', { hookId })
   )
 }
@@ -167,7 +170,7 @@ export function usePendingWebhookSummary(
   target: RuntimeClientTarget,
   hookId: string
 ): WebhookRead<WebhookSummary> {
-  return usePendingSummaryRead(`${targetKey(target)}|pending|${hookId}`, () =>
+  return usePendingSummaryRead(`${useTargetKey(target)}|pending|${hookId}`, () =>
     callWebhookHost(target, 'webhooks.card', { hookId })
   )
 }
@@ -177,7 +180,7 @@ export function useBotWebhooks(
   target: RuntimeClientTarget,
   botId: string
 ): WebhookRead<WebhookSummary[]> {
-  return useHooksRead(`${targetKey(target)}|list|${botId}`, () =>
+  return useHooksRead(`${useTargetKey(target)}|list|${botId}`, () =>
     callWebhookHost(target, 'webhooks.list', { botId }).then((result) => result.hooks)
   )
 }
@@ -187,7 +190,7 @@ export function useWebhookCalls(
   target: RuntimeClientTarget,
   hookId: string
 ): WebhookRead<WebhookCallRow[]> {
-  return useCallsRead(`${targetKey(target)}|calls|${hookId}`, () =>
+  return useCallsRead(`${useTargetKey(target)}|calls|${hookId}`, () =>
     callWebhookHost(target, 'webhooks.calls', { hookId }).then((result) => result.calls)
   )
 }

@@ -335,13 +335,13 @@ def git_dir(path: Path):
 
 
 def is_mailbox(gitdir: Path) -> bool:
-    """A checkout of the project mailbox: on the pm-inbox branch, or named after it (pm-inbox-live, ...)."""
+    """A checkout of the project mailbox: on the project-inbox branch, or named after it (project-inbox-live, ...)."""
     if gitdir.name != ".git":
         return False
-    if gitdir.parent.name.lower().startswith("pm-inbox"):
+    if gitdir.parent.name.lower().startswith("project-inbox"):
         return True
     try:
-        return (gitdir / "HEAD").read_text(errors="replace").strip() == "ref: refs/heads/pm-inbox"
+        return (gitdir / "HEAD").read_text(errors="replace").strip() == "ref: refs/heads/project-inbox"
     except OSError:
         return False
 

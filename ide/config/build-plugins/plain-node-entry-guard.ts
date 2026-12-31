@@ -20,6 +20,7 @@ const PLAIN_NODE_ENTRY_NAMES = [
   'browser-extension-native-host-supervisor-entry',
   'daemon-entry',
   'daemon-relay-entry',
+  'example-project-channel',
   'parcel-watcher-process-entry',
   // Utility process on desktop, forked child in roand.
   'stt-worker',

@@ -9,6 +9,8 @@ import { GOOGLE_HOST_COPY } from './google-host-copy'
 export const HOST_COPY = {
   transcriptUnavailable: 'Transcript unavailable',
   mcpServerRemoved: 'ROAN IDE removed this server. Your next message restarts the chat without it.',
+  claudeAutoApprovalFallback:
+    "Claude didn't start this chat in Full access, so Claude uses Approve for me instead.",
   claudeUnrenderableContent: 'Claude sent content ROAN IDE cannot display yet',
   commandNotStarted: 'The command has not started yet.',
   piDialogTooLarge:

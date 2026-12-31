@@ -1,3 +1,6 @@
+import { poolProviders } from '../../../shared/roan/pool-selection'
+import { usesPool } from '../../roan/live/live-source'
+import { journalRequiresOwner, orcaJournalLookup } from '../../roan/live/orca-journals'
 import {
   sessionHistoryBinaryNames,
   type StructuredAgentResumeInvocation,
@@ -10,6 +13,7 @@ import { parseWslUncPath } from '../../../shared/file-access/wsl-paths'
 import type { AgentSessionConversationView } from '../../../shared/agent-session/lifecycle/leases/agent-session-conversation-view'
 import { isCursorAcpSessionStorePath } from '../../../shared/ai-vault/session-display/cursor-acp-session-path'
 import {
+  ORCA_DEVIN_PREFIX,
   isRoanJournalSessionPath,
   splitRoanJournalSessionPath
 } from '../../../shared/ai-vault/session-display/roan-journal-session-path'
@@ -53,18 +57,25 @@ export function historyRowOwnershipLookup():
     }
     return byKey
   }
+  const orcaSource = orcaJournalLookup()
   return (row) => {
     const journal = row.filePath ? splitRoanJournalSessionPath(row.filePath) : null
-    if (journal) {
+    if (journal && row.filePath && !orcaSource(row.filePath)) {
       const view = store.getConversation(journal.roanSessionId)
       return view && view.location.executionHostId === LOCAL_EXECUTION_HOST_ID
         ? journalConversationOwnership(view, row.sessionId)
         : null
     }
     // Per provider the first head link, else the first link, in listing order.
-    const owners = historyRowOwners(row.agent)
+    // A previous Orca journal may now belong to a site chat. Keep its original
+    // provider separate from native Devin conversations with the same id.
+    const embedded = journal && row.agent === 'devin'
+    const owners: readonly StructuredAgentId[] = embedded
+      ? poolProviders
+      : historyRowOwners(row.agent)
+    const providerSessionId = embedded ? ORCA_DEVIN_PREFIX + row.sessionId : row.sessionId
     const found = owners.flatMap((owner) => {
-      const key = ownershipKey({ provider: owner, providerSessionId: row.sessionId })
+      const key = ownershipKey({ provider: owner, providerSessionId })
       const owned = store
         .conversationsKeyedBy(ownershipKeys, key)
         .flatMap((view) => ownedBy(view).get(key) ?? [])
@@ -92,12 +103,16 @@ export type HistoryRowWithOwner<Row> = {
 
 /** Every conversation a chat held opens and deletes that one chat, so it lists once: its best head row, else its first. */
 export function oneRowPerChat<Row>(rows: readonly HistoryRowWithOwner<Row>[]): Row[] {
+  const currentJournal = journalRequiresOwner()
   const kept = new Map<string, { index: number; priority: number }>()
   rows.forEach(({ ownership, filePath }, index) => {
     if (!ownership) {
       return
     }
-    const priority = chatRowPriority(ownership, filePath)
+    const priority =
+      ownership.role === 'head' && usesPool(ownership.provider) && currentJournal(filePath)
+        ? 4
+        : chatRowPriority(ownership, filePath)
     const current = kept.get(ownership.sessionId)
     if (!current || priority > current.priority) {
       kept.set(ownership.sessionId, { index, priority })
@@ -151,17 +166,25 @@ function journalConversationOwnership(
 
 /** Whether a deleted chat held the row's conversation: ROAN IDE never lists or resumes it again. */
 export function historyRowOfDeletedChat():
-  | ((row: { agent: string; sessionId: string }) => boolean)
+  | ((row: { agent: string; sessionId: string; filePath?: string }) => boolean)
   | null {
   // Absent on a store opened before any delete could be read.
   const deleted = getStructuredAgentSessionHost()?.deps.store.deletedChats
   if (!deleted) {
     return null
   }
-  return (row) =>
-    historyRowOwners(row.agent).some((provider) =>
+  const fromOrca = orcaJournalLookup()
+  return (row) => {
+    if (row.agent === 'devin' && row.filePath && fromOrca(row.filePath)) {
+      const providerSessionId = ORCA_DEVIN_PREFIX + row.sessionId
+      return poolProviders.some((provider) =>
+        deleted.hasConversation({ provider, providerSessionId })
+      )
+    }
+    return historyRowOwners(row.agent).some((provider) =>
       deleted.hasConversation({ provider, providerSessionId: row.sessionId })
     )
+  }
 }
 
 const ownershipKey = (ownership: { provider: string; providerSessionId: string }): string =>

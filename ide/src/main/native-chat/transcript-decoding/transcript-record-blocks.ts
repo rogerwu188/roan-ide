@@ -154,3 +154,42 @@ function imageRefBlock(record: Record<string, unknown>): NativeChatImageRefBlock
     ...(alt ? { alt } : {})
   }
 }
+
+export function codexTurnItemBlocks(content: unknown): NativeChatBlock[] {
+  if (!Array.isArray(content)) {
+    return []
+  }
+  const blocks: NativeChatBlock[] = []
+  for (const value of content) {
+    const item = asRecord(value)
+    if (!item) {
+      continue
+    }
+    if (
+      item.type === 'text' ||
+      item.type === 'Text' ||
+      item.type === 'input_text' ||
+      item.type === 'output_text'
+    ) {
+      const text = extractString(item.text)
+      if (text) {
+        blocks.push({ type: 'text', text })
+      }
+      continue
+    }
+    if (item.type === 'image' || item.type === 'Image' || item.type === 'input_image') {
+      const url = extractString(item.image_url) ?? extractString(item.url)
+      if (url) {
+        blocks.push({ type: 'image-ref', url })
+      }
+      continue
+    }
+    if (item.type === 'local_image' || item.type === 'LocalImage') {
+      const path = extractString(item.path)
+      if (path) {
+        blocks.push({ type: 'image-ref', path })
+      }
+    }
+  }
+  return blocks
+}

@@ -47,7 +47,7 @@ def report(s, only, midnight=None):
     # Equal waits keep the order they always had (that of the index this was read through before tasks_created).
     ties = "t.finished_at,t.rowid" if only and len(only) == 1 else "t.target,t.status,t.rowid"
     caller = s.CUR_USER.get() or s.mcp_app.CURRENT_USER.get() or {}
-    visible, params = s.local_projects.list_filter(s, caller)
+    visible, params = s.ide_remote.list_filter(s, caller, summaries=True)
     rows = s.db.all(f"""SELECT t.id,t.created_at,t.started_at,t.leased_at,t.first_lease_at,g.reason,
                         CASE WHEN t.route_fallback='codex' THEN
                             (SELECT updated_at FROM media_jobs WHERE task_id=t.id AND phase='done') END handed_off,

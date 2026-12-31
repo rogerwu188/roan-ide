@@ -1,14 +1,13 @@
 import { refuseAgentTabLaunch, refuseUnavailableAgentTabLaunch } from './launch-agent-tab-refusal'
 import {
+  newTabDelivery,
   launchNewTabPromptThroughHost,
   newTabPromptLaunchesThroughHost
 } from '@/lib/agent-session/launch/new-tab/launch-agent-new-tab-host-route'
 import type { LaunchAgentInNewTabArgs } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab-args'
 import { useAppStore } from '@/store/index'
 import { toast } from 'sonner'
-import { canRunRoanNative } from '../../../../../../shared/roan/execution-policy'
-import { getRoanAuthState } from '@/components/roan/roan-auth-state'
-import { roanUi } from '@/components/roan/roan-ui-state'
+import { hasAgentAccess, isDesktopPoolChat } from '@/components/roan/roan-agent-access'
 import { invalidTerminalArgsMessage } from '../../../workspace/creation/work-item/launch-work-item-direct-messages'
 import {
   agentLaunchCheckSettingsMessage,
@@ -34,7 +33,12 @@ import {
 import { launchStructuredAgentFromNewTab } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab-structured-route'
 import '@/lib/agent-session/launch/routing/agent-launch-route-input'
 import { workspaceKindForWorktreeId } from '../../../../../../shared/agent-launch/contracts/workspace-launch-kind'
-import { launchOnceHostAnswered, routeNewTabLaunch } from './launch-agent-in-new-tab-host-agents'
+import {
+  terminalFallback,
+  launchAfterSignIn,
+  launchOnceHostAnswered,
+  routeNewTabLaunch
+} from './launch-agent-in-new-tab-host-agents'
 import type { AgentTabLaunchOutcome } from './launch-agent-in-new-tab-host-agents'
 
 /**
@@ -51,21 +55,10 @@ export function launchAgentInNewTabWithOutcome(
   args: LaunchAgentInNewTabArgs,
   notifyFailure = true
 ): AgentTabLaunchOutcome {
-  if (
-    !canRunRoanNative(getRoanAuthState().status) ||
-    (window.api?.roan &&
-      !args.requestedSurface &&
-      !args.agentArgs &&
-      !args.agentSessionLaunchPlan &&
-      !args.quickCommandLabel)
-  ) {
-    args.focusIntent?.cancel()
-    if (!args.pendingActivationSpawn) {
-      roanUi.openPool({ worktreeId: args.worktreeId, prompt: args.prompt })
-    }
-    return null
-  }
   const notify = () => notifyAgentLaunchFailure(args.agent)
+  if (!hasAgentAccess()) {
+    return launchAfterSignIn(args, notifyFailure, notify, launchAgentInNewTabWithOutcome)
+  }
   try {
     return openAgentInNewTab(args, notifyFailure, notify)
   } catch {
@@ -108,12 +101,11 @@ function openAgentInNewTab(
   // Resolve structured ownership first; only terminal routes plan CLI arguments.
   const route = routeNewTabLaunch(store, args, {
     agent,
-    requestedSurface: args.requestedSurface,
+    ...newTabDelivery(args, routePromptDelivery),
     preferredSurface: args.preferredSurface,
     selectedExecutionHostId: args.selectedExecutionHostId,
     workspace: { kind: workspaceKindForWorktreeId(worktreeId), worktreeId },
     prompt: trimmedPrompt,
-    promptDelivery: routePromptDelivery,
     tuiCustomization: { cwd: initialCwd },
     ...(sessionOptions ? { launchOptions: sessionOptions } : {}),
     ...(args.chatSessionOptions !== undefined
@@ -139,21 +131,7 @@ function openAgentInNewTab(
       ...(groupId ? { groupId } : {}),
       ...(beforeSurfaceOpen ? { beforeSurfaceOpen } : {}),
       ...(args.onStructuredHostDeclined ? { onHostDeclined: args.onStructuredHostDeclined } : {}),
-      // The host's "no" opens this same launch as a terminal, with the caller's arguments.
-      openTerminal: (terminalPlan, terminalActivate) =>
-        launchAgentInNewTabWithOutcome(
-          {
-            ...args,
-            beforeSurfaceOpen: undefined,
-            // A terminal opened behind the visible chat leaves its refusal to that chat's notice.
-            ...(terminalActivate === false
-              ? { prompt: undefined, activate: false, presentsRefusal: true as const }
-              : {}),
-            requestId: undefined,
-            agentSessionLaunchPlan: terminalPlan
-          },
-          notifyFailure
-        )
+      openTerminal: terminalFallback(args, notifyFailure, launchAgentInNewTabWithOutcome)
     })
     if (!structured) {
       args.focusIntent?.cancel()
@@ -162,6 +140,16 @@ function openAgentInNewTab(
     return structured
   }
 
+  // A declined pool chat cannot silently fall back to a personal command.
+  if (
+    isDesktopPoolChat(
+      agent,
+      args.selectedExecutionHostId ?? args.workspaceExecutionHostId ?? 'local'
+    )
+  ) {
+    args.focusIntent?.cancel()
+    return null
+  }
   const executionContext = resolveAgentLaunchExecutionContext(store, {
     worktreeId,
     launchPlatform,

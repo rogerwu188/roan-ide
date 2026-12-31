@@ -112,18 +112,22 @@ class LeaseWakeup:
 class Poll:
     """One open HTTP request, not a worker id (two simultaneous polls may differ)."""
 
-    def __init__(self, worker):
+    def __init__(self, worker, flags=None):
         self.loop = asyncio.get_running_loop()
         self.worker = worker
         self.wid = worker["id"]
         self.key = (self.wid, frozenset(worker["_exclude_adapters"]), frozenset(worker["_checkout_poll"]),
                     worker["_gateway_poll"], worker["_internal_poll"])
-        self.flags = {k: worker[k] for k in ("_checkout_poll", "_repair_poll", "_gateway_poll", "_exclude_adapters")}
+        self.flags = flags if flags is not None else {
+            k: worker[k] for k in ("_checkout_poll", "_repair_poll", "_gateway_poll", "_exclude_adapters")}
         self.event = asyncio.Event()
         self.choice = None
         self.alarm = None
         self.checking = False
         self.until = 0.0
+
+    def ready(self):
+        return not self.choice and not self.checking and not self.flags.get("retired") and not self.loop.is_closed()
 
 
 class Dispatch:
@@ -154,7 +158,7 @@ class Dispatch:
         if self.scheduled and not self.scheduled.is_closed():
             return
         for poll in self.polls:
-            if not poll.choice and not poll.checking and not poll.loop.is_closed():
+            if poll.ready():
                 try:
                     # A submitter can have a restricted project context. Never
                     # propagate its contextvars into another worker's admission.
@@ -223,10 +227,12 @@ class Dispatch:
                     self._expire(tid, poll)
             return self.retry_at - now
 
-    def wake_all(self):
-        """Shutdown cannot rely on an ordinary dispatch: no new choice is allowed then."""
+    def wake_all(self, wid=None):
+        """Wake requests without an offer on shutdown or when a worker leaves."""
         with self.lock:
             for poll in self.polls:
+                if wid is not None and poll.wid != wid:
+                    continue
                 try:
                     poll.loop.call_soon_threadsafe(poll.event.set)
                 except RuntimeError:
@@ -247,7 +253,7 @@ class Dispatch:
     def _dispatch(self):
         with self.lock:
             self.dirty = False
-            ready = [p for p in self.polls if not p.choice and not p.checking and not p.loop.is_closed()]
+            ready = [p for p in self.polls if p.ready()]
             held = set(self.offers)
             misses = {tid: keys.copy() for tid, keys in self.misses.items()}
             revision = self.revision

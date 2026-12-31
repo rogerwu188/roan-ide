@@ -1,101 +1,39 @@
+import type {
+  ClaudeStreamJsonConnection,
+  ClaudeStreamJsonConnectionHandlers,
+  ClaudeStreamJsonLaunch
+} from './claude-stream-json-connection-types'
 import { withRoanClaudeChatEntrypoint } from '../../shared/agent-launch/startup/claude-chat-entrypoint'
 import { loadClaudeAgentSdk } from './claude-agent-sdk-loader'
 import { claudeStartupAnswerObservation } from './child-process/claude-startup-answer-observation'
 import type { ProviderProcessSpawner } from '../provider-process/provider-process-spawn'
 import type * as ClaudeAgentSdk from '@anthropic-ai/claude-agent-sdk'
-import type { CanUseTool, OnUserDialog, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { spawnProcess } from '@roan/process-host'
 import { buildClaudeChildProcessEnv } from './child-process/claude-child-process-environment'
 import { withoutInheritedClaudeConfigDir } from './structured/launch/claude-config-dir-pin'
 import { withoutRejectedClaudeApiKey } from './configuration/claude-rejected-api-key'
-import {
-  createClaudeControlSurface,
-  type ClaudeControlSurface
-} from './sdk-transport/claude-agent-sdk-control-requests'
+import { createClaudeControlSurface } from './sdk-transport/claude-agent-sdk-control-requests'
 import { withTimeout } from '../../shared/concurrency/promise-timeout-fallback'
-import type { DescendantTreeVerdict } from '../pty/process-retirement/pty-descendant-exit-verification'
 import { claudeChildCloseProven } from './child-process/claude-child-exit-proof-ladder'
 import { createClaudeCodeProcessSpawn } from './child-process/claude-agent-sdk-process-spawn'
 import {
   claudeUnwrittenUserMessageError,
   createClaudeUserMessageQueue
 } from './sdk-transport/claude-agent-sdk-user-message-queue'
-import type { ClaudeStructuredSdkOptions } from './structured/launch/claude-structured-launch-resolution'
 import { withProviderSpawnAbsence } from '../provider-process/provider-executable-missing'
 import { claudeStreamJsonExitError } from './sdk-transport/claude-stream-json-exit-error'
 import { withObservedProviderExit } from '../native-chat/agent-session-wire/startup/structured-agent-session-failure-text'
 import type { ProviderProcessCloseOptions } from '../provider-process/provider-process-close'
 import { withLostProviderOutcome } from '../provider-process/provider-process-exit-status'
 
+export type * from './claude-stream-json-connection-types'
+
 /** Bound output draining after proven exit so inherited pipes cannot hold close open. */
 export const CLAUDE_READER_DRAIN_AFTER_EXIT_MS = 2_000
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
-}
-
-export type ClaudeStreamJsonLaunch = {
-  /** ROAN IDE's resolved user CLI; the SDK falls back to a bundled binary that is not installed. */
-  pathToClaudeCodeExecutable: string
-  prefixArgs?: readonly string[]
-  options: ClaudeStructuredSdkOptions
-  cwd: string
-  env?: Record<string, string>
-  /** Delete these keys after merging inherited and launch env. */
-  envToDelete?: readonly string[]
-  /** Runs with the child's final cwd and env just before it spawns. */
-  beforeSpawn?: (cwd: string, env: Record<string, string>) => Promise<void>
-  /** The chat whose agent runs under the terminal daemon where it can, so it outlives a restart. */
-  relayChatKey?: string
-}
-
-export type ClaudeStreamJsonConnectionHandlers = {
-  onMessage?: (message: Record<string, unknown>) => void
-  /** Raw stdout before the SDK reads it, for state that must keep wire order with permission requests. */
-  onStdout?: (chunk: Buffer | string) => void
-  /** The connection is to an agent kept from before this app, ahead of any of its output; may
-   *  return a raw stdout observer for the kept connection. */
-  onReattach?: () => ((chunk: string) => void) | void
-  /** The SDK handles request IDs, aborts and deduplication; cannot combine with permissionPromptToolName. */
-  canUseTool?: CanUseTool
-  /** `request_user_dialog` control; the CLI only emits kinds declared in `supportedDialogKinds`. */
-  onUserDialog?: OnUserDialog
-  /** An MCP server's request for input; without it the SDK declines every one. */
-  onElicitation?: ClaudeAgentSdk.OnElicitation
-  /** A transport/process fault; a physical root exit arrives marked observed and is followed by onExit. */
-  onFault?: (error: Error) => void
-  /** Report observed root exit once; expected stays true even after an unproven close attempt. */
-  onExit?: (error: Error, exit?: { expected: boolean }) => void
-}
-
-/** Root proof comes from our child handle or processless settlement; tree proof is independently verified. */
-export type ClaudeChildExitVerdict = {
-  root: DescendantTreeVerdict
-  tree: DescendantTreeVerdict
-  processless?: boolean
-  killDelivered?: true
-  outcomeLost?: true
-}
-
-export type ClaudeStreamJsonConnection = ClaudeControlSurface & {
-  readonly pid: number | undefined
-  /** Settles once the CLI starts or its launch fails. */
-  readonly spawned?: Promise<void>
-  readonly closed: boolean
-  /** Its transport failed while no close was asked for and its agent was not seen to exit. */
-  readonly faulted?: boolean
-  /** What the ladder has observed so far; read after a `close()` that returned false. */
-  readonly exitVerdict: ClaudeChildExitVerdict
-  readonly executableMissing?: boolean
-  /** Handed to the terminal host at quit, where the agent keeps running. */
-  readonly handedOff?: boolean
-  exited?: Promise<Error>
-  startupFailure?: () => Error | undefined
-  pauseReading?: () => void
-  resumeReading?: () => void
-  send: (message: Record<string, unknown>, beforeDispatch?: () => Promise<void>) => Promise<void>
-  /** Resolves true after processless settlement, or root exit plus observed tree exit. */
-  close: (options?: ProviderProcessCloseOptions) => Promise<boolean>
 }
 
 export async function openClaudeStreamJsonConnection(
@@ -106,32 +44,62 @@ export async function openClaudeStreamJsonConnection(
 ): Promise<ClaudeStreamJsonConnection> {
   const { query } = await loadClaudeAgentSdk()
   const startup = claudeStartupAnswerObservation(handlers.onStdout)
-  const spawner = createClaudeCodeProcessSpawn(spawnImpl, process.platform, launch, startup.feed)
+  const live = launch.live
+    ? await (
+        await import('../roan/live/claude-live')
+      ).prepareClaudeLive(
+        launch.live,
+        launch.cwd,
+        launch.env ?? {},
+        launch.options,
+        handlers.canUseTool
+      )
+    : undefined
+  const spawner = createClaudeCodeProcessSpawn(
+    spawnImpl,
+    process.platform,
+    launch,
+    startup.feed,
+    live?.spawn
+  )
   // Always supply scrubbed env to prevent ambient auth leaks; only launch.env may pin CLAUDE_CONFIG_DIR.
   const inheritedEnv = withoutInheritedClaudeConfigDir(process.env)
-  const env = await withoutRejectedClaudeApiKey(
-    buildClaudeChildProcessEnv(launch.env, { inheritedEnv, envToDelete: launch.envToDelete })
-  )
-  await launch.beforeSpawn?.(launch.cwd, env)
+  const env = live
+    ? {}
+    : await withoutRejectedClaudeApiKey(
+        buildClaudeChildProcessEnv(launch.env, { inheritedEnv, envToDelete: launch.envToDelete })
+      )
+  if (!live) {
+    await launch.beforeSpawn?.(launch.cwd, env)
+  }
   const inbox = createClaudeUserMessageQueue()
-  const session = (queryImpl ?? query)({
-    prompt: inbox.messages,
-    options: {
-      ...launch.options,
-      cwd: launch.cwd,
-      env: withRoanClaudeChatEntrypoint(env, process.platform),
-      pathToClaudeCodeExecutable: launch.pathToClaudeCodeExecutable,
-      spawnClaudeCodeProcess: spawner.spawn,
-      ...spawner.agentEndedCanUseTool(handlers.canUseTool),
-      ...spawner.agentEndedOnElicitation(handlers.onElicitation),
-      ...(handlers.onUserDialog ? { onUserDialog: handlers.onUserDialog } : {})
-    }
-  })
+  const start = () =>
+    (queryImpl ?? query)({
+      prompt: inbox.messages,
+      options: {
+        ...(live?.options ?? launch.options),
+        cwd: launch.cwd,
+        env: withRoanClaudeChatEntrypoint(env, process.platform),
+        pathToClaudeCodeExecutable: launch.pathToClaudeCodeExecutable,
+        spawnClaudeCodeProcess: spawner.spawn,
+        ...spawner.agentEndedCanUseTool(live?.canUseTool ?? handlers.canUseTool),
+        ...spawner.agentEndedOnElicitation(handlers.onElicitation),
+        ...(handlers.onUserDialog ? { onUserDialog: handlers.onUserDialog } : {})
+      }
+    })
+  let session: ReturnType<typeof start>
+  try {
+    session = start()
+  } catch (error) {
+    live?.cleanup()
+    throw error
+  }
   // A failed launch also fails the stand-in the SDK holds, which ends the query.
   await spawner.bound
   const managed = spawner.managed
   const child = managed?.child
   if (!child || !managed) {
+    live?.cleanup()
     throw new Error('the claude agent SDK returned without spawning a child')
   }
   const exited = Promise.withResolvers<Error>()
@@ -223,6 +191,9 @@ export async function openClaudeStreamJsonConnection(
           if (!isRecord(next.value)) {
             throw new Error('claude stream-json yielded a non-object message')
           }
+          if (next.value.type === 'result') {
+            live?.clear()
+          }
           handlers.onMessage?.(next.value)
           spawner.handled(next.value)
         }
@@ -274,6 +245,7 @@ export async function openClaudeStreamJsonConnection(
   const close = (options?: ProviderProcessCloseOptions): Promise<boolean> => {
     closePromise ??= (async () => {
       closing = true
+      live?.clear()
       resumeReading()
       // Capture before stopping: exited roots can leave reparented descendants undiscoverable.
       await (tree.refresh?.() ?? tree.capture())
@@ -307,6 +279,11 @@ export async function openClaudeStreamJsonConnection(
   const controls = createClaudeControlSurface(session)
   return {
     ...controls,
+    ...live?.permissionControls(controls),
+    interrupt(options) {
+      live?.clear()
+      return controls.interrupt(options)
+    },
     startupFailure: startup.failure,
     exited: exited.promise,
     spawned: spawner.spawned,

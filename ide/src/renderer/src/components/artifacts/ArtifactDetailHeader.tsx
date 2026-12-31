@@ -32,29 +32,38 @@ export function ArtifactDetailHeader({
       <div className="min-w-40 flex-1 space-y-0.5">
         {title}
         <div className="flex min-w-0 items-center gap-1.5">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Globe className="size-3 shrink-0 text-muted-foreground" />
-            </TooltipTrigger>
-            <TooltipContent side="bottom" sideOffset={6}>
-              {t(
-                'auto.components.artifacts.ArtifactDetailHeader.publicLink',
-                'Anyone with this link can view it'
-              )}
-            </TooltipContent>
-          </Tooltip>
-          <span className="sr-only">
-            {t(
-              'auto.components.artifacts.ArtifactDetailHeader.publicLink',
-              'Anyone with this link can view it'
-            )}
-          </span>
-          <p className="truncate font-mono text-xs text-muted-foreground">{item.shareUrl}</p>
+          {item.shareUrl ? (
+            <>
+              {' '}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Globe className="size-3 shrink-0 text-muted-foreground" />
+                </TooltipTrigger>
+                <TooltipContent side="bottom" sideOffset={6}>
+                  {t(
+                    'auto.components.artifacts.ArtifactDetailHeader.publicLink',
+                    'Anyone with this link can view it'
+                  )}
+                </TooltipContent>
+              </Tooltip>
+              <span className="sr-only">
+                {t(
+                  'auto.components.artifacts.ArtifactDetailHeader.publicLink',
+                  'Anyone with this link can view it'
+                )}
+              </span>
+              <p className="truncate font-mono text-xs text-muted-foreground">{item.shareUrl}</p>
+            </>
+          ) : (
+            <span className="text-xs text-muted-foreground">
+              {t('roan.artifactPrivate', 'Only you')}
+            </span>
+          )}
         </div>
         <p className="truncate text-[11px] text-muted-foreground">
           {formatArtifactUpdatedAt(item.artifact.updatedAt, t, intlLocale)} ·{' '}
-          {formatBytesOneDecimal(item.artifact.byteSize)} ·{' '}
-          {formatArtifactExpiry(item.artifact.expiresAt, t, intlLocale)}
+          {formatBytesOneDecimal(item.artifact.byteSize)}{' '}
+          {item.shareUrl && <>· {formatArtifactExpiry(item.artifact.expiresAt, t, intlLocale)}</>}
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">

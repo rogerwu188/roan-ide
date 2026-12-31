@@ -1,3 +1,5 @@
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
+import { AgentPickerModelRow } from '../../../../agent/AgentPickerModelRow'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
 import { runtimeEnvironmentById } from '@/runtime/hosts/runtime-environment-catalog-index'
@@ -39,6 +41,7 @@ import {
 } from './NativeChatModelCliUpdatePrompt'
 import { useHarnessSwitcherEntries } from './use-harness-switcher-entries'
 import {
+  alternateSiteModel,
   buildHarnessSwitcherChatEntries,
   harnessSwitcherValue,
   liveHarnessPick,
@@ -199,6 +202,17 @@ function HarnessSwitcherBody({
     isTuiAgent(activeAgent) ? activeAgent : undefined
   )
   const displayedAgent = paneAgent ?? openingAgent ?? activeAgent
+  const { pool } = useRoanAuth()
+  const alternate =
+    !lockReason &&
+    target?.kind === 'local' &&
+    pool?.mode === 'live' &&
+    pool.providers.includes('claude') &&
+    pool.providers.includes('codex') &&
+    displayedAgent === selectedAgent &&
+    !searchQuery.trim()
+      ? alternateSiteModel(chatEntries, displayedAgent)
+      : null
   useEffect(() => {
     if (target && isAgentCliUpdateAgent(displayedAgent)) {
       void useAppStore
@@ -314,7 +328,23 @@ function HarnessSwitcherBody({
       onSearchQueryChange={setSearchQuery}
       suppressEmptySearch={promptMatch !== null}
       modelListHeader={
-        displayedCliUpdate && promptMatch ? (
+        alternate ? (
+          <AgentPickerModelRow
+            value={alternate.entry.agent + ':' + alternate.model.id}
+            label={alternate.model.label}
+            current={false}
+            disabled={harnessSwitch.switching || writing}
+            onSelect={() => {
+              const { entry, model } = alternate
+              pick(
+                entry.agent,
+                { agent: entry.agent, surface: 'chat', choices: { model: model.id } },
+                entry
+              )
+              close()
+            }}
+          />
+        ) : displayedCliUpdate && promptMatch ? (
           <NativeChatModelCliUpdatePrompt
             match={promptMatch}
             cliUpdate={displayedCliUpdate}

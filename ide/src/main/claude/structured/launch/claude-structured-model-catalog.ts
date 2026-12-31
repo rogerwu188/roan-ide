@@ -44,6 +44,9 @@ export function isCompleteClaudeModelListing(value: unknown): boolean {
 
 function cliLabel(row: Record<string, unknown>, fallback: string): string {
   const displayName = text(row.displayName)
+  if (row.exampleproject === true && displayName) {
+    return displayName
+  }
   return displayName ? claudeCliModelLabel(displayName) : fallback
 }
 

@@ -68,13 +68,14 @@ it.each(['admin', 'member'])(
     roanUi.selectTask('turn-2')
     roanUi.closePanel()
     roanUi.resetAccount(true, 'demo')
+    roanUi.openPool({ startup: true })
     const drafts = new Map<string, ChatDraft>()
     renderHook(() => usePoolEntry(useRoanUi(), useRoanProjects(), 'demo', drafts))
     await waitFor(() => expect(getRoanUiState().poolEntry).toBeNull())
     expect(getRoanUiState()).toMatchObject({
       panelOpen: true,
       tab: 'tasks',
-      selectedTaskId: 'turn-2',
+      selectedTaskId: null,
       workspace: { branch: 'fix/map' }
     })
     expect(getRoanProjectState().current).toBe('maps')
@@ -126,6 +127,7 @@ it('keeps the current project and switches only for a workspace entry', async ()
   applyRoanProjectOptions([{ name: 'maps', repos: ['demo/maps'] }, { name: 'other' }])
   selectRoanProject('other')
   roanUi.resetAccount(true, 'demo')
+  roanUi.openPool({ startup: true })
   const drafts = new Map<string, ChatDraft>()
   renderHook(() => usePoolEntry(useRoanUi(), useRoanProjects(), 'demo', drafts))
   const settled = () => waitFor(() => expect(getRoanUiState().poolEntry).toBeNull())

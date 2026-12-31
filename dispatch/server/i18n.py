@@ -115,6 +115,8 @@ _MACHINE = re.compile(r"(?:(\d+)#机?|未编号)((?: .*)?)", re.S)
 
 def _ours(k, v, content):
     """Is this field of this object a sentence the server made?"""
+    if k == "error":                       # of a ROAN IDE local project (server/workspace.py)
+        return {"state", "base", "download_path"} <= content.keys()
     if content.get(k + "_en"):             # it has the server's own English next to it, so the server made it
         return True
     if FIELDS.fullmatch(k) and k not in NOT_FIELDS:
@@ -129,7 +131,9 @@ def _ours(k, v, content):
         return v in _templates()[0]
     if k in ("title", "prompt") and content.get("system") and "arrived" in content:      # a notice from the system itself
         return True
-    if k == "title":                       # a machine's, never a task's
+    if k == "title":
+        if content.get("redacted") and v == "IDE 对话":
+            return True
         if (content.get("type"), v) in {("machine_upload_failed", "专用机器上传失败"),
                                          ("recovery_failed", "成果上传未完成"),      # sent before 2026-12-29
                                          ("recovery_failed", "旧任务文件待保存"),

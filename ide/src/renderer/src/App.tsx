@@ -1,5 +1,4 @@
 import { useAppStore } from '@/store'
-import { useTranslate } from '@/i18n/use-translate'
 import { PluginUpdateReviewHost } from './components/plugins/dialogs/PluginUpdateReviewHost'
 import { useCallback, useEffect, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
@@ -59,7 +58,7 @@ import { isManagedAuthBlocked } from '../../shared/roan-profiles/roan-managed-au
 import { ManagedSignInGateHost } from './components/roan-profiles/ManagedSignInGateHost'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { RoanRoot } from './components/roan/RoanRoot'
-import { RoanBootScreen, RoanLoginGate } from './components/roan/RoanLoginGate'
+import { RoanBootScreen } from './components/roan/RoanLoginGate'
 import { initRoanAuth, useRoanAuth } from './components/roan/roan-auth-state'
 
 // Local browser pages and the Space window have no event source on paired web clients.
@@ -219,15 +218,15 @@ function WorkspaceApp(): React.JSX.Element {
 }
 
 function RoanDesktopGate({ children }: { children: React.ReactNode }): React.JSX.Element {
-  const t = useTranslate()
-
   const auth = useRoanAuth()
   useEffect(() => {
     // Workspace hydration runs only after the sign-in gate opens.
     if (!useAppStore.getState().settings) {
       try {
         const settings = window.api.settings?.getSync?.()
-        if (settings) useAppStore.setState({ settings })
+        if (settings) {
+          useAppStore.setState({ settings })
+        }
       } catch (error) {
         console.warn('[i18n] Could not read sign-in language', error)
       }
@@ -236,21 +235,6 @@ function RoanDesktopGate({ children }: { children: React.ReactNode }): React.JSX
   }, [])
   if (auth.loading) {
     return <RoanBootScreen />
-  }
-  const status = auth.status
-  const keyRejected =
-    status?.configured === true && !status.me && status.errorCode === 'UNAUTHORIZED'
-  if (!status?.configured || keyRejected) {
-    return (
-      <RoanLoginGate
-        auth={status}
-        notice={
-          keyRejected
-            ? t('roan.keyExpiredReconnectToROANOS', 'Key expired. Reconnect to ROAN OS.')
-            : null
-        }
-      />
-    )
   }
   return (
     <>

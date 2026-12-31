@@ -228,7 +228,7 @@ export function stub(options: StubOptions): void {
           connectedAt: 1
         },
         {
-          email: 'carol.lee@gmail.com',
+          email: 'carol.lee@mail.example.com',
           status: 'connected',
           services: [
             { service: 'gmail', state: 'ready' },

@@ -79,6 +79,11 @@ function SecretForm({
   onDone: () => void
 }): React.JSX.Element {
   const t = useTranslate()
+  const site = summary.url.endsWith('/v1/hooks')
+  const candidates = site ? (summary.siteAdapters ?? []) : WEBHOOK_ADAPTERS
+  const paused = summary.state === 'paused' && summary.pendingCalls === 0
+  const senderLabel = (id: WebhookAdapterId) =>
+    site && id === 'standard' ? t('siteHook.generic', 'Custom webhook') : webhookAdapterName(id)
   const [adapter, setAdapter] = useState<WebhookAdapterId>(summary.adapter ?? 'standard')
   const [secret, setSecret] = useState('')
   const [mode, setMode] = useState<'generate' | 'paste'>('generate')
@@ -86,20 +91,34 @@ function SecretForm({
   // A generated secret is copied, never shown, then kept only until the dialog closes.
   const [generated, setGenerated] = useState<string | null>(null)
   const choosesMode =
-    webhookAdapterGeneratesSecret(adapter) && webhookAdapterTakesPastedSecret(adapter)
+    webhookAdapterGeneratesSecret(adapter) && (site || webhookAdapterTakesPastedSecret(adapter))
   const generates = webhookAdapterGeneratesSecret(adapter) && (!choosesMode || mode === 'generate')
-  const sender = webhookAdapterName(adapter)
+  const sender = senderLabel(adapter)
+  const permitted =
+    candidates.includes(adapter) &&
+    (!site || paused) &&
+    (generates ||
+      (secret.trim().length >= (site ? 16 : 1) && (!site || secret.trim().length <= 1024)))
+  const [operationId, setOperationId] = useState(newWebhookOperationId)
 
   const save = async (): Promise<void> => {
+    if (!permitted || saving) return
     setSaving(true)
     try {
       const result = await callWebhookHost(target, 'webhooks.secret', {
         hookId: summary.hookId,
-        operationId: newWebhookOperationId(),
+        operationId,
         adapter,
         ...(generates ? { generate: true as const } : { secret: secret.trim() })
       })
       notifyWebhooksChanged()
+      if (site) {
+        toast.success(
+          t('siteHook.saved', 'Copy the new URL to the sender before resuming the automation.')
+        )
+        onDone()
+        return
+      }
       if (generates && result.secret) {
         setGenerated(result.secret)
         return
@@ -154,16 +173,28 @@ function SecretForm({
     >
       <DialogHeader>
         <DialogTitle>
-          {summary.adapter
-            ? t('bots.webhooks.secret.changeTitle', 'Change signing secret')
-            : t('bots.webhooks.secret.addTitle', 'Add signing secret')}
+          {site
+            ? t('siteHook.sender', 'Sender and signing key')
+            : summary.adapter
+              ? t('bots.webhooks.secret.changeTitle', 'Change signing secret')
+              : t('bots.webhooks.secret.addTitle', 'Add signing secret')}
         </DialogTitle>
         <DialogDescription>
-          {t(
-            'bots.webhooks.secret.note',
-            'ROAN IDE then accepts only calls signed with this secret, so a leaked URL alone can’t start “{{automation}}”.',
-            { automation: summary.automationName }
-          )}
+          {site
+            ? !paused
+              ? t(
+                  'siteHook.pause',
+                  'Wait for pending events to finish, then pause the automation before changing the sender or key.'
+                )
+              : t(
+                  'siteHook.replace',
+                  'Saving replaces the URL. Changing the sender also clears the previous delivery history. Your automation rules stay in place.'
+                )
+            : t(
+                'bots.webhooks.secret.note',
+                'ROAN IDE then accepts only calls signed with this secret, so a leaked URL alone can’t start “{{automation}}”.',
+                { automation: summary.automationName }
+              )}
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-3">
@@ -174,9 +205,11 @@ function SecretForm({
           <Select
             value={adapter}
             onValueChange={(value) => {
-              const next = WEBHOOK_ADAPTERS.find((candidate) => candidate === value)
+              const next = candidates.find((candidate) => candidate === value)
               if (next) {
                 setAdapter(next)
+                setSecret('')
+                setOperationId(newWebhookOperationId())
               }
             }}
           >
@@ -184,9 +217,9 @@ function SecretForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {WEBHOOK_ADAPTERS.map((candidate) => (
+              {candidates.map((candidate) => (
                 <SelectItem key={candidate} value={candidate}>
-                  {webhookAdapterName(candidate)}
+                  {senderLabel(candidate)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -204,6 +237,8 @@ function SecretForm({
             onValueChange={(value) => {
               if (value === 'generate' || value === 'paste') {
                 setMode(value)
+                setSecret('')
+                setOperationId(newWebhookOperationId())
               }
             }}
           >
@@ -233,9 +268,16 @@ function SecretForm({
               type="password"
               autoComplete="off"
               value={secret}
-              onChange={(event) => setSecret(event.target.value)}
+              onChange={(event) => {
+                setSecret(event.target.value)
+                setOperationId(newWebhookOperationId())
+              }}
             />
-            {choosesMode ? (
+            {site ? (
+              <p className="text-xs text-muted-foreground">
+                {t('siteHook.length', 'Use a signing key with 16 to 1024 characters.')}
+              </p>
+            ) : choosesMode ? (
               <p className="text-xs text-muted-foreground">
                 {t(
                   'bots.webhooks.secret.pasteNote',
@@ -250,7 +292,7 @@ function SecretForm({
         <Button type="button" variant="ghost" onClick={onDone}>
           {t('bots.webhooks.cancel', 'Cancel')}
         </Button>
-        <Button type="submit" disabled={saving || (!generates && secret.trim().length === 0)}>
+        <Button type="submit" disabled={saving || !permitted}>
           {generates
             ? t('bots.webhooks.secret.generate', 'Generate secret')
             : t('bots.webhooks.secret.save', 'Save')}

@@ -26,6 +26,12 @@ export function registerLazyMobileHandlers(
     consumePendingPairingNotifications: (webContentsId: number) => DesktopPairingNotification[]
   }
 ): void {
+  const phone = import('../roan/phone-chat')
+  void phone.then(({ startPhoneChats }) => startPhoneChats())
+  ipcMain.handle('mobile:phoneChats', async (event, owner: string) => {
+    if (event.sender.isDestroyed() || event.sender.getType() !== 'window') return []
+    return (await phone).phoneChats(owner)
+  })
   ipcMain.handle('mobile:consumePendingUnpairedDeviceAuthFailure', (event) => {
     if (event.sender.isDestroyed() || event.sender.getType() !== 'window') {
       return false

@@ -1,10 +1,9 @@
 import { Loader2, RefreshCw, Share2 } from 'lucide-react'
-import { RoanSignInWaitNotice } from '@/components/roan-profiles/RoanSignInProgress'
+import { roanUi } from '@/components/roan/roan-ui-state'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import type { Bot } from '../../../../../shared/bot-types'
-import { RoanCloudSignInButton } from '../roan-cloud-sign-in'
 import { SettingsInsetGroup } from '../settings-view/BotSettingsRows'
 import type { BotShareFlagSpot } from '../../../../../shared/bots/bot-share-flag-spots'
 import type { BotShareContext } from './bot-share-pages'
@@ -76,6 +75,7 @@ export function Footer({
   secret,
   upToDate,
   start,
+  canPublish,
   onPublish,
   onStop,
   setPhase,
@@ -91,6 +91,7 @@ export function Footer({
   secret: BotShareFlagSpot | null
   upToDate: boolean | null
   start: BotShareStart
+  canPublish?: boolean
   onPublish: () => void
   onStop: () => void
   setPhase: (phase: Phase) => void
@@ -101,16 +102,9 @@ export function Footer({
   const busy = phase.kind === 'busy'
   const needsSignIn = read.kind === 'signIn'
   const foot = cn(FOOT, needsSignIn && 'flex-wrap')
-  const signInNotice = needsSignIn && (
-    <RoanSignInWaitNotice
-      className="basis-full"
-      cancelLabel={t('bots.share.cancelSignIn', 'Cancel sign-in')}
-    />
-  )
   if (phase.kind === 'confirmStop' || phase.kind === 'stopping') {
     return (
       <div className={foot}>
-        {signInNotice}
         <span
           className={cn(
             'min-w-0 flex-1 text-xs leading-4',
@@ -137,7 +131,9 @@ export function Footer({
           {t('bots.share.cancel', 'Cancel')}
         </Button>
         {needsSignIn ? (
-          <RoanCloudSignInButton onSignedIn={onReload} />
+          <Button onClick={() => roanUi.openLogin()}>
+            {t('phoneChat.signIn', 'Sign in to ROAN OS')}
+          </Button>
         ) : (
           <Button
             type="button"
@@ -176,10 +172,10 @@ export function Footer({
     <span className="min-w-0 grow basis-[max-content] text-xs leading-4 text-muted-foreground">
       {link || read.kind === 'loading'
         ? null
-        : t('bots.share.description', 'Anyone with the link can make a copy.')}
+        : t('botSite.review', 'Recipients review the selected contents before installing a copy.')}
     </span>
   )
-  const off = !candidate || candidate.blocked || !state.committed || busy
+  const off = canPublish === false || !candidate || candidate.blocked || !state.committed || busy
   let second: React.ReactNode
   let primary: React.ReactNode
   if (read.kind === 'loading') {
@@ -229,10 +225,10 @@ export function Footer({
       </Button>
     )
     primary = needsSignIn ? (
-      <RoanCloudSignInButton disabled={busy} onSignedIn={onReload}>
+      <Button disabled={busy} onClick={() => roanUi.openLogin()}>
         <Share2 />
         {t('bots.share.signInToPublish', 'Sign in to publish')}
-      </RoanCloudSignInButton>
+      </Button>
     ) : (
       <Button type="button" disabled={off || read.kind !== 'read'} onClick={onPublish}>
         {busy ? <Loader2 className="animate-spin" /> : <Share2 />}
@@ -244,7 +240,6 @@ export function Footer({
   }
   return (
     <div className={cn(FOOT, 'flex-wrap')}>
-      {signInNotice}
       {link && !error ? (
         <Button
           type="button"

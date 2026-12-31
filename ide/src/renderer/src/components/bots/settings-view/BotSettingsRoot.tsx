@@ -1,3 +1,4 @@
+import { offersIntegration } from '@/lib/roan-integrations'
 // The settings view's root: the bot's card, then Agent, Schedule, Soul and memory, Access and Notifications, then Delete.
 import { useContext, useState } from 'react'
 import {
@@ -70,12 +71,14 @@ function useAccessValues(bot: Bot): { connectors: string; whoCanAsk: string } {
   const requests = useAccessRequests().filter(
     (request) => request.botId === bot.id && request.hostId === bot.hostId
   ).length
-  const people = ACCOUNT_CONNECTORS.filter((connector) => connector.id !== 'google').reduce(
+  const people = ACCOUNT_CONNECTORS.filter((connector) => offersIntegration(connector.id)).reduce(
     (sum, connector) => sum + botMembersFrom(bot.members, connector.id).length,
     0
   )
   return {
-    connectors: countValue(state.catalog.filter(state.added).length),
+    connectors: countValue(
+      state.catalog.filter((item) => offersIntegration(item.id) && state.added(item)).length
+    ),
     whoCanAsk: whoCanAskValue(people, requests)
   }
 }

@@ -1,7 +1,7 @@
 import type { SkillCloudVersion } from '../../../../../shared/skills/sharing/skill-cloud-contract'
 import type { SkillBundleManifestV1 } from '../../../../../shared/skills/packages/skill-bundle-manifest'
 
-export type ResolvedSkillShare = { shareId: string; version: SkillCloudVersion }
+export type ResolvedSkillShare = { shareId: string; origin: string; version: SkillCloudVersion }
 
 export function isSkillBundleVersion(
   version: SkillCloudVersion

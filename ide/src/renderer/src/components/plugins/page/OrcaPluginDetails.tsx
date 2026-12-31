@@ -3,7 +3,10 @@ import { useState } from 'react'
 import { Button } from '../../ui/button'
 import type { PluginListEntry } from '../list/plugin-list-entries'
 import { pluginReadmePageUrl } from '../../../../../shared/plugins/catalog/plugin-repository-link'
-import { OFFICIAL_MARKETPLACE_GIT_SOURCE } from '../../../../../shared/plugins/catalog/plugin-marketplace'
+import {
+  isSiteCatalog,
+  OFFICIAL_MARKETPLACE_GIT_SOURCE
+} from '../../../../../shared/plugins/catalog/plugin-marketplace'
 
 export function OrcaPluginDetails({
   entry,
@@ -16,6 +19,27 @@ export function OrcaPluginDetails({
 
   const [failed, setFailed] = useState(false)
   const release = entry.listing?.release
+  if (entry.listing && isSiteCatalog(entry.listing.marketplaceUrl))
+    return (
+      <section className="space-y-3 text-sm">
+        <Button size="sm" variant="outline" onClick={onBack}>
+          {t('roan.backToPlugins', 'Back to plugins')}
+        </Button>
+        <h2 className="text-base font-semibold">{entry.name}</h2>
+        <p>
+          {entry.pluginKey} · {entry.version}
+        </p>
+        <p>{entry.description}</p>
+        <p>
+          {entry.listing.blockedByKillList
+            ? t('roan.pluginDisabled', 'Plugin disabled')
+            : t(
+                'siteCatalog.external',
+                'This plugin is hosted outside your site. You can view its details here.'
+              )}
+        </p>
+      </section>
+    )
   const url =
     release &&
     pluginReadmePageUrl({

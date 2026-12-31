@@ -1,17 +1,20 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useId, useMemo, useRef, useState } from 'react'
 import { Settings } from 'lucide-react'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { SettingsTooltipLabel } from '@/components/sidebar/chrome/SidebarSettingsHelpMenu'
-import type { HelpMenuController } from '@/components/sidebar/chrome/help-menu-controller'
+import type {
+  HelpMenuController,
+  SetupMilestones
+} from '@/components/sidebar/chrome/help-menu-controller'
 import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
 import { useLatchedOpen } from '@/app-shell/root-surfaces/use-latched-open'
 import { useAppStore } from '@/store/index'
 import {
   refreshRoanAuth,
-  roanAuthHost,
+  roanSiteLabel,
   roanAuthIsConnected,
   useRoanAuth
 } from '@/components/roan/roan-auth-state'
@@ -38,16 +41,19 @@ async function handleSignOut(): Promise<void> {
 
 /**
  * The rail's one bottom button: the ROAN scheduler account avatar (connected) or the Settings gear (not connected),
- * opening one flat menu with the ROAN connection header, switch server / sign in / sign out, Settings and Help rows.
+ * opening one flat menu with the ROAN connection header, switch server / sign in / sign out, Milestones, Settings and Help rows.
  */
 export function AppRailAccountMenu({
   help,
+  milestones,
   settingsActive,
   onOpenSettings,
   tabStop
 }: {
   /** The rail's one Help owner; its dialog is rendered by the rail, not here. */
   help: HelpMenuController
+  /** Unfinished core setup (done/total), or null once it's done or unknown. */
+  milestones: SetupMilestones | null
   settingsActive: boolean
   onOpenSettings: () => void
   tabStop: boolean
@@ -56,7 +62,7 @@ export function AppRailAccountMenu({
   const auth = useRoanAuth()
   const status = auth.status
   const connected = roanAuthIsConnected(status)
-  const serverLabel = roanAuthHost(status?.baseUrl)
+  const serverLabel = roanSiteLabel(status, t)
   const account = useMemo<AppRailAccount | null>(() => {
     if (!connected) {
       return null
@@ -67,6 +73,7 @@ export function AppRailAccountMenu({
     return { name, email, initial }
   }, [connected, status, t])
 
+  const setupDescriptionId = useId()
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const viewAtOpenRef = useRef<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -93,64 +100,77 @@ export function AppRailAccountMenu({
   )
 
   return (
-    <DropdownMenu
-      modal={false}
-      open={menuOpen}
-      onOpenChange={(open) => {
-        if (open) {
-          viewAtOpenRef.current = useAppStore.getState().activeView
-        }
-        setMenuOpen(open)
-        help.handleMenuOpenChange(open)
-      }}
-    >
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>
-            <AppRailButton
-              ref={triggerRef}
-              itemId="account"
-              label={label}
-              active={settingsActive}
-              tile={!account}
-              className={account ? 'group' : undefined}
-              tabStop={tabStop}
-              icon={face}
+    <>
+      <DropdownMenu
+        modal={false}
+        open={menuOpen}
+        onOpenChange={(open) => {
+          if (open) {
+            viewAtOpenRef.current = useAppStore.getState().activeView
+          }
+          setMenuOpen(open)
+          help.handleMenuOpenChange(open)
+        }}
+      >
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <AppRailButton
+                ref={triggerRef}
+                itemId="account"
+                label={label}
+                // Setup progress shows as the menu's Milestones row; screen readers also hear it on the button.
+                aria-describedby={milestones ? setupDescriptionId : undefined}
+                active={settingsActive}
+                tile={!account}
+                className={account ? 'group' : undefined}
+                tabStop={tabStop}
+                icon={face}
+              />
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="right" sideOffset={6}>
+            <span className="flex max-w-60 items-center gap-1.5">
+              {account ? (
+                <span className="truncate">
+                  {t('roan.connectedTo', 'Connected to {{value0}} · {{value1}}', {
+                    value0: serverLabel,
+                    value1: account.email ?? account.name
+                  })}
+                </span>
+              ) : (
+                <SettingsTooltipLabel />
+              )}
+            </span>
+          </TooltipContent>
+        </Tooltip>
+        {hasOpenedMenu ? (
+          <React.Suspense fallback={null}>
+            <LazyAppRailAccountMenuContent
+              connected={connected}
+              serverLabel={serverLabel}
+              account={account}
+              help={help}
+              milestones={milestones}
+              settingsActive={settingsActive}
+              settingsLabel={settingsLabel}
+              onOpenSettings={onOpenSettings}
+              onSignOut={() => void handleSignOut()}
+              triggerRef={triggerRef}
+              viewAtOpenRef={viewAtOpenRef}
             />
-          </DropdownMenuTrigger>
-        </TooltipTrigger>
-        <TooltipContent side="right" sideOffset={6}>
-          <span className="flex max-w-60 items-center gap-1.5">
-            {account ? (
-              <span className="truncate">
-                {t('roan.connectedTo', 'Connected to {{value0}} · {{value1}}', {
-                  value0: serverLabel,
-                  value1: account.name
-                })}
-              </span>
-            ) : (
-              <SettingsTooltipLabel />
-            )}
-          </span>
-        </TooltipContent>
-      </Tooltip>
-      {hasOpenedMenu ? (
-        <React.Suspense fallback={null}>
-          <LazyAppRailAccountMenuContent
-            connected={connected}
-            serverLabel={serverLabel}
-            account={account}
-            baseUrl={status?.baseUrl ?? null}
-            help={help}
-            settingsActive={settingsActive}
-            settingsLabel={settingsLabel}
-            onOpenSettings={onOpenSettings}
-            onSignOut={() => void handleSignOut()}
-            triggerRef={triggerRef}
-            viewAtOpenRef={viewAtOpenRef}
-          />
-        </React.Suspense>
+          </React.Suspense>
+        ) : null}
+      </DropdownMenu>
+      {milestones ? (
+        <span id={setupDescriptionId} className="sr-only">
+          {t(
+            'auto.components.setup.guide.SetupGuideProgressRing.dac3a4724a',
+            '{{value0}} of {{value1}} setup steps complete',
+            { value0: milestones.done, value1: milestones.total }
+          )}
+        </span>
       ) : null}
-    </DropdownMenu>
+    </>
   )
 }

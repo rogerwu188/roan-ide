@@ -3,6 +3,7 @@ import {
   isValidAppVersion
 } from '../../../shared/app-lifecycle/identity/app-version'
 import { runProcess } from '@roan/process-host'
+import { isDesktopAgentCommand } from '../../agent-launch/preflight/desktop-agent-command'
 import path from 'node:path'
 
 // Unknown hook events make older CLIs reject all settings, including user hooks.
@@ -122,6 +123,9 @@ export async function probeClaudeCliVersion(
     prefixArgs?: readonly string[]
   }
 ): Promise<string | null> {
+  if (isDesktopAgentCommand(executablePath, launch?.env)) {
+    return null
+  }
   try {
     const pathKey = process.platform === 'win32' && process.env.Path !== undefined ? 'Path' : 'PATH'
     const executableDir = path.dirname(executablePath)

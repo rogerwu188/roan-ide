@@ -6,7 +6,18 @@ export function botPackageName(botId: string): string {
 }
 
 /** A live bot link the owner made, as ROAN IDE Cloud lists it. */
+export type BotAudience = {
+  project: string
+  projects: { name: string; display_name?: string | null }[]
+  locked: boolean
+  members: { id: string; name: string }[]
+}
+export type BotDestination = { project: string; memberId?: string }
+
 export type BotOwnedShare = {
+  project?: string
+  memberId?: string | null
+  memberName?: string
   id: string
   url: string
   packageId: string
@@ -39,10 +50,28 @@ export type BotShareStatus =
       olderLinks: number
     }
 
-/** Whether a bot is shared and where, from the owner's live links: its one canonical link. */
+// A blank selection explicitly requests a project link. With no selection, show an existing
+// member link if this bot was never shared with the entire project.
+export function botShareForRecipient(
+  shares: readonly BotOwnedShare[],
+  botId: string,
+  memberId?: string
+): BotOwnedShare | undefined {
+  const name = botPackageName(botId)
+  const own = shares.filter((share) => share.name === name)
+  return (
+    own.find((share) => (share.memberId ?? '') === (memberId ?? '')) ??
+    (memberId === undefined ? own[0] : undefined)
+  )
+}
+
+/** Whether a bot is shared and where, from the owner's live links. */
 export function botShareStatusOf(shares: readonly BotOwnedShare[], botId: string): BotShareStatus {
   const own = shares.filter((share) => share.name === botPackageName(botId))
-  const canonical = own.find((share) => share.canonical && share.pinnedVersionId)
+  const canonical = botShareForRecipient(
+    own.filter((share) => share.canonical && share.pinnedVersionId),
+    botId
+  )
   return canonical?.pinnedVersionId
     ? {
         shared: true,

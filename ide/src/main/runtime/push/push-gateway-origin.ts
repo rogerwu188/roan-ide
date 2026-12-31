@@ -1,5 +1,4 @@
-import { cleanCloudServiceOrigin } from '../../../shared/network/cloud-service-url'
-
-export function resolvePushGatewayOrigin(env: NodeJS.ProcessEnv, packaged: boolean): string {
-  return cleanCloudServiceOrigin(env.ROAN_PUSH_GATEWAY_URL, !packaged) ?? ''
+/** Completion alerts stay on the desktop. Neither desktop nor daemon uses a push gateway. */
+export function resolvePushGatewayOrigin(_env: NodeJS.ProcessEnv, _packaged: boolean): string {
+  return ''
 }

@@ -22,7 +22,7 @@ const account = (email: string, status: GoogleAccountView['status']): GoogleAcco
 
 describe('Google on a shared agent’s invite card', () => {
   it('lists Google only for a shared agent with a Google account that works, and reads old cards', async () => {
-    const accounts = [account('me@gmail.com', 'connected'), account('me@work.com', 'reconnect')]
+    const accounts = [account('me@mail.example.com', 'connected'), account('me@work.com', 'reconnect')]
     const google = new ConnectorBotGoogle({
       bots: () => [
         { id: 'works', shares: [SHARE], google: true },
@@ -53,7 +53,7 @@ describe('Google on a shared agent’s invite card', () => {
     let google = false
     const cache = new ConnectorBotGoogle({
       bots: () => [{ id: 'agent', shares: [SHARE], google }],
-      accounts: async () => [account('me@gmail.com', 'connected')]
+      accounts: async () => [account('me@mail.example.com', 'connected')]
     })
     // As the connector wires it: a read that changes the card and a bot write each say a hello.
     const hellos: boolean[] = []

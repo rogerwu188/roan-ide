@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import httpx
 
 from adapters.base import own_secrets
-from common import config, dedicated as words
+from common import config, dedicated as words, machine
 from common.version import USER_AGENT
 from worker import clean_policy, cleanup_preview, dedicated, dedicated_save, git_safe, machine_type, salvage
 from worker.dedicated_files import UNCERTAIN
@@ -186,6 +186,7 @@ def main(argv=None):
                 if not config.ENV_FILE.is_file():
                     raise ValueError()
             config.load_env()
+            host = machine.worker_host(host)
             root = Path(config.get("AGENT_RUNTIME_WORK_ROOT")).expanduser()
             name = config.get("AGENT_RUNTIME_WORKER_NAME")
             worker = SimpleNamespace(host=host, work_root=root, name=name,

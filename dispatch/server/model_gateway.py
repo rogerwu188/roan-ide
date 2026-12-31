@@ -1218,6 +1218,80 @@ def _entry_refusal(data, asked):
             return "entry." + field
 
 
+def platform_request(client, ch, kind, op, request, body):
+    from server import site_link_client, site_link_wire as wire
+    link = site_link_client.client()
+    path = wire.BASE + "model"
+    extra = {k: request.headers[k] for k in ("accept", "anthropic-version", "anthropic-beta", "openai-beta", LITE)
+             if request and k in request.headers}
+    payload = json.dumps(dict(channel=ch["id"], kind=kind, operation=op, body=json.loads(body),
+                              headers=extra, beta=bool(request and request.query_params.get("beta") == "true")),
+                         allow_nan=False, ensure_ascii=False).encode()
+    if len(payload) > wire.MODEL_BODY or not link.hosted or link.retired:
+        raise ValueError
+    return client.build_request("POST", link.url + path, content=payload, headers=link.headers("POST", path, payload))
+
+
+def platform_target(s, site, data):
+    from types import SimpleNamespace
+    if set(data) != {"channel", "kind", "operation", "body", "headers", "beta"}:
+        raise ValueError
+    kind, op, headers, body = (data[k] for k in ("kind", "operation", "headers", "body"))
+    if (op not in OPERATIONS.get(kind, ()) or type(headers) is not dict
+            or headers.keys() - {"accept", "anthropic-version", "anthropic-beta", "openai-beta", LITE}
+            or any(type(v) is not str or len(v) > 4096 or not v.isprintable() for v in headers.values())
+            or type(data["beta"]) is not bool or type(body) is not dict or type(body["model"]) is not str):
+        raise ValueError
+    model = body["model"]
+    ch, key, name = site_models.hosted_target(s, site, data["channel"], kind, model)
+    request = SimpleNamespace(headers=headers, query_params={"beta": "true"} if data["beta"] else {})
+    url, auth = _target(ch, kind, op, key, request, name)
+    return url, auth, dict(body, model=name), kind, model, key
+
+
+async def platform_response(s, target):
+    """Use the existing gateway's stream checks. The mirror owns metering, retries and reservations."""
+    url, headers, body, kind, model, key = target
+    address = urlsplit(url).hostname.encode()
+    client = httpx.AsyncClient(timeout=httpx.Timeout(QUIET_S, connect=10), trust_env=False)
+    handed_off = False
+    try:
+        with site_models.private_transport():
+            req = client.build_request("POST", url, headers=headers, json=body)
+            response = await client.send(req, stream=True)
+        if response.is_success and response.headers.get("content-type", "").startswith("text/event-stream"):
+            async def frames():
+                try:
+                    async for frame, data in _frames(s, response, key.encode(), address, model):
+                        decoded = json.dumps(data)
+                        if key in decoded or address in decoded.lower().encode():
+                            return
+                        yield frame
+                except (ValueError, OSError, httpx.HTTPError, _Stopping):
+                    return
+                finally:
+                    await client.aclose()
+            handed_off = True
+            return StreamingResponse(frames(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+        with site_models.private_transport():
+            raw = await response.aread()
+        data = token_usage.parse(raw)
+        if not response.is_success or not data or data.get("error"):
+            if content_block.provider_category(data, error=True):
+                return _policy_error(kind)
+            return _error(response.status_code if 400 <= response.status_code < 600 else 502, "Request rejected")
+        _public_model(data, model)
+        # Check after decoding JSON escapes and replacing deployment names.
+        payload = json.dumps(data)
+        if key in payload or address in payload.lower().encode():
+            return _error(502, "Request filtered")
+        return Response(payload, status_code=response.status_code, media_type="application/json",
+                        headers={"Cache-Control": "no-store"})
+    finally:
+        if not handed_off:
+            await client.aclose()
+
+
 async def _once(s, request, grant, valid, ch, op, original, model, body, asked):
     kind, azure = DIRECT[grant["adapter"]], ch["vendor"] == "azure"
     if _direct_gpt(grant):
@@ -1238,14 +1312,16 @@ async def _once(s, request, grant, valid, ch, op, original, model, body, asked):
             return "api_auth"  # never surface vault diagnostics
         if not isinstance(key, str) or not key:
             return "api_auth"
-        url, headers = _target(ch, kind, op, key, request, model)
+        linked = platform and ch.get("via_primary")
+        url, headers = ("", {}) if linked else _target(ch, kind, op, key, request, model)
         public_model = address = None
         if platform:
             # Its address, key and deployment names are the platform's: they leave with this request and never come back
             # in an answer.
             public_model, host = model, urlsplit(url)
             # A vendor's own address is no secret, and an answer about code may well name it.
-            address = None if host.hostname in OPEN_HOSTS or host.hostname.endswith((".amazonaws.com", ".api.aws")) else host.netloc.encode()
+            if not linked and host.hostname not in OPEN_HOSTS and not host.hostname.endswith((".amazonaws.com", ".api.aws")):
+                address = host.netloc.encode()
             deployment = ch["upstream_names"].get(model)
             if not deployment:
                 return "model"
@@ -1262,7 +1338,8 @@ async def _once(s, request, grant, valid, ch, op, original, model, body, asked):
             asked = dict(asked, max_tokens=remapped(deployment if platform else model))
         if platform or entry or remapped:
             body = _body(ch, asked, deployment if platform else model)
-        req = client.build_request("POST", url, headers=headers, content=body)
+        req = (platform_request(client, ch, kind, op, request, body) if linked
+               else client.build_request("POST", url, headers=headers, content=body))
         if not count:
             # The money is set aside before anything leaves. Free or refused requests give it back below.
             priced = original if azure or _mapped(ch, original) == model else model

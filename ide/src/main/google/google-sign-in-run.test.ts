@@ -106,8 +106,8 @@ afterEach(() => {
 
 describe('the Google app a sign-in goes through', () => {
   it('is the saved account’s own app when it signs in again', async () => {
-    await saveAccount('me@gmail.com')
-    const { record, used } = await signIn('me@gmail.com', 'me@gmail.com')
+    await saveAccount('me@mail.example.com')
+    const { record, used } = await signIn('me@mail.example.com', 'me@mail.example.com')
     expect(used).toEqual({ authorize: 'own-id', exchange: 'own-id' })
     expect(record.client).toEqual(OWN)
     expect(record.projectId).toBe('own-project')
@@ -121,8 +121,8 @@ describe('the Google app a sign-in goes through', () => {
   })
 
   it('is this computer’s app for a saved account when a setup just made it', async () => {
-    await saveAccount('me@gmail.com')
-    const { record, used } = await signIn('me@gmail.com', 'me@gmail.com', { currentApp: true })
+    await saveAccount('me@mail.example.com')
+    const { record, used } = await signIn('me@mail.example.com', 'me@mail.example.com', { currentApp: true })
     expect(used).toEqual({ authorize: 'current-id', exchange: 'current-id' })
     expect(googleAccountApp(googleAccountView(record), CURRENT)).toEqual({
       clientId: 'current-id',
@@ -140,23 +140,23 @@ describe('the Google app a sign-in goes through', () => {
   it('is this computer’s app when the saved account can’t be read', async () => {
     const accounts = join(home.dir, '.roan', 'google', 'accounts')
     mkdirSync(accounts, { recursive: true })
-    writeFileSync(join(accounts, `${Buffer.from('me@gmail.com').toString('base64url')}.enc`), 'x')
-    const { used } = await signIn('me@gmail.com', 'me@gmail.com')
+    writeFileSync(join(accounts, `${Buffer.from('me@mail.example.com').toString('base64url')}.enc`), 'x')
+    const { used } = await signIn('me@mail.example.com', 'me@mail.example.com')
     expect(used).toEqual({ authorize: 'current-id', exchange: 'current-id' })
   })
 
   it('is this computer’s app when Google no longer knows the account’s own', async () => {
-    await saveAccount('me@gmail.com')
-    const { used } = await signIn('me@gmail.com', 'me@gmail.com', { goneApps: ['own-id'] })
+    await saveAccount('me@mail.example.com')
+    const { used } = await signIn('me@mail.example.com', 'me@mail.example.com', { goneApps: ['own-id'] })
     expect(used).toEqual({ authorize: 'current-id', exchange: 'current-id' })
   })
 
   it('saves the account Google returned with the app that signed it in', async () => {
-    await saveAccount('me@gmail.com')
-    const { record } = await signIn('other@gmail.com', 'me@gmail.com')
-    expect(record.email).toBe('other@gmail.com')
-    expect((await readGoogleAccount('other@gmail.com'))?.client).toEqual(OWN)
-    expect((await readGoogleAccount('me@gmail.com'))?.client).toEqual(OWN)
+    await saveAccount('me@mail.example.com')
+    const { record } = await signIn('other@mail.example.com', 'me@mail.example.com')
+    expect(record.email).toBe('other@mail.example.com')
+    expect((await readGoogleAccount('other@mail.example.com'))?.client).toEqual(OWN)
+    expect((await readGoogleAccount('me@mail.example.com'))?.client).toEqual(OWN)
   })
 })
 
@@ -213,7 +213,7 @@ const tokens = (overrides: Record<string, unknown> = {}) =>
       expires_in: 3600,
       refresh_token: 'refresh',
       scope: 'openid email',
-      id_token: idToken('me@gmail.com'),
+      id_token: idToken('me@mail.example.com'),
       ...overrides
     })
   )
@@ -310,7 +310,7 @@ describe('a Google sign-in that fails after Google returned', () => {
       '.roan',
       'google',
       'accounts',
-      `${Buffer.from('me@gmail.com').toString('base64url')}.enc`
+      `${Buffer.from('me@mail.example.com').toString('base64url')}.enc`
     )
     mkdirSync(file, { recursive: true })
     writeFileSync(join(file, 'keep'), 'x')
@@ -329,7 +329,7 @@ describe('a Google sign-in that fails after Google returned', () => {
       '.roan',
       'google',
       'accounts',
-      `${Buffer.from('me@gmail.com').toString('base64url')}.enc`
+      `${Buffer.from('me@mail.example.com').toString('base64url')}.enc`
     )
     mkdirSync(file, { recursive: true })
     writeFileSync(join(file, 'keep'), 'x')

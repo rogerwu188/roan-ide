@@ -1,3 +1,4 @@
+import { usesPool } from '../../roan/live/live-source'
 import type { AtRestCommandDemand } from '../../native-chat/agent-session-wire/options/at-rest-command-demand'
 import { waitForPromiseWithSignal } from '../../../shared/concurrency/abort-signal-reason'
 import { PrioritySemaphore } from '../../../shared/concurrency/priority-semaphore'
@@ -66,7 +67,7 @@ async function scanClaudeAtRest(
 ): Promise<AtRestCommandScan> {
   const account = requireLegacyAgentSessionAccountHome(record.accountHome).path
   const { discovery } = deps
-  if (deps.probe) {
+  if (deps.probe && !usesPool('claude')) {
     const release = await demand.acquire(probes, signal)
     try {
       if (!isCurrent()) {

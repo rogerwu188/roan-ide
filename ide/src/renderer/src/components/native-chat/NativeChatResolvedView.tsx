@@ -1,10 +1,10 @@
 import { useAgentStatus } from '@/runtime/agent-status/use-agent-status'
-import { canRunRoanNative } from '../../../../shared/roan/execution-policy'
-import { useRoanAuth } from '@/components/roan/roan-auth-state'
+import { usePoolChat } from './host-access/use-pool-chat'
 import { useNativeChatDeliveryProjection } from './session/terminal/delivery/use-native-chat-delivery-projection'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '../../store/index'
 import { useAppStoreEntry } from '@/store/use-app-store-keys'
+import { getResolvedExecutionHostIdForWorktree } from '@/lib/workspace/ownership/resolved-worktree-execution-host'
 import { useNativeChatLaunchDraftSignal } from './drafts/use-native-chat-launch-draft-adoption'
 import { useNativeChatRetainedSession } from './session/terminal/read/use-native-chat-retained-session'
 import { selectNativeChatViewState } from './session/status/native-chat-view-state'
@@ -103,9 +103,22 @@ export function NativeChatResolvedView({
   const sendWorkingEpoch =
     (session.hookWorking ?? liveWorking) || session.hookAwaitingInput ? turnEpoch : undefined
   const canSend = useNativeChatCanSend(targetPtyId)
+  const fileLinkContext = useNativeChatFileLinkContext(terminalTabId)
+  const chatWorktreeId = fileLinkContext?.worktreeId
+  const localWorkspace = useAppStore(
+    (state) =>
+      !!chatWorktreeId && getResolvedExecutionHostIdForWorktree(state, chatWorktreeId) === 'local'
+  )
+  const pool = usePoolChat({
+    local: localWorkspace,
+    agent,
+    scope: paneKey,
+    worktreeId: fileLinkContext?.worktreeId,
+    worktreePath: fileLinkContext?.worktreePath,
+    messages: session.messages
+  })
   // Share verified composer delivery with prompt answers and ESC-based Stop.
-  const allowNative = canRunRoanNative(useRoanAuth().status)
-  const send = useNativeChatInteractiveSend(paneKey, allowNative ? targetPtyId : null, agent)
+  const send = useNativeChatInteractiveSend(paneKey, pool ? null : targetPtyId, agent)
   const { messageListRef, revealLatest } = useNativeChatRevealLatest()
   const interactiveSend = useNativeChatInteractiveSendReveal(send, targetPtyId, revealLatest)
   const [workingInterrupted, setWorkingInterrupted] = useState(false)
@@ -113,7 +126,6 @@ export function NativeChatResolvedView({
   const composerRef = useRef<NativeChatComposerHandle>(null)
   // Keep Paste targeted while the question card replaces the composer.
   const questionAnswerInputRef = useRef<HTMLTextAreaElement>(null)
-  const fileLinkContext = useNativeChatFileLinkContext(terminalTabId)
 
   // Keep optimistic echoes until their transcript turns land so sent messages never disappear during catch-up.
   const commandMarkerScope = useMemo(
@@ -186,9 +198,12 @@ export function NativeChatResolvedView({
     transcriptSettled: session.readPhase === 'ready',
     canSend
   })
-  const { card: shownPromptCard, collapsedCard } = promptCardPresentation
+  // The agent on this computer can't take an answer while messages go to the compute pool.
+  const shownPromptCard = pool ? null : promptCardPresentation.card
+  const collapsedCard = pool ? null : promptCardPresentation.collapsedCard
   const mountedPromptCard = shownPromptCard ?? collapsedCard
-  const composerReady = shownPromptCard === null && targetPtyId !== null && canSend
+  const composerReady =
+    pool !== null || (shownPromptCard === null && targetPtyId !== null && canSend)
   const pendingMessages = useMemo(
     () => pendingSendsAsMessages(pending, sessionAfterCommandBoundaries.messages, sendWorkingEpoch),
     [pending, sessionAfterCommandBoundaries.messages, sendWorkingEpoch]
@@ -278,7 +293,7 @@ export function NativeChatResolvedView({
     fileLinkContext,
     composerReady,
     surfaceReady: shownPromptCard !== null,
-    conversationShown: isConversation,
+    conversationShown: isConversation && !pool?.view,
     menu: { onSwitchToTerminal, actions: contextMenuActions },
     onSplit,
     // The terminal under this chat must not take a right-click meant for the chat's menu.
@@ -295,7 +310,11 @@ export function NativeChatResolvedView({
       <NativeChatSubagentSheetLayer paneKey={paneKey} sessionKey={`${agent}:${sessionId ?? ''}`}>
         <NativeChatDockTranscript>
           <NativeChatSurfaceFindBar surface={surface} isVisible={isVisible} />
-          {viewState.kind === 'loading' ? (
+          {pool?.view ? (
+            pool.view
+          ) : pool && !isConversation ? (
+            <NativeChatEmptyState kind="empty" agent={agent} />
+          ) : viewState.kind === 'loading' ? (
             <NativeChatEmptyState kind="loading" />
           ) : viewState.kind === 'error' ? (
             <NativeChatEmptyState kind="error" message={viewState.message} />
@@ -358,6 +377,7 @@ export function NativeChatResolvedView({
             <NativeChatPromptStrip card={collapsedCard} onExpand={promptCardPresentation.expand} />
           ) : null}
           <NativeChatComposerTrayStack />
+          {pool?.sendingRow}
           {/* Honor mobile PTY ownership; retain the hidden composer’s state but detach its ref from typing, paste and focus routes. */}
           <div
             data-native-chat-dock-contents
@@ -370,11 +390,16 @@ export function NativeChatResolvedView({
               inputOwnedByCard={shownPromptCard !== null}
               terminalTabId={terminalTabId}
               paneKey={paneKey}
-              targetPtyId={targetPtyId}
+              targetPtyId={pool ? null : targetPtyId}
               agent={agent}
-              canSend={canSend}
+              canSend={pool !== null || canSend}
               isWorking={isWorking}
               onStop={stopAgent}
+              {...(pool && {
+                ...pool.stopControls,
+                structuredTransport: pool.transport,
+                notices: pool.notices
+              })}
               onOptimisticSend={onOptimisticSend}
               onOptimisticSendCanceled={delivery.cancel}
               optimisticSendOutcome={delivery}

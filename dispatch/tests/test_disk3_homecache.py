@@ -74,7 +74,7 @@ def test_measure_sorts_limits_and_flags(tmp_path, monkeypatch):
     sizes["huggingface"] = 1 * GB
     rows = homecache.measure(root, home, timeout=1, command=fake, mac=False, usage=usage)
     other = [r for r in rows if r["name"].startswith("其他")]
-    assert other and other[0]["bytes"] == 40 * GB - sum(r["bytes"] for r in rows if r is not other[0])\
+    assert other and other[0]["bytes"] == 40 * GB - sum(r["bytes"] for r in rows if r is not other[0]) \
         and other[0]["cleanable"] is False
     assert [r["bytes"] for r in rows] == sorted((r["bytes"] for r in rows), reverse=True)
 
@@ -268,5 +268,5 @@ def test_server_keeps_breakdown(tmp_path, monkeypatch):
         {"name": "Docker 数据", "bytes": 120 * GB, "cleanable": False, "partial": True},
         {"name": "HuggingFace 缓存", "bytes": None, "cleanable": True, "timeout": True}]
     assert saved["cache_steps"][0]["freed_bytes"] == 3 * GB and len(saved["cache_steps"][0]["note"]) == 80
-    assert app.cleanup_breakdown_text(saved["breakdown"]) ==\
+    assert app.cleanup_breakdown_text(saved["breakdown"]) == \
         "占用：Docker 数据 120.0 GiB（待人工处理）、HuggingFace 缓存 统计未完成。"

@@ -129,7 +129,7 @@ def test_inbox_poll_heartbeat_and_private_mail(rt):
 
 def test_send_replay_follow_and_cancel(rt):
     _, c, a, b = rt
-    args = dict(kind="inbox", target="local", idempotency_key="release-local-success", submitter="release-watch")
+    args = dict(kind="inbox", target="local", idempotency_key="release-local-success", submitter="release-monitor")
     tid = submit(c, a, **args)
     assert c.post("/v1/tasks", headers=a, json=dict(args, prompt="retry")).json()["id"] == tid
     assert c.post("/v1/tasks", headers=b, json=dict(args, prompt="retry")).status_code == 409

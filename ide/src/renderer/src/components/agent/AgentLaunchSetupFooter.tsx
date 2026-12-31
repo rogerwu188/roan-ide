@@ -1,7 +1,4 @@
 import { terminalPendingLabel } from './launch-menu/new-tab-agent-menu-model'
-import { NativeExecutionArea } from '@/components/native-chat/host-access/NativeExecutionArea'
-import { getRoanAuthState } from '@/components/roan/roan-auth-state'
-import { canRunRoanNative } from '../../../../shared/roan/execution-policy'
 import { createPortal } from 'react-dom'
 import { Suspense, useCallback, useImperativeHandle, useRef, type ReactNode, type Ref } from 'react'
 import { CornerDownLeft, MessageSquare, SquareTerminal } from 'lucide-react'
@@ -131,11 +128,7 @@ export function AgentLaunchSetupFooter({
   // Enter launches the default way; a Launch button names its own before it submits the prompt.
   const surface = useRef(entry.defaultSurface)
   const launch = (next: AgentPickerSurface): void => {
-    if (
-      disabled ||
-      (next === 'terminal' && terminalBlocked) ||
-      !canRunRoanNative(getRoanAuthState().status)
-    ) {
+    if (disabled || (next === 'terminal' && terminalBlocked)) {
       return
     }
     // The composer resolves pastes and pending files, then hands the text to onLaunch.
@@ -149,15 +142,7 @@ export function AgentLaunchSetupFooter({
   }
   useImperativeHandle(ref, () => ({ launch }))
   return (
-    <NativeExecutionArea
-      execution={{
-        agent: entry.agent,
-        hostId: entry.rows[0]?.executionHostId,
-        worktreeId: entry.worktreeId,
-        terminal: !entry.surfaces.includes('chat'),
-        terminalChoice: entry.surfaces.includes('terminal') && !terminalBlocked
-      }}
-    >
+    <>
       <div
         className="border-t border-border px-3 pt-3 pb-2"
         onKeyDownCapture={(event) => {
@@ -171,11 +156,12 @@ export function AgentLaunchSetupFooter({
             entry={entry}
             composerRef={attachComposer}
             disabled={disabled}
-            onLaunch={(prompt) =>
-              surface.current === 'terminal' && terminalBlocked
-                ? false
-                : onLaunch(surface.current, prompt)
-            }
+            onLaunch={(prompt) => {
+              if (surface.current === 'terminal' && terminalBlocked) {
+                return false
+              }
+              return onLaunch(surface.current, prompt)
+            }}
           />
         </Suspense>
       </div>
@@ -190,7 +176,7 @@ export function AgentLaunchSetupFooter({
           onSelect={launch}
         />
       </div>
-    </NativeExecutionArea>
+    </>
   )
 }
 

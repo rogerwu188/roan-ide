@@ -2,19 +2,19 @@
 import json
 from html import escape
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 
 from common import config
 from server import home, i18n
+from server import self_host_release
 
 STATIC = Path(__file__).parent / "static"
 
 
 def enabled():
-    return config.get("ROAN_SELF_HOST_ENABLED") == "1" and not config.self_managed()
+    return self_host_release.on() and not config.self_managed()
 
 
 def admin_mode(primary):
@@ -37,17 +37,9 @@ def page(name, lang):
 
 def guide(lang):
     # The package publisher supplies these together. Do not guess commands or publish dead links.
-    release = {key: config.get("ROAN_SELF_HOST_" + key).strip()
-               for key in ("PACKAGE", "SOURCE", "INSTALL", "BUILD", "UPGRADE", "BACKUP")}
-    if not all(release.values()):
+    release = self_host_release.values()
+    if not all(release.values()) or not all(self_host_release.web(release[key]) for key in ("PACKAGE", "SOURCE")):
         raise HTTPException(404)
-    for key in ("PACKAGE", "SOURCE"):
-        try:
-            url = urlsplit(release[key])
-            if url.scheme != "https" or not url.hostname or url.username or url.password:
-                raise HTTPException(404)
-        except ValueError:
-            raise HTTPException(404) from None
     result = page("self-host.html", lang)
     for key, value in release.items():
         result = result.replace(f"__{key}__", escape(value))
@@ -77,7 +69,7 @@ def mount(app):
         link = app.db.plan.link
         if link:
             log = link.reports
-        elif app.db.plan.moved and config.get("ROAN_SELF_HOST_ENABLED") == "1":
+        elif app.db.plan.moved and self_host_release.on():
             from server.migration_billing import REPORTS
             log = REPORTS
         else:
@@ -85,14 +77,14 @@ def mount(app):
         if grouped:
             return log.groups(cursor)
         items = log.items(cursor)
-        if config.get("ROAN_SELF_HOST_ENABLED") != "1":
+        if not self_host_release.on():
             return [{k: v for k, v in item.items() if k != "name"} for item in items]
         return items
 
     @app.app.get("/v1/settings/self-site/messages", dependencies=[Depends(app.admin_auth)])
     def messages(response: Response, cursor: int | None = None, grouped: bool = False):
         response.headers["Cache-Control"] = "private, no-store"
-        grouped = grouped and config.get("ROAN_SELF_HOST_ENABLED") == "1"
+        grouped = grouped and self_host_release.on()
         items = reports(cursor, grouped)
         page = items[:20]
         if grouped:

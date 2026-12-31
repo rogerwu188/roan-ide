@@ -1,4 +1,5 @@
 import { translateMain } from '../i18n/main-translate'
+import { setPoolChatOnly } from '../../shared/agent-launch/choices/structured-native-chat-launch-route'
 import { isRoanExecutionAdmin } from '../../shared/roan/execution-policy'
 import type { RoanAuthStatus, RoanSettings } from '../../shared/roan/types'
 import { readRoanSettings } from './roan-settings'
@@ -17,6 +18,11 @@ type ExecutionSession = {
 
 let active: ExecutionSession | undefined
 let generation = 0
+let scope = new AbortController()
+
+export function executionSignal(): AbortSignal {
+  return scope.signal
+}
 
 export function executionGeneration(): number {
   return generation
@@ -24,7 +30,10 @@ export function executionGeneration(): number {
 
 export function resetNativeExecution(): void {
   generation++
+  scope.abort()
+  scope = new AbortController()
   active = undefined
+  setPoolChatOnly(true)
 }
 
 function owner(status: RoanAuthStatus): string {
@@ -42,6 +51,7 @@ export function changeNativeExecution(status: RoanAuthStatus, enabled: boolean):
   resetNativeExecution()
   if (enabled) {
     active = { owner: owner(status) }
+    setPoolChatOnly(false)
   }
 }
 
@@ -50,8 +60,8 @@ export function executionSettings(settings: RoanSettings = readRoanSettings()): 
   return {
     ...settings,
     localExecutionEnabled: enabled,
-    roanPoolClaudeEnabled: false,
-    roanPoolCodexEnabled: false
+    roanPoolClaudeEnabled: !enabled,
+    roanPoolCodexEnabled: !enabled
   }
 }
 
@@ -69,6 +79,7 @@ export function executionStatus(status: RoanAuthStatus): RoanAuthStatus {
       active.suspended = false
     }
   }
+  setPoolChatOnly(!activeExecution())
   const { localExecutionEnabled, roanPoolClaudeEnabled, roanPoolCodexEnabled } = executionSettings()
   return { ...status, localExecutionEnabled, roanPoolClaudeEnabled, roanPoolCodexEnabled }
 }

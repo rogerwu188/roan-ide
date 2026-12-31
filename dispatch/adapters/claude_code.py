@@ -114,12 +114,14 @@ class ClaudeCodeAdapter(CliAdapter):
             server = {"type": "http", "url": url, "headers": {"Authorization": "Bearer ${AR_DISPATCH_TOKEN}"}}
             cmd += ["--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": {"roan": server}}),
                     "--allowedTools=mcp__roan__*"]
+        if getattr(self, "controller_only", False):
+            cmd += ["--tools", ""]  # No built-in tools, only the lease-bound MCP server.
         if self.draft:
             cmd.append("--include-partial-messages")
         # an operator's own list (AGENT_RUNTIME_CLAUDE_ALLOWED_TOOLS changed from its default) is still passed on,
         # on top of the task's rules; the default list is what the rules above already give, scoped to the task dir
         extra = (config.get("AGENT_RUNTIME_CLAUDE_ALLOWED_TOOLS") or "").strip()
-        if extra and extra != config.DEFAULTS["AGENT_RUNTIME_CLAUDE_ALLOWED_TOOLS"]:
+        if not getattr(self, "controller_only", False) and extra and extra != config.DEFAULTS["AGENT_RUNTIME_CLAUDE_ALLOWED_TOOLS"]:
             cmd.append("--allowedTools=" + extra)
         if getattr(self, "gateway_url", None) or getattr(self, "dispatch_url", None):
             # Keep repository hooks and environment overrides out of the credential-bearing CLI.

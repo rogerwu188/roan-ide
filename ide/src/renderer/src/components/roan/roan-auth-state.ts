@@ -1,6 +1,11 @@
+import { toast } from 'sonner'
+import { ROAN_DEFAULT_SCHEDULER_URL } from '../../../../shared/roan/scheduler-url'
 import { serverText } from './server-text'
 import { translate } from '@/i18n/i18n'
 import { useSyncExternalStore } from 'react'
+import { setPoolChatOnly } from '../../../../shared/agent-launch/choices/structured-native-chat-launch-route'
+import { poolChatSupport, type PoolChatSupport } from '../../../../shared/roan/pool-selection'
+import { canRunRoanNative, canUsePoolExecutor } from '../../../../shared/roan/execution-policy'
 import type { RoanAuthStatus } from '../../../../shared/roan/types'
 import {
   isMainWindow,
@@ -13,6 +18,7 @@ import { roanUi } from './roan-ui-state'
 
 export type RoanAuthState = {
   loading: boolean
+  pool?: PoolChatSupport
   status: RoanAuthStatus | null
 }
 
@@ -23,17 +29,45 @@ let refreshGeneration = 0
 
 function set({ status }: { status: RoanAuthStatus | null }): void {
   const previous = state.status
-  if (
+  const changed =
     previous?.baseUrl !== status?.baseUrl ||
     previous?.reviewOwner !== status?.reviewOwner ||
     (previous?.me?.email || previous?.me?.name) !== (status?.me?.email || status?.me?.name)
-  ) {
+  if (changed) {
+    if (previous?.reviewOwner && previous.reviewOwner !== status?.reviewOwner) {
+      for (const message of toast.getToasts()) {
+        if (String(message.id).startsWith('roan-task:')) {
+          toast.dismiss(message.id)
+        }
+      }
+    }
     roanUi.resetAccount(
       roanAuthIsConnected(status) && (isMainWindow() || isProjectWindow() || isWorkspaceWindow()),
       status?.reviewOwner
     )
   }
-  state = { loading: false, status }
+  const poolMode = typeof window !== 'undefined' && !!window.api?.roan && !canRunRoanNative(status)
+  setPoolChatOnly(poolMode)
+  const connected = poolMode && canUsePoolExecutor(status)
+  const previousPool = connected && !changed ? state.pool : undefined
+  const snapshot = { loading: false, status, pool: previousPool }
+  state = snapshot
+  notify()
+  if (connected) {
+    // Never apply a late response from a different login or execution source.
+    void Promise.resolve()
+      .then(() => window.api.roan.getPoolChatSupport())
+      .catch(() => previousPool ?? poolChatSupport(0, null))
+      .then((pool) => {
+        if (state === snapshot) {
+          state = { ...snapshot, pool }
+          notify()
+        }
+      })
+  }
+}
+
+function notify(): void {
   for (const listener of listeners) {
     listener()
   }
@@ -90,7 +124,22 @@ export function initRoanAuth(): void {
     set({ status: null })
     return
   }
-  window.api.roan.onAuthChanged(applyRoanAuthStatus)
+  setPoolChatOnly(true)
+  window.api.roan.onAuthChanged((status) => {
+    // The dialog resolves a pending AI action only on its successful web authorization.
+    applyRoanAuthStatus(status)
+  })
+  if (isMainWindow()) {
+    const receiveSite = (): void => {
+      void window.api.roan.consumeLoginSite?.().then((site) => {
+        if (site) {
+          roanUi.openLogin(site)
+        }
+      })
+    }
+    window.api.roan.onLoginSuggested?.(receiveSite)
+    receiveSite()
+  }
   // The status bar may be hidden for the entire lifetime of a window.
   const refresh = async (): Promise<void> => {
     const next = await refreshRoanAuth()
@@ -105,15 +154,16 @@ export function roanAuthIsConnected(status: RoanAuthStatus | null): boolean {
   return Boolean(status?.configured && status.me)
 }
 
-export function roanAuthHost(baseUrl: string | null | undefined): string {
-  if (!baseUrl) {
-    return '127.0.0.1:8787'
-  }
-  try {
-    return new URL(baseUrl).host
-  } catch {
-    return baseUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '')
-  }
+export function roanSiteLabel(
+  site?: { baseUrl: string; siteName?: string } | null,
+  t = translate
+): string {
+  return (
+    site?.siteName ||
+    (site?.baseUrl === ROAN_DEFAULT_SCHEDULER_URL
+      ? t('roan.mainSite', 'ROAN main site')
+      : t('roan.otherSite', 'ROAN site'))
+  )
 }
 
 export function roanIdentityLabel(status: RoanAuthStatus, t = translate): string {
@@ -131,6 +181,18 @@ export function roanIdentityLabel(status: RoanAuthStatus, t = translate): string
     me?.name || t('roan.signedIn', 'Signed in'),
     me?.email || t('roan.noEmailProvided', 'No email provided'),
     role,
-    roanAuthHost(status.baseUrl)
+    roanSiteLabel(status, t)
   ].join(' · ')
+}
+
+// Links to the site's IDE page (plugins, feedback and help) follow the account at click time.
+export function roanSitePage(): string {
+  const origin = getRoanAuthState().status?.baseUrl ?? ROAN_DEFAULT_SCHEDULER_URL
+  return new URL('/v1/ide/downloads', origin).href
+}
+
+/** The signed-in site's online docs, for Help › Docs. */
+export function roanSiteDocs(): string {
+  const origin = getRoanAuthState().status?.baseUrl ?? ROAN_DEFAULT_SCHEDULER_URL
+  return new URL('/admin#docs', origin).href
 }

@@ -1,3 +1,7 @@
+import {
+  isStructuredAgentSessionStopNote,
+  STOP_NOTE_CANCELLATION_REQUESTED
+} from '../../../../../../shared/agent-session/view/structured-agent-session-stop-note-identity'
 import type {
   NativeChatBlock,
   NativeChatMessage
@@ -6,13 +10,23 @@ import { deriveNativeChatRowContent } from '../../../../../../shared/native-chat
 import { withoutSentImagePromptMarkers } from '../../../../../../shared/native-chat/transcript/images/native-chat-sent-image-prompt-markers'
 import { nativeChatBlocksInOwnWords } from '../../../../../../shared/native-chat/transcript/pending-sends/native-chat-stopped-before-start'
 import { nativeChatStoppedBeforeStartLabel } from './native-chat-stopped-before-start-row'
+import { translate } from '../../../../i18n/i18n'
 import type { Translate } from '../../../../i18n/use-translate'
 
 /** A row's blocks as it draws them, with ROAN IDE's stopped-send line in the reader's words. */
 export function nativeChatMessageRowBlocks(
   message: NativeChatMessage,
-  t?: Translate
+  t: Translate = translate
 ): NativeChatBlock[] {
+  const [block] = message.blocks
+  if (
+    message.blocks.length === 1 &&
+    block?.type === 'text' &&
+    block.text === STOP_NOTE_CANCELLATION_REQUESTED &&
+    isStructuredAgentSessionStopNote(message.id)
+  ) {
+    return [{ ...block, text: t('roan.cancellationRequested', 'Cancellation requested') }]
+  }
   return nativeChatBlocksInOwnWords(
     withoutSentImagePromptMarkers(message),
     nativeChatStoppedBeforeStartLabel(t)

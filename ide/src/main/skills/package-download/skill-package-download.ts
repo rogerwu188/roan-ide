@@ -14,8 +14,6 @@ import { startSkillPhaseOperation } from '../observability/skill-operation-obser
 import { cancelUnreadResponseBody } from '../../lib/unread-response-body'
 import { mainSessionFetch } from '../../network/main-session-fetch'
 
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
-const MAX_REDIRECTS = 3
 const PROCESS_DOWNLOAD_ROOT_PREFIX = '.roan-skill-download-process-'
 const processDownloadRootName = `${PROCESS_DOWNLOAD_ROOT_PREFIX}${process.pid}-${randomUUID()}`
 const initializedTemporaryRoots = new Map<string, Promise<string>>()
@@ -74,52 +72,23 @@ async function fetchWithoutCredentialRedirect(
   expiresAt: number,
   signal: AbortSignal
 ): Promise<Response> {
-  let url = validateUrl(input.url, allowedOrigins, input.requireHttps)
-  for (let redirectCount = 0; ; redirectCount += 1) {
-    throwIfSkillDownloadUnavailable({ signal: input.signal, now: input.now!, expiresAt })
-    let response: Response
-    try {
-      response = await input.fetcher!(url, {
-        method: 'GET',
-        redirect: 'manual',
-        signal
-      })
-    } catch {
-      if (input.signal?.aborted) {
-        throwIfSkillDownloadUnavailable({
-          signal: input.signal,
-          now: input.now!,
-          expiresAt
-        })
-      }
-      if (isSkillDownloadGrantExpiredAbort(signal)) {
-        throw new Error('skill-download-grant-expired')
-      }
-      throw new Error('skill-download-transport-failed')
+  const url = validateUrl(input.url, allowedOrigins, input.requireHttps)
+  throwIfSkillDownloadUnavailable({ signal: input.signal, now: input.now!, expiresAt })
+  try {
+    return await input.fetcher!(url, {
+      method: 'GET',
+      credentials: 'omit',
+      redirect: 'error',
+      signal
+    })
+  } catch {
+    if (input.signal?.aborted) {
+      throwIfSkillDownloadUnavailable({ signal: input.signal, now: input.now!, expiresAt })
     }
-    if (!REDIRECT_STATUSES.has(response.status)) {
-      return response
+    if (isSkillDownloadGrantExpiredAbort(signal)) {
+      throw new Error('skill-download-grant-expired')
     }
-    try {
-      if (redirectCount >= MAX_REDIRECTS) {
-        throw new Error('skill-download-redirect-limit')
-      }
-      const location = response.headers.get('location')
-      if (!location) {
-        throw new Error('skill-download-redirect-invalid')
-      }
-      const redirected = validateUrl(
-        new URL(location, url).href,
-        allowedOrigins,
-        input.requireHttps
-      )
-      if (redirected.origin !== url.origin) {
-        throw new Error('skill-download-cross-origin-redirect')
-      }
-      url = redirected
-    } finally {
-      await cancelUnreadResponseBody(response)
-    }
+    throw new Error('skill-download-transport-failed')
   }
 }
 
@@ -201,6 +170,9 @@ async function downloadSkillPackageGrantUnobserved(
       expiresAt,
       availability.signal
     )
+    if (response.status >= 300 && response.status < 400) {
+      throw new Error('skill-download-redirect-rejected')
+    }
     if (!response.ok || !response.body) {
       throw Object.assign(new Error('skill-download-transport-failed'), {
         statusCode: response.ok ? undefined : response.status

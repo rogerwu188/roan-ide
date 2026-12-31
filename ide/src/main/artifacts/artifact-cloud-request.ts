@@ -1,3 +1,4 @@
+import { assertSharingUrl } from './artifact-cloud-config'
 import { mainSessionFetch } from '../network/main-session-fetch'
 import {
   ARTIFACT_CLOUD_REQUEST_TIMEOUT_MS,
@@ -95,5 +96,11 @@ export async function artifactRequest<T>(
   if (response.status === 204) {
     return undefined as T
   }
-  return (await response.json()) as T
+  const body = (await response.json()) as { shareUrl?: string; artifacts?: { shareUrl: string }[] }
+  for (const item of body.artifacts ?? [body]) {
+    if (item.shareUrl) {
+      assertSharingUrl(item.shareUrl, apiUrl)
+    }
+  }
+  return body as T
 }

@@ -30,12 +30,6 @@ import {
   toRemoteRuntimeClientErrorLike
 } from '../../../shared/remote-runtime/remote-runtime-client-error-classification'
 
-const DIRECT_DOWNLOAD_FAILURE = 'skill-download-transport-failed'
-const DEVELOPMENT_DOWNLOAD_POLICY_FAILURES = new Set([
-  'skill-download-url-rejected',
-  'skill-download-origin-rejected'
-])
-
 async function install(
   userDataPath: string,
   environmentId: string,
@@ -79,26 +73,6 @@ async function readBundleInstallProgress(
   return parsed.success ? parsed.data : null
 }
 
-function isDirectDownloadUnavailable(
-  response: RuntimeRpcResponse<unknown>,
-  requireHttps: boolean
-): boolean {
-  const structured =
-    response.ok === false ? SkillInstallFailureSchema.safeParse(response.error.data) : null
-  if (response.ok === true) {
-    return false
-  }
-  const codes = [
-    response.error.code,
-    response.error.message,
-    ...(structured?.success === true ? [structured.data.code] : [])
-  ]
-  return (
-    codes.includes(DIRECT_DOWNLOAD_FAILURE) ||
-    (!requireHttps && codes.some((code) => DEVELOPMENT_DOWNLOAD_POLICY_FAILURES.has(code)))
-  )
-}
-
 function remoteFailure(response: RuntimeRpcResponse<unknown>): Error {
   if (response.ok === true) {
     return new Error('skill-install-remote-response-invalid')
@@ -132,25 +106,17 @@ export async function installSkillOnRemoteRuntime(input: {
     throw new Error('skill-install-remote-ingress-invalid')
   }
   const grant = request.ingress
-  const direct = await retrySkillTransferRpc({
-    signal: input.signal,
-    retryable: retryableRemoteInstallTransportError,
-    call: () => install(input.userDataPath, input.environmentId, request, input.signal)
-  })
-  if (!isDirectDownloadUnavailable(direct, input.requireHttps)) {
+  if (!input.capabilities.includes(SKILL_UPLOAD_CAPABILITY)) {
+    const direct = await retrySkillTransferRpc({
+      signal: input.signal,
+      retryable: retryableRemoteInstallTransportError,
+      call: () => install(input.userDataPath, input.environmentId, request, input.signal)
+    })
     if (direct.ok !== true) {
       throw remoteFailure(direct)
     }
     return SkillInstallResultSchema.parse(direct.result)
   }
-  if (!input.capabilities.includes(SKILL_UPLOAD_CAPABILITY)) {
-    recordSkillCapabilityAbsence({
-      capability: SKILL_UPLOAD_CAPABILITY,
-      destination: 'remote-runtime'
-    })
-    throw new Error('skill-install-remote-download-unavailable')
-  }
-
   return retrySkillTransferRpc({
     signal: input.signal,
     retryable: retryableRemoteInstallTransportError,
@@ -221,23 +187,16 @@ export async function installSkillBundleOnRemoteRuntime(input: {
       : null
   try {
     const grant = request.ingress
-    const direct = await retrySkillTransferRpc({
-      signal: input.signal,
-      retryable: retryableRemoteInstallTransportError,
-      call: () => installBundle(input.userDataPath, input.environmentId, request, input.signal)
-    })
-    if (!isDirectDownloadUnavailable(direct, input.requireHttps)) {
+    if (!input.capabilities.includes(SKILL_UPLOAD_CAPABILITY)) {
+      const direct = await retrySkillTransferRpc({
+        signal: input.signal,
+        retryable: retryableRemoteInstallTransportError,
+        call: () => installBundle(input.userDataPath, input.environmentId, request, input.signal)
+      })
       if (direct.ok !== true) {
         throw remoteFailure(direct)
       }
       return SkillBundleInstallResultSchema.parse(direct.result)
-    }
-    if (!input.capabilities.includes(SKILL_UPLOAD_CAPABILITY)) {
-      recordSkillCapabilityAbsence({
-        capability: SKILL_UPLOAD_CAPABILITY,
-        destination: 'remote-runtime'
-      })
-      throw new Error('skill-bundle-remote-download-unavailable')
     }
     return await retrySkillTransferRpc({
       signal: input.signal,

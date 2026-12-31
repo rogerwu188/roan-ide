@@ -5,7 +5,6 @@ import { AgentWorkingSpinner } from '@/components/agent/status/AgentWorkingSpinn
 import { BotItemStatusIcon } from '@/components/bots/items/BotItemStatusIcon'
 import { BOT_MASCOT_URLS } from '@/components/bots/bot-mascots'
 import { GitHubIcon } from '@/components/icons/GitHubIcon'
-import { SlackIcon } from '@/components/icons/SlackIcon'
 import { useTranslate } from '@/i18n/use-translate'
 import { cueOn, SLACK_PAGE } from './bots-tip-timeline'
 import { BotsTipScroll, on } from './bots-tip-pieces'
@@ -64,7 +63,7 @@ export const BotsTipSlackVisual = memo(function BotsTipSlackVisual({
     <div className="relative flex h-full flex-col items-center justify-center overflow-hidden p-6">
       <div className="bt-slack">
         <div className="bt-slack-head">
-          <SlackIcon />
+          <GitHubIcon />
           {t('featureTips.botsTeammate.slackThread', 'Thread')}
           <small>{t('featureTips.botsTeammate.slackChannel', '# mobile')}</small>
         </div>

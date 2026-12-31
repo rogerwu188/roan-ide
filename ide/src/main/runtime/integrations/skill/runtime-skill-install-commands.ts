@@ -1,5 +1,6 @@
 import '../../../../shared/git/admission/git-admission-state'
 import '../../../crash-reporting/process-exits/main-process-lifecycle-identity'
+import { skillPackageDownloadOrigins } from '../../../artifacts/artifact-cloud-config'
 import { join } from 'node:path'
 import { detectInstalledAgentsWithShellPathHydration } from '../../../preflight/installed-agent-detection'
 import { executeSkillInstallRequest } from '../../../skills/install/skill-install-request'
@@ -86,18 +87,10 @@ export class RuntimeSkillInstallCommands {
   ): Promise<SkillInstallResult> {
     await this.refuseSshDestination(request.destination)
     await this.host.skillTransactionRecovery
-    const origins = ['https://storage.googleapis.com']
-    if (!this.host.isPackaged() && process.env.ROAN_SKILL_PACKAGE_DOWNLOAD_ORIGINS) {
-      origins.push(
-        ...process.env.ROAN_SKILL_PACKAGE_DOWNLOAD_ORIGINS.split(',')
-          .map((value) => value.trim())
-          .filter(Boolean)
-      )
-    }
     return executeSkillInstallRequest(request, {
       authority: this.authority(),
       stateDirectory: this.userDataPath(),
-      allowedDownloadOrigins: [...new Set(origins)],
+      allowedDownloadOrigins: skillPackageDownloadOrigins(),
       requireHttps: this.host.isPackaged(),
       resolveStagedUpload: (uploadId, identity) => this.requireUploads().take(uploadId, identity),
       detectProviders: detectInstalledAgentsWithShellPathHydration,
@@ -154,18 +147,10 @@ export class RuntimeSkillInstallCommands {
     try {
       await this.refuseSshDestination(request.destination)
       await this.host.skillTransactionRecovery
-      const origins = ['https://storage.googleapis.com']
-      if (!this.host.isPackaged() && process.env.ROAN_SKILL_PACKAGE_DOWNLOAD_ORIGINS) {
-        origins.push(
-          ...process.env.ROAN_SKILL_PACKAGE_DOWNLOAD_ORIGINS.split(',')
-            .map((value) => value.trim())
-            .filter(Boolean)
-        )
-      }
       return await executeSkillBundleInstallRequest(request, {
         authority: this.authority(),
         stateDirectory: this.userDataPath(),
-        allowedDownloadOrigins: [...new Set(origins)],
+        allowedDownloadOrigins: skillPackageDownloadOrigins(),
         requireHttps: this.host.isPackaged(),
         resolveStagedUpload: (uploadId, identity) => this.requireUploads().take(uploadId, identity),
         detectProviders: detectInstalledAgentsWithShellPathHydration,

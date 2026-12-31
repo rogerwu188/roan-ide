@@ -135,6 +135,7 @@ export function updateAgentHookSettingsInProfileState(
       uiLanguagePortugueseMigrationApplied: _migrationApplied,
       nestedWorkerMaxDepthDefaultedToFour: _depthMigrated,
       nativeChatAutoContinueAfterUsageLimitDefaultedOn: _autoContinueMigrated,
+      botsEnabledDefaultedOn: _botsMigrated,
       agentLaunchChoices: _launchChoices,
       artifactSharingEnabled: _artifactSharingEnabled,
       floatingTerminalEnabled: _floatingTerminalEnabled,

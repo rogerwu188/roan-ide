@@ -1,5 +1,5 @@
-import { beginControllerAccountChange } from './controller/lifecycle'
 import { registerProjectHandlers } from './roan-project-ipc'
+import { currentLiveWait, onLiveWaitChanged, stopLiveWait } from './live/live-wait'
 import { translateMain } from '../i18n/main-translate'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -7,6 +7,8 @@ import { join } from 'node:path'
 import { readReviewComments, writeReviewComments } from './roan-review-comments'
 import type {
   RoanActionResult,
+  RoanApplyWorkspaceInput,
+  RoanPrepareWorkspaceInput,
   RoanChatAttachmentRemoveInput,
   RoanChatInputCopy,
   RoanChatAttachmentUploadInput,
@@ -15,10 +17,8 @@ import type {
   RoanMergeInput,
   RoanReviewScope,
   RoanLineComment,
-  RoanSettings,
   RoanSubmitInput,
-  RoanTaskListOptions,
-  RoanWebAuthStartResult
+  RoanTaskListOptions
 } from '../../shared/roan/types'
 import {
   currentReviewOwner,
@@ -31,111 +31,60 @@ import {
   listModels,
   cancelTask
 } from './roan-client'
-import { isRoanExecutionAdmin } from '../../shared/roan/execution-policy'
-import {
-  changeNativeExecution,
-  executionGeneration,
-  executionSettings,
-  executionStatus,
-  nativeDisabledMessage,
-  resetNativeExecution
-} from './roan-execution-session'
-import { deleteRoanKey } from './roan-keychain'
-import { writeRoanSettings } from './roan-settings'
+import { installRoanSiteProvider } from './roan-service-site'
+import { loadRoanKey } from './roan-keychain'
+import { readAccountSettings } from './roan-settings'
 import { fetchRef, getDiff, mergeRef, readRepoInfo } from './roan-git'
-import { broadcastAuth, getRoanAuthStatus } from './roan-auth-status'
-import { cancelRoanWebAuth, consumeRoanWebAuthResult, startRoanWebAuth } from './roan-web-auth'
-
 import {
   copyChatInput,
   removeChatAttachment,
   saveChatOutput,
   uploadChatAttachment
 } from './roan-chat-attachments'
+import { applyWorkspace, checkWorkspace, prepareWorkspace } from './roan-workspace'
 import { previewChatOutput } from './roan-output-preview'
-import { clearChatDrafts } from './roan-chat-drafts'
-import { closeTaskStreams, registerTaskStreams } from './roan-task-stream-ipc'
-
-export async function logoutRoan(): Promise<RoanActionResult> {
-  const finishAccountChange = beginControllerAccountChange()
-  try {
-    closeTaskStreams()
-    resetNativeExecution()
-    await cancelRoanWebAuth()
-    await deleteRoanKey()
-  } finally {
-    finishAccountChange()
-  }
-  resetNativeExecution()
-  clearChatDrafts()
-  writeRoanSettings({ lastProject: undefined })
-  broadcastAuth(await getRoanAuthStatus())
-  return { ok: true }
-}
+import { registerTaskStreams } from './roan-task-stream-ipc'
+import { registerAccountHandlers } from './roan-account-ipc'
+export { logoutRoan } from './roan-account-ipc'
 
 export function registerRoanIpcHandlers(): void {
+  installRoanSiteProvider({
+    current: () => readAccountSettings(),
+    credential: (origin) => loadRoanKey(origin)
+  })
   registerTaskStreams()
   registerProjectHandlers()
-  ipcMain.handle('roan:getAuthStatus', () => getRoanAuthStatus())
-
-  ipcMain.handle('roan:logout', () => logoutRoan())
-
-  ipcMain.handle(
-    'roan:startWebAuth',
-    (
-      _event,
-      rawBaseUrl?: string,
-      options?: { loopback?: boolean }
-    ): Promise<RoanWebAuthStartResult> => startRoanWebAuth(rawBaseUrl, options)
+  registerAccountHandlers()
+  ipcMain.handle('roan:getLiveWait', (_event, sessionId: string) => currentLiveWait(sessionId))
+  ipcMain.handle('roan:stopLiveWait', (_event, sessionId: string, id: string) =>
+    stopLiveWait(sessionId, id)
   )
-
-  ipcMain.handle('roan:cancelWebAuth', () => cancelRoanWebAuth())
-
-  ipcMain.handle('roan:consumeWebAuthResult', () => consumeRoanWebAuthResult())
-
-  ipcMain.handle('roan:getSettings', (): RoanSettings => executionSettings())
-
-  ipcMain.handle(
-    'roan:updateSettings',
-    async (_event, patch: Partial<RoanSettings>): Promise<RoanSettings> => {
-      const allowed: Partial<RoanSettings> = {}
-      for (const field of ['autoUpdateEnabled', 'pluginMarketplaceEnabled'] as const) {
-        if (typeof patch?.[field] === 'boolean') {
-          allowed[field] = patch[field]
-        }
+  onLiveWaitChanged((sessionId) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(`roan:liveWaitChanged:${sessionId}`)
       }
-      if (patch && 'lastProject' in patch) {
-        allowed.lastProject = patch.lastProject
-      }
-      if (patch && 'lastModel' in patch) {
-        allowed.lastModel = typeof patch.lastModel === 'string' ? patch.lastModel : undefined
-      }
-      const toggle =
-        typeof patch?.localExecutionEnabled === 'boolean' ? patch.localExecutionEnabled : undefined
-      if (toggle === undefined) {
-        return executionSettings(writeRoanSettings(allowed))
-      }
-      if (toggle === false) {
-        resetNativeExecution()
-        const settings = executionSettings(writeRoanSettings(allowed))
-        broadcastAuth(await getRoanAuthStatus())
-        return settings
-      }
-      const generation = executionGeneration()
-      const status = await getRoanAuthStatus()
-      if (generation !== executionGeneration() || !isRoanExecutionAdmin(status)) {
-        throw new Error(nativeDisabledMessage())
-      }
-      const settings = writeRoanSettings(allowed)
-      changeNativeExecution(status, toggle)
-      broadcastAuth(executionStatus(status))
-      return executionSettings(settings)
     }
-  )
-
+  })
+  ipcMain.handle('roan:getPoolChatSupport', async () => {
+    const { liveAccess } = await import('./live/live-client')
+    return (await liveAccess()).support()
+  })
   ipcMain.handle('roan:repoInfo', (_event, cwd: string) => readRepoInfo(cwd))
 
   ipcMain.handle('roan:submitTask', (_event, input: RoanSubmitInput) => submitTask(input))
+
+  ipcMain.handle('roan:checkWorkspace', (_event, input: RoanPrepareWorkspaceInput) =>
+    checkWorkspace(input)
+  )
+
+  ipcMain.handle('roan:prepareWorkspace', (_event, input: RoanPrepareWorkspaceInput) =>
+    prepareWorkspace(input)
+  )
+
+  ipcMain.handle('roan:applyWorkspace', (_event, input: RoanApplyWorkspaceInput) =>
+    applyWorkspace(input)
+  )
 
   ipcMain.handle('roan:uploadChatAttachment', (_event, input: RoanChatAttachmentUploadInput) =>
     uploadChatAttachment(input)
@@ -151,28 +100,36 @@ export function registerRoanIpcHandlers(): void {
     previewChatOutput(input)
   )
 
-  const downloads = new WeakMap<Electron.WebContents, Map<string, string>>()
+  const downloads = new WeakMap<
+    Electron.WebContents,
+    Map<string, { path: string; owner: string }>
+  >()
   ipcMain.handle('roan:revealChatOutput', (event, token: string) => {
-    const path = downloads.get(event.sender)?.get(token)
-    if (!path) {
+    const file = downloads.get(event.sender)?.get(token)
+    if (!file || file.owner !== readAccountSettings().activeOwner) {
       return false
     }
-    shell.showItemInFolder(path)
+    shell.showItemInFolder(file.path)
     return true
   })
   ipcMain.handle(
     'roan:saveChatOutput',
     async (event, input: RoanChatOutputSaveInput, destination?: string) => {
       if (destination === 'downloads') {
+        const owner = readAccountSettings().activeOwner
         const revealToken = randomUUID()
         const result = await saveChatOutput(input, {
           directory: app.getPath('downloads'),
           saved(path) {
-            const files = downloads.get(event.sender) ?? new Map<string, string>()
+            if (!owner) {
+              return
+            }
+            const files =
+              downloads.get(event.sender) ?? new Map<string, { path: string; owner: string }>()
             if (files.size >= 256) {
               files.delete(files.keys().next().value!)
             }
-            files.set(revealToken, path)
+            files.set(revealToken, { path, owner })
             downloads.set(event.sender, files)
           }
         })

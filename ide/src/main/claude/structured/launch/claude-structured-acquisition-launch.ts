@@ -1,6 +1,6 @@
 import type { ClaudeNamingGeneration } from '../../conversation-naming/claude-naming-generation'
 import { claudeChatConnectionOpener } from '../../relay/claude-kept-agent-connection'
-import { type ClaudeStreamJsonConnectionHandlers } from '../../claude-stream-json-connection'
+import { openClaudeStreamJsonConnection, type ClaudeStreamJsonConnectionHandlers } from '../../claude-stream-json-connection'
 import { withClaudeConfigDirEnv } from './claude-config-dir-pin'
 import { claudeProviderHandle } from '../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle-encoding'
 import { AgentSessionAcquisitionExitUnprovenError } from '../../../native-chat/agent-session-wire/acquisition/structured-agent-session-acquisition-errors'
@@ -50,7 +50,9 @@ export async function prepareClaudeConnection(
   deps: ClaudeStructuredSessionAdapterDeps,
   launch: ClaudeAcquisitionLaunch
 ) {
-  const open = claudeChatConnectionOpener(input.identity.sessionId, deps.openConnection, launch)
+  const open = launch.live
+    ? (deps.openConnection ?? openClaudeStreamJsonConnection)
+    : claudeChatConnectionOpener(input.identity.sessionId, deps.openConnection, launch)
   return async (handlers: ClaudeStreamJsonConnectionHandlers) => {
     const childEnv = {
       env: withClaudeConfigDirEnv(launch.env, launch.claudeConfigDir),
@@ -58,6 +60,7 @@ export async function prepareClaudeConnection(
     }
     const connection = await open(
       {
+        ...(launch.live ? { live: launch.live } : {}),
         pathToClaudeCodeExecutable: launch.pathToClaudeCodeExecutable,
         prefixArgs: launch.prefixArgs,
         options: launch.options,

@@ -1,3 +1,4 @@
+import { roanUi } from '@/components/roan/roan-ui-state'
 import { isMainWindow } from '@/lib/workspace/ownership/window-ownership-client'
 import { routeAppViewToMainWindow } from '@/lib/workspace/ownership/route-app-view-to-main-window'
 import type { UISlice, UISliceGet, UISliceSet } from './ui-slice-contract'
@@ -8,6 +9,7 @@ import { appendAutomationsPageEntry } from './automations-page-history'
 export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<UISlice> {
   return {
     openActivityPage: () => {
+      roanUi.closePanel()
       if (!isMainWindow()) {
         routeAppViewToMainWindow({ view: 'activity' })
         return
@@ -46,6 +48,7 @@ export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<U
     automationsPageFocusTitleOnOpen: false,
     setAutomationsPageFocusTitleOnOpen: (value) => set({ automationsPageFocusTitleOnOpen: value }),
     openAutomationsPage: () => {
+      roanUi.closePanel()
       if (!isMainWindow()) {
         routeAppViewToMainWindow({ view: 'automations' })
         return
@@ -82,6 +85,7 @@ export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<U
         automationsPageNextVisitMode: 'push'
       })),
     openSpacePage: () => {
+      roanUi.closePanel()
       get().recordFeatureInteraction?.('workspace-cleanup')
       if (typeof window !== 'undefined' && window.api?.workspaceSpace?.openWindow) {
         void window.api.workspaceSpace.openWindow()
@@ -98,6 +102,7 @@ export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<U
         activeView: state.previousViewBeforeSpace
       })),
     openSkillsPage: () => {
+      roanUi.closePanel()
       if (!isMainWindow()) {
         routeAppViewToMainWindow({ view: 'skills' })
         return
@@ -117,6 +122,7 @@ export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<U
     botTemplateSelected: null,
     selectBotTemplate: (templateId) => set({ botTemplateSelected: templateId }),
     openSkillShare: (shareId) => {
+      roanUi.closePanel()
       get().recordViewVisit('skills')
       set((state) => ({
         activeView: 'skills',
@@ -127,6 +133,7 @@ export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<U
     },
     clearPendingSkillShare: () => set({ pendingSkillShareId: null }),
     openSkillsSharedLinks: () => {
+      roanUi.closePanel()
       get().recordViewVisit('skills')
       set((state) => ({
         activeView: 'skills',
@@ -137,6 +144,7 @@ export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<U
     },
     clearPendingSkillsSharedView: () => set({ pendingSkillsSharedView: false }),
     openArtifactsPage: () => {
+      roanUi.closePanel()
       if (!isMainWindow()) {
         routeAppViewToMainWindow({ view: 'artifacts' })
         return
@@ -154,6 +162,7 @@ export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<U
         worktreeNavHistoryIndex: rewindHistoryIndexPastView(state, 'artifacts')
       })),
     openMobilePage: () => {
+      roanUi.closePanel()
       if (!isMainWindow()) {
         routeAppViewToMainWindow({ view: 'mobile' })
         return
@@ -169,6 +178,7 @@ export function createUiViewActions(set: UISliceSet, get: UISliceGet): Partial<U
         activeView: state.previousViewBeforeMobile
       })),
     openPluginsPage: () => {
+      roanUi.closePanel()
       if (!isMainWindow()) {
         routeAppViewToMainWindow({ view: 'plugins' })
         return

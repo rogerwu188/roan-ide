@@ -56,7 +56,11 @@ def source_file(app, kind, identifier, start, size):
         row = app.db.one("SELECT * FROM work_snapshots WHERE id=? AND state='current'", identifier)
         url = app.work_snapshot.storage(app, row, "get")["url"]
     else:
-        row = app.db.one("SELECT * FROM attachments WHERE id=? AND status='ready'", identifier)
+        if kind == "rescue":
+            row = app.db.one("SELECT *, 'rescue' AS role FROM rescue_files WHERE id=? AND status='ready'", identifier)
+        else:
+            data.check(kind == "attachment")
+            row = app.db.one("SELECT * FROM attachments WHERE id=? AND status='ready'", identifier)
         data.check(row and row["size"] == size)
         url = app.attach_view(row, 300)["url"]
     data.check(url.startswith("https://") and app.trusted_storage_url(url))

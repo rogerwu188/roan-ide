@@ -1,5 +1,6 @@
 // Share/cache this host's agent health independently of readers. Probe each registration in server home; launches recheck in their workspace.
 
+import { usesPool } from '../../../roan/live/live-source'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import type { AgentSessionAgentAvailability } from '../../../../shared/agent-session/agent-discovery/agent-session-agent-availability'
@@ -58,6 +59,7 @@ async function observeHostAgent(
   { definition: { agent }, supportsLocation, chatProgram }: StructuredAgentRuntimeMetadata,
   runtime: HealthRuntime
 ): Promise<AgentSessionAgentAvailability> {
+  if (usesPool(agent)) return { agent, state: 'available' }
   if (chatProgram?.onlyHostAlternative?.() && supportsLocation(HOST_LOCATION)) {
     const ready = await structuredAgentHostAlternativeReady(agent, runtime).catch(() => null)
     if (ready !== false) {
@@ -91,6 +93,7 @@ async function observeChatProgram(
   runtime: HealthRuntime,
   cachedOnly = false
 ): Promise<NonNullable<AgentSessionAgentAvailability['chatProgram']>> {
+  if (usesPool(agent)) return 'available'
   if (!chatProgram) {
     return 'unknown'
   }
@@ -144,6 +147,7 @@ async function isChatProgramAvailableOnHost(
   metadata: StructuredAgentRuntimeMetadata,
   runtime: HealthRuntime
 ): Promise<boolean> {
+  if (usesPool(metadata.definition.agent)) return true
   if (!metadata.supportsLocation(HOST_LOCATION)) {
     return false
   }

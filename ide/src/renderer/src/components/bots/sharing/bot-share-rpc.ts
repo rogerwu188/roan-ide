@@ -11,7 +11,11 @@ import type {
   BotShareCandidateSummary,
   BotSharePartFile
 } from '../../../../../shared/bots/bot-package'
-import type { BotOwnedShare } from '../../../../../shared/bots/bot-share-status'
+import type {
+  BotAudience,
+  BotDestination,
+  BotOwnedShare
+} from '../../../../../shared/bots/bot-share-status'
 import type { BotSharePicks } from '../../../../../shared/bots/bot-share-picks'
 import type { BotShareOutsidePick } from '../../../../../shared/bots/bot-share-skill-picks'
 import type { BotShareReview } from '../../../../../shared/bots/bot-share-received'
@@ -74,16 +78,22 @@ export async function viewBotSharePart(
   return result.files
 }
 
+export function botAudience(bot: BotRef, project?: string) {
+  return callBotRpc<BotAudience>(bot, 'bots.share.audience', { botId: bot.id, project })
+}
+
 export function publishBotShare(
   bot: BotRef,
   candidateId: string,
-  setupNote: string
+  setupNote: string,
+  destination: BotDestination
 ): Promise<BotSharePublished> {
   return value(
     callBotRpc<SkillCloudOperation<BotSharePublished>>(bot, 'bots.share.publish', {
       botId: bot.id,
       candidateId,
-      setupNote
+      setupNote,
+      destination
     })
   )
 }

@@ -11,10 +11,12 @@ import asyncio
 import re
 import time
 
-from common import merge_tests
+from common import machine, merge_tests
 from worker import merge_job, prep
 
 FEATURE = "merge_batch_v1"
+ELSEWHERE = "merge_elsewhere_v1"     # runs single cases again that broke on another system
+CLAIM_S = 60          # so long an idle machine of the other system has to begin
 POLL_S = 3
 WAIT_S = 20 * 60      # a test order that takes longer: its files are run here
 TEST = re.compile(r"(?:.*/)?(?:test_[^/]+|[^/]+_test)\.py")
@@ -102,7 +104,7 @@ def rebuild(mirror, checkout, spec, have, branch, ctx=None):
 def share(workdir, checkout, spec, evidence):
     """What a test order reports to the server."""
     return {**judged(workdir, checkout, evidence, spec["tests"], spec["known"], spec["base"], prep.head(checkout),
-                     spec["compare"]), "tree": tree(checkout)}
+                     spec["compare"], spec.get("previous")), "tree": tree(checkout)}
 
 
 def related(checkout, base, chain):
@@ -160,6 +162,7 @@ class Batch:
         self.chain, self.parts, self.known = [], [], {"failed": [], "passed": []}
         self.main = self.base = self.tip = self.granted = None
         self.loose, self.rounds, self.facts = [], 1, None
+        self.env = None         # tests that could not start on one system and passed on another, see elsewhere()
         self.watch, self.peek_at = [], None
         self.lookout, self.moved = None, 0      # moved: how often main went on just before the push
         self.told = set()       # closed as merged on the server already
@@ -370,7 +373,9 @@ class Batch:
                     await self.ask(action="known", failed=part["main_failed"][:500], passed=part["main_passed"][:500])
                 except Exception:
                     pass    # only saves the next one a rerun
-            if part["complete"] or part["new"]:
+            # Files that cannot be read end a run before the others in it had their turn: go on with those.
+            early = compare and part["undone"] and set(part["new"]) <= set(part["setup"])
+            if part["complete"] or part["new"] and not early:
                 break
             if attempt and not (left and set(left["unlisted"]).intersection(part["lacking"])):
                 break
@@ -413,18 +418,20 @@ class Batch:
             if until:
                 until.cancel()  # only the status poll
 
-    async def others(self, parts, io):
+    async def others(self, parts, io, claim=0):
         """The shares on other slots. -> [(share, result or None: to be run here)]. Nobody waits for a free slot: what
-        has not begun is taken back."""
+        has not begun is taken back, after `claim` seconds."""
         self.peek_at = None
-        open_, out, action = {p["id"]: p for p in parts if p["id"]}, [(p, None) for p in parts if not p["id"]], "withdraw"
+        open_, out, begun = {p["id"]: p for p in parts if p["id"]}, [(p, None) for p in parts if not p["id"]], False
+        claim += time.monotonic()
         until = time.monotonic() + WAIT_S
         while open_:
             if io.interrupted():
                 raise Interrupted
             try:
-                states = {r["id"]: r for r in (await self.ask(action=action, watch=self.watch))["parts"]}
-                action = "status"
+                back = not begun and time.monotonic() >= claim
+                states = {r["id"]: r for r in (await self.ask(action="withdraw" if back else "status", watch=self.watch))["parts"]}
+                begun = begun or back
                 for tid, p in list(open_.items()):
                     r = states.get(tid) or {"status": "cancelled"}
                     if r["status"] == "local" or r.get("race"):
@@ -473,8 +480,9 @@ class Batch:
         return self.done
 
     async def blame(self, bad, names, unclear, io):
-        """Which order breaks these files? Each one alone on main, at the same time. -> {job: reason}"""
-        guilty, parts, sole = {}, [], {}
+        """Which order breaks these files? Each one alone on main, at the same time. -> {job: reason}, and in
+        self.why the errors behind it"""
+        guilty, parts, sole, self.why = {}, [], {}, {}
         for m, _ in reversed(self.chain):      # the first one last: its files stay in the checkout for the run here
             await asyncio.to_thread(merge_job.restart, self.checkout, self.branch, self.base)
             sha = await asyncio.to_thread(join, self.checkout, m)
@@ -497,6 +505,7 @@ class Batch:
 
         def look(p, part):
             seen[p["jobs"][0]] = set(part["new"])
+            self.why[p["jobs"][0]] = part.get("errors") or []
             if not part["complete"]:
                 guilty[p["jobs"][0]] = part["problem"]
 
@@ -516,11 +525,55 @@ class Batch:
         for job, failed in seen.items():
             if fresh := sorted(failed & (names | unclear) - everywhere):
                 guilty[job] = f"合并后新增失败 {len(fresh)} 条：{merge_job.named(fresh)}"
+                self.why[job] = [x for x in self.why[job] if x.get("test") in fresh]
         return guilty
+
+    async def elsewhere(self, names, system, done, io):
+        """These could not even start on this system. Run just them once on another one, on the same files.
+        -> the result when all passed there, else None"""
+        if len(names) > 200 or not all("::" in n or TEST.fullmatch(n) for n in names):
+            return None
+        files, part, previous = sorted({n.partition("::")[0] for n in names}), None, merge_tests.once_more(names, system)
+        if machine.os_id() != system:       # it was another slot that failed
+            part, where = await self.here(io, files, self.tip, False, previous=previous), machine.os_id()
+        else:
+            try:
+                got = await self.ask(action="elsewhere", system=system, cases=sorted(names), parts=[dict(
+                    jobs=list(self.commits), tree=await asyncio.to_thread(tree, self.checkout),
+                    tests=dict.fromkeys(files, 1), compare=False)])
+            except prep.PrepError:
+                raise
+            except Exception:
+                return None     # an older server
+            rest, where = got.get("parts") or [], got.get("system")
+            self.watch, claim = [p["id"] for p in rest], CLAIM_S
+            while rest:
+                out, rest = await self.others(rest, io, claim)
+                part, claim = next((x for _, x in out), None), 0
+                await self.look()
+        if not merge_tests.works(part, names):
+            return None
+        self.env = dict(system=system, passed_on=where, tests=sorted(names), job=self.owner(files), errors=merge_tests.cleaned(
+            [x for _, p in done for x in p.get("errors") or () if x.get("test") in names]))
+        return part
+
+    def owner(self, files):
+        """The first order of this candidate that touched one of these files."""
+        before = self.base
+        for m, sha in self.chain:
+            if set(files) & set(run(self.checkout, "diff-tree", "-r", "-z", "--name-only", "--no-renames", before, sha).split("\0")):
+                return m["job"]
+            before = sha
+        return self.chain[0][0]["job"]
 
     async def sort_out(self, done, io):
         """True: every test passed or failed on main already. Otherwise whoever broke it is out."""
-        names = {n for _, part in done for n in part["new"]}
+        self.env, names = None, {n for _, part in done for n in part["new"]}
+        if (system := merge_tests.unready(done)) and (again := await self.elsewhere(names, system, done, io)):
+            old = any(part["existing"] for _, part in done)
+            # The runs with these cases count as failed only if something else in them failed, on main as well.
+            done = [(tests, {**part, "new": [], "failed": part["failed"] if old else 0}) for tests, part in [*done, ([], again)]]
+            names = set()
         broken = [(tests, part) for tests, part in done if not part["complete"]]
         passed = sum(part["passed"] for _, part in done)
         if not names and not broken and passed:
@@ -530,19 +583,22 @@ class Batch:
             return True
         why = (f"合并后新增失败 {len(names)} 条：{merge_job.named(sorted(names))}" if names
                else broken[0][1]["problem"] if broken else "没有通过的测试")
+        errors = merge_tests.cleaned([x for _, part in done for x in part.get("errors") or ()])
         if len(self.chain) == 1:
             detail = why if why.startswith(merge_tests.undefined("")) else io.said()
-            self.drop(self.chain[0][0], "returned", cause=merge_tests.cause(why), reason=why[:600], text=detail)
+            self.drop(self.chain[0][0], "returned", cause=merge_tests.cause(why), reason=why[:600], text=detail, errors=errors)
             return False
         bad = {n.split("::")[0] for n in names} | {f for tests, part in broken for f in part["missing"] or tests}
         unclear = {n for _, part in done for n in part["open"]}
         guilty = await self.blame(dict.fromkeys(sorted(bad), 1), names, unclear, io)
         if not guilty:
+            self.why = {self.chain[-1][0]["job"]: errors}
             guilty = {self.chain[-1][0]["job"]: why if why.startswith(merge_tests.UNFINISHED) else
                       "和同批的其他改动合在一起后测试不过。" + why}
         for m, _ in list(self.chain):
             if reason := guilty.get(m["job"]):
-                self.drop(m, "returned", cause=merge_tests.cause(reason), reason=reason[:600], text=reason[:3000])
+                self.drop(m, "returned", cause=merge_tests.cause(reason), reason=reason[:600], text=reason[:3000],
+                          errors=merge_tests.cleaned(self.why.get(m["job"])))
         return False
 
     # -- the push

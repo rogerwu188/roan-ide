@@ -277,6 +277,10 @@ def task_scope(s, person, mine):
         args.extend([person["instance_id"]] * 2)
     elif person["role"] != "admin":
         raise error(404, "NOT_FOUND")
+    if s.ide_remote.enabled(s):
+        # This API also returns messages and results. Even the all-project view needs personal ownership.
+        where += " AND (ide_live IS NULL OR client_key_id IN (SELECT id FROM client_keys WHERE owner_member_id=?))"
+        args.append(person["instance_id"])
     privacy, params = local_projects.list_filter(s, {"via": "client", "client_id": person["client_id"]})
     where += " AND " + privacy
     args.extend(params)

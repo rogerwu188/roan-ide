@@ -8,7 +8,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from common import config, site_spec
-from server import migration_data as data, mirror_storage, site_link_wire as wire, site_relay
+from server import migration_data as data, mirror_storage, self_host_release, site_link_wire as wire, site_relay
 from server import site_migration, site_identity as sites
 from server.site_messages import Reports
 
@@ -21,8 +21,8 @@ REPORTS = Reports()
 def allowed(message):
     if message == {"op": "site_plan"}:
         return True
-    if message.get("op") not in {wire.BALANCE, wire.EVENTS, wire.RATES,
-                                 "site_usage", "site_usage_rows", "site_usage_mix"}:
+    if message.get("op") not in {wire.BALANCE, wire.EVENTS, wire.RATES, wire.IDE_MEMBERS,
+                                 "site_usage", "site_usage_rows", "site_usage_mix", "site_health"}:
         return False
     wire.validate(message)
     return True
@@ -37,7 +37,7 @@ def send(message, limit, wait):
     key = serialization.load_pem_private_key((config.ENV_FILE.parent / "site.key").read_bytes(), password=None)
     body = site_migration.envelope(key, info["key_id"], message)
     # Keep only the validated payload, never the signed envelope.
-    if config.get("ROAN_SELF_HOST_ENABLED") == "1":
+    if self_host_release.on():
         REPORTS.record(json.dumps(message))
     sampled = time.monotonic_ns()
     try:

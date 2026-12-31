@@ -36,11 +36,46 @@ export const roanApi: RoanApi = {
     return () => ipcRenderer.removeListener('roan:controllerChanged', receive)
   },
   automation: (request) => ipcRenderer.invoke('roan:automation', request),
+  getPoolChatSupport: () => ipcRenderer.invoke('roan:getPoolChatSupport'),
+  consumeLoginSite: () => ipcRenderer.invoke('roan:consumeLoginSite'),
+  onLoginSuggested(listener) {
+    const receive = (): void => listener()
+    ipcRenderer.on('roan:loginSuggested', receive)
+    return () => ipcRenderer.removeListener('roan:loginSuggested', receive)
+  },
+  switchAccount: (owner) => ipcRenderer.invoke('roan:switchAccount', owner),
+  findSites: (email) => ipcRenderer.invoke('roan:findSites', email),
+  watchLiveWait(sessionId, listener) {
+    const channel = `roan:liveWaitChanged:${sessionId}`
+    let revision = 0
+    const refresh = () => {
+      const current = ++revision
+      void ipcRenderer.invoke('roan:getLiveWait', sessionId).then(
+        (wait) => {
+          if (revision === current) {
+            listener(wait)
+          }
+        },
+        () => {
+          if (revision === current) {
+            listener(null)
+          }
+        }
+      )
+    }
+    ipcRenderer.on(channel, refresh)
+    refresh()
+    return () => {
+      revision++
+      ipcRenderer.removeListener(channel, refresh)
+    }
+  },
+  stopLiveWait: (sessionId, id) => ipcRenderer.invoke('roan:stopLiveWait', sessionId, id),
   getAuthStatus: (): Promise<RoanAuthStatus> => ipcRenderer.invoke('roan:getAuthStatus'),
   logout: (): Promise<RoanActionResult> => ipcRenderer.invoke('roan:logout'),
   startWebAuth: (
     baseUrl?: string,
-    options?: { loopback?: boolean }
+    options?: { loopback?: boolean; email?: string }
   ): Promise<RoanWebAuthStartResult> => ipcRenderer.invoke('roan:startWebAuth', baseUrl, options),
   cancelWebAuth: (): Promise<RoanActionResult> => ipcRenderer.invoke('roan:cancelWebAuth'),
   consumeWebAuthResult: (): Promise<RoanWebAuthResult | null> =>
@@ -61,6 +96,9 @@ export const roanApi: RoanApi = {
   repoInfo: (cwd: string): Promise<RoanRepoInfo> => ipcRenderer.invoke('roan:repoInfo', cwd),
   submitTask: (input: RoanSubmitInput): Promise<RoanSubmitResult> =>
     ipcRenderer.invoke('roan:submitTask', input),
+  checkWorkspace: (input) => ipcRenderer.invoke('roan:checkWorkspace', input),
+  prepareWorkspace: (input) => ipcRenderer.invoke('roan:prepareWorkspace', input),
+  applyWorkspace: (input) => ipcRenderer.invoke('roan:applyWorkspace', input),
   uploadChatAttachment: (
     input: RoanChatAttachmentUploadInput
   ): Promise<RoanChatAttachmentUploadResult> =>

@@ -160,7 +160,7 @@ class CodexAdapter(CliAdapter):
         meta.mkdir(parents=True, exist_ok=True)
         self.last_file = meta / (Path(workdir).name + ".codex-last.txt")
         self.last_file.unlink(missing_ok=True)
-        if getattr(self, "inbox_read_only", False):
+        if getattr(self, "inbox_read_only", False) or getattr(self, "controller_only", False):
             return [config.get(self.bin_env), "exec", "--json", "--sandbox", "read-only", "--cd", workdir,
                     "--ephemeral", "-c", "features.shell_tool=false", "-c", "features.apps=false",
                     "-c", "mcp_servers={}", "-c", 'web_search="disabled"', "--skip-git-repo-check",

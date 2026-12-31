@@ -129,8 +129,16 @@ def manifest(source, key, tmp):
 
 def unpack(source, meta, tmp, dest):
     archive = tmp / "site.tar.gz"
-    with archive.open("wb") as f:
-        fetch(origin(source) + "/" + archive.name, f, 512 << 20)
+    # A publisher may keep each release in its own directory. That copy never changes, so a release being
+    # published right now cannot mix the old manifest with the new package. A flat source works too.
+    for folder in (f"/{meta['version']}/", "/"):
+        try:
+            with archive.open("wb") as f:
+                fetch(origin(source) + folder + archive.name, f, 512 << 20)
+            break
+        except Problem as exc:
+            if folder == "/" or exc.args != ("network",):
+                raise
     digest = hashlib.sha256()
     with archive.open("rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):

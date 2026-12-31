@@ -88,9 +88,12 @@ export function pastedChatFiles(
       continue
     }
     try {
-      result.push(new File([file], pastedName(file, result.length, now), {
-        type: file.type || '', lastModified: file.lastModified
-      }))
+      result.push(
+        new File([file], pastedName(file, result.length, now), {
+          type: file.type || '',
+          lastModified: file.lastModified
+        })
+      )
     } catch {
       result.push(file)
     }
@@ -102,8 +105,11 @@ const LOCAL_PATH_LINE = /^(?:file:\/\/\S.*|\/.*|[A-Za-z]:[\\/].*|\\\\\S.*)$/
 
 /** Text that is only local paths (file:// URLs, POSIX, Windows drive or UNC paths). */
 function textOnlyLocalPaths(text: string): boolean {
-  const lines = text.split(/\r\n|\r|\n/).map(line => line.trim()).filter(Boolean)
-  return lines.length > 0 && lines.every(line => LOCAL_PATH_LINE.test(line))
+  const lines = text
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  return lines.length > 0 && lines.every((line) => LOCAL_PATH_LINE.test(line))
 }
 
 /**
@@ -117,6 +123,12 @@ export function pastedChatText(
 ): string {
   const text = clipboardText(clipboard)
   if (!files.length || !text) return text
-  if (textOnlyLabelsCopiedFiles(text, files.map(file => file.name))) return ''
+  if (
+    textOnlyLabelsCopiedFiles(
+      text,
+      files.map((file) => file.name)
+    )
+  )
+    return ''
   return textOnlyLocalPaths(text) ? '' : text
 }

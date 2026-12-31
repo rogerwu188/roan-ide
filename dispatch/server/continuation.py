@@ -514,7 +514,7 @@ def release_reason(s, t, session, claimant=None, bound=None):
     w = s.db.one("SELECT * FROM workers WHERE id=?", wid)
     if not w or not s.worker_usable(wid):
         return "offline"
-    if s.prep_disk.tried(t, w["host"]):
+    if s.prep_disk.tried(t, w["host"]) or s.merge_batch.disk_low(t, w["host"]):
         return "prep_disk_full"
     if w.get("maintenance_at") or adapter not in s.adapters_of(w) or s.lease_paused(w["host"]):
         return "unavailable"
@@ -955,6 +955,7 @@ WAITS = {
     "push_branch": ("与 {id} 推送至同一分支，等待其结束", "Pushes to the same branch as {id}, waiting for it to end"),
     "private": ("私有工位会话仅限原机器继续，等待 {id} 结束", "Private machine session, waiting for {id} to end"),
     "workbench": ("网页对话按顺序执行，等待 {id} 结束", "Web conversation turns run in order, waiting for {id} to end"),
+    "workspace": ("本地项目按顺序执行，等待 {id} 结束", "Local project turns run in order, waiting for {id} to end"),
     "session": ("固定会话按顺序执行，等待 {id} 结束", "Fixed session runs in order, waiting for {id} to end"),
     "sibling": ("等待同一会话中的任务 {id} 结束", "Waiting for {id} in the same session to end"),
     "adapter": ("执行器与首个任务的限制冲突，等待 {id} 结束", "Executor conflicts with the first order, waiting for {id}"),
@@ -995,6 +996,8 @@ def parallel(s, row):
         "SELECT * FROM tasks WHERE id=?", row["id"])
     if not t or t["status"] != "queued" or t.get("parallel_with"):
         return None, None
+    if t.get("workspace_spec"):
+        return None, "workspace"
     key = t["session_key"] or ""
     if t.get("psession") or not key.startswith(("continue:", "std36-")):
         return None, "session"

@@ -1,3 +1,4 @@
+import { isDesktopPoolChat } from '@/components/roan/roan-agent-access'
 import { nativeChatPreferenceFor } from '../../../../../../shared/agent-launch/choices/structured-native-chat-launch-route'
 import { parseExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import { registeredAgentChatInstallable } from '../../../../../../shared/agent-session/agent-discovery/agent-session-registered-agents'
@@ -91,6 +92,9 @@ export function readChatProgram(
   host: { executionHostId: string; hostCapabilities: readonly string[] | null },
   detected: readonly TuiAgent[] | null
 ): ChatProgramObservation {
+  if (isDesktopPoolChat(agent, host.executionHostId)) {
+    return 'available'
+  }
   const context = hostContext(statuses, host)
   const { executionHostId, runtimeId, pairingRevision, hostCapabilities: capabilities } = context
   const snapshot = readHostStructuredAgentAvailability(executionHostId, runtimeId, pairingRevision)

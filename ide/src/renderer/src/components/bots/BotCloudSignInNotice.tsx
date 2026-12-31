@@ -5,9 +5,8 @@ import { useConnectorNeedsSignIn } from '@/lib/bot-catalog'
 import { refreshAccessRequests } from '@/lib/bot-access-requests'
 import { refreshBotGitHub } from '@/lib/bot-github-state'
 import { refreshBotLinear } from '@/lib/bot-linear-state'
-import { refreshBotSlack } from '@/lib/bot-slack-state'
 import { emitBotsChangedWindowEvent } from '@/lib/bots-changed-window-event'
-import { botLinearWorkspaces, botSlackApps, type Bot } from '../../../../shared/bot-types'
+import { botLinearWorkspaces, type Bot } from '../../../../shared/bot-types'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import { RoanCloudSignInLine } from './roan-cloud-sign-in'
 import { useRoanCloudSignedOut } from './roan-cloud-signed-out'
@@ -16,7 +15,6 @@ import { useRoanCloudSignedOut } from './roan-cloud-signed-out'
 export async function refreshBotCloudReads(bot: Pick<Bot, 'id' | 'hostId'>): Promise<void> {
   emitBotsChangedWindowEvent(bot.hostId)
   await Promise.all([
-    refreshBotSlack(bot),
     refreshBotGitHub(bot.hostId),
     refreshBotLinear(bot.hostId),
     refreshAccessRequests()
@@ -25,12 +23,7 @@ export async function refreshBotCloudReads(bot: Pick<Bot, 'id' | 'hostId'>): Pro
 
 /** Whether the bot has something that only works through ROAN IDE Cloud. */
 function usesRoanCloud(bot: Bot, webhooks: boolean): boolean {
-  return (
-    webhooks ||
-    botSlackApps(bot).length > 0 ||
-    bot.github !== null ||
-    botLinearWorkspaces(bot).length > 0
-  )
+  return webhooks || bot.github !== null || botLinearWorkspaces(bot).length > 0
 }
 
 export function BotCloudSignInNotice({
@@ -52,7 +45,7 @@ export function BotCloudSignInNotice({
       <RoanCloudSignInLine
         link
         className="px-2 py-1.5"
-        text={t('bots.cloudSignIn.botOff', 'Signed out of ROAN IDE · Slack, events, sharing off')}
+        text={t('bots.cloudSignIn.botOff', 'Signed out of ROAN IDE · Events and sharing off')}
         onSignedIn={resume}
       />
     )

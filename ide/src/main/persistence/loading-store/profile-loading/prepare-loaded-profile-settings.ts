@@ -99,6 +99,10 @@ export function prepareLoadedProfileSettings(
   if (parsed.settings?.experimentalWslHostsDefaultedOn !== true) {
     markNeedsSave()
   }
+  // normalizeLoadedGlobalSettings turns bots on once; persist its guard.
+  if (parsed.settings?.botsEnabledDefaultedOn !== true) {
+    markNeedsSave()
+  }
   // normalizeLoadedGlobalSettings applies the usage-limit continue flip; this saves its stamp.
   if (parsed.settings?.nativeChatAutoContinueAfterUsageLimitDefaultedOn !== true) {
     markNeedsSave()
@@ -222,11 +226,15 @@ export function prepareLoadedProfileSettings(
   if (!autoRenameBranchFromWorkDefaultedOn) {
     markNeedsSave()
   }
+  // ROAN IDE up to 0.1.24 saved the guide as open but never showed it. These people already
+  // use the app, so an upgrade opens their projects, not the first-run guide.
+  const savedBeforeFirstRunGuide =
+    parsed.settings?.botsEnabledDefaultedOn !== true && parsed.onboarding?.closedAt == null
   const normalizedOnboarding = normalizeLoadedOnboardingState(
-    parsed.onboarding,
+    savedBeforeFirstRunGuide ? undefined : parsed.onboarding,
     defaults.onboarding
   )
-  if (!parsed.onboarding) {
+  if (!parsed.onboarding || savedBeforeFirstRunGuide) {
     markNeedsSave()
   }
   const normalizedProjectGroups = normalizeProjectGroups(parsed.projectGroups)

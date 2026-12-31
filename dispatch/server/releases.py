@@ -6,7 +6,7 @@ site's own database, and only read here. A failed deploy writes nothing. A mirro
 number for the same code (its own count only for code of its own branch). Versions are shown and recorded, never
 compared to decide whether work may run. merge_auto.py reads the order of the records to tell what is online.
 
-A release also brings its own history along (.release-log, written by deploy/cloud/release-watch.sh): the newest few
+A release also brings its own history along (.release-log, written by deploy/cloud/release-monitor.sh): the newest few
 hundred commits with their parents. It tells what a release contains without any access to the repository."""
 import json
 import re

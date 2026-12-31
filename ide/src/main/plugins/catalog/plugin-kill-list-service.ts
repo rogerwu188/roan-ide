@@ -1,4 +1,3 @@
-import { serviceUrl } from '../../../shared/roan/service-origin'
 import {
   findKilledPlugin,
   isPluginKillListTooFarInFuture,
@@ -7,19 +6,16 @@ import {
   type PluginKillListEntry
 } from '../../../shared/plugins/catalog/plugin-kill-list'
 import { PluginKillListStore } from './plugin-kill-list-store'
-import { fetchBoundedJson } from './plugin-bounded-json-fetch'
+import { readSiteDocument } from '../../roan/site-document'
 
-export const PLUGIN_KILL_LIST_URL = serviceUrl('/plugins/kill-list.json')
 const PLUGIN_KILL_LIST_DOWNLOAD_LIMIT = 4 * 1024 * 1024
 // Why: revocations must reach sessions that stay open for days, not only fresh launches.
 export const PLUGIN_KILL_LIST_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000
 // Why: a failed refresh must not leave revocations hours stale until the next interval.
 export const PLUGIN_KILL_LIST_RETRY_MS = 15 * 60 * 1000
 const PLUGIN_KILL_LIST_RETRY_CAP_MS = 2 * 60 * 60 * 1000
-// Why: refreshes are chained, so one stalled request would block every later one.
-const PLUGIN_KILL_LIST_FETCH_TIMEOUT_MS = 30_000
 
-type PluginKillListFetcher = () => Promise<PluginKillList>
+type PluginKillListFetcher = () => Promise<PluginKillList | null>
 
 export class PluginKillListService {
   private readonly store: PluginKillListStore
@@ -38,7 +34,7 @@ export class PluginKillListService {
     fetcher?: PluginKillListFetcher
   }) {
     this.store = options.store ?? new PluginKillListStore(options.pluginsDataDir)
-    this.fetcher = options.fetcher ?? (() => fetchPluginKillList())
+    this.fetcher = options.fetcher ?? (() => fetchPluginKillList().catch(() => null))
   }
 
   async initialize(): Promise<void> {
@@ -134,7 +130,12 @@ export class PluginKillListService {
 
   private async performRefresh(): Promise<PluginKillList> {
     await this.initialize()
-    const fetched = pluginKillListSchema.parse(await this.fetcher())
+    const response = await this.fetcher()
+    if (!response) {
+      this.scheduleRetry()
+      return this.currentList ?? emptyKillList()
+    }
+    const fetched = pluginKillListSchema.parse(response)
     if (isPluginKillListTooFarInFuture(fetched)) {
       throw new Error('refusing a plugin kill list generated too far in the future')
     }
@@ -153,23 +154,20 @@ export class PluginKillListService {
   }
 }
 
-export async function fetchPluginKillList(
-  fetcher: typeof fetch = fetch,
-  url = PLUGIN_KILL_LIST_URL
-): Promise<PluginKillList> {
-  if (url === PLUGIN_KILL_LIST_URL) {
-    // ROAN: 不请求 Orca 的插件安全清单接口（ide.roan.example.com 不存在）；直接返回空清单。
-    return emptyKillList()
-  }
-  const json = await fetchBoundedJson(fetcher, url, {
-    label: 'plugin kill-list',
-    maxBytes: PLUGIN_KILL_LIST_DOWNLOAD_LIMIT,
-    timeoutMs: PLUGIN_KILL_LIST_FETCH_TIMEOUT_MS
-  })
+export async function fetchPluginKillList(fetcher: typeof fetch = fetch): Promise<PluginKillList> {
+  const { json, baseUrl } = await readSiteDocument(
+    '/v1/plugins/kill-list.json',
+    PLUGIN_KILL_LIST_DOWNLOAD_LIMIT,
+    fetcher
+  )
   try {
     const parsed = pluginKillListSchema.parse(json)
     if (isPluginKillListTooFarInFuture(parsed)) {
       throw new Error('generatedAt is too far in the future')
+    }
+    for (const entry of parsed.plugins) {
+      if (entry.advisoryUrl && new URL(entry.advisoryUrl).origin !== baseUrl)
+        delete entry.advisoryUrl
     }
     return parsed
   } catch (error) {

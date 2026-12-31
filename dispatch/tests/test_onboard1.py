@@ -74,9 +74,9 @@ def test_ssh_t_greetings():
     hi = "Hi example/roan! You've successfully authenticated, but GitHub does not provide shell access."
     assert sshkey.parse_ssh_t(1, hi, REPO) == {"ok": True, "code": None, "opens": REPO}
     assert sshkey.parse_ssh_t(1, hi.replace("sampleproject", "other"), REPO)["code"] == "DEPLOY_KEY_OTHER_REPO"
-    assert sshkey.parse_ssh_t(255, "git@github.com: Permission denied (publickey).", REPO)["code"] ==\
+    assert sshkey.parse_ssh_t(255, "git@github.com: Permission denied (publickey).", REPO)["code"] == \
         "DEPLOY_KEY_NOT_REGISTERED"
-    assert sshkey.parse_ssh_t(255, "ssh: connect to host github.com port 22: Connection timed out", REPO)["code"]\
+    assert sshkey.parse_ssh_t(255, "ssh: connect to host github.com port 22: Connection timed out", REPO)["code"] \
         == "REPO_UNREACHABLE"
 
 
@@ -364,7 +364,7 @@ def test_dispatch_by_capability():
     assert onboard.missing({"prompt": "x", "needs": json.dumps(["tesseract"])}, caps)[0]["item"] == "tesseract"
     # 5. loose coupling: no report (older worker) or no such item -> never held back; no version compared
     assert onboard.missing(repo_task, None) == [] and onboard.missing({"prompt": "blender"}, {"items": {}}) == []
-    assert onboard.missing(repo_task | {"needs": ["engine"]}, caps | {"code": "some-other-version"}) ==\
+    assert onboard.missing(repo_task | {"needs": ["engine"]}, caps | {"code": "some-other-version"}) == \
         onboard.missing(repo_task, caps)
 
 
@@ -384,7 +384,7 @@ def test_capability_report_is_bounded():
     c = onboard.clean_capabilities(big)
     assert set(c["items"]) == {"python"} and len(c["items"]["python"]["detail"]) == 240
     assert len(c["items"]["python"]["repos"]) == 20
-    assert onboard.clean_capabilities({"items": {"python": {"ok": "yes", "code": "rm -rf /"}}})["items"]["python"]\
+    assert onboard.clean_capabilities({"items": {"python": {"ok": "yes", "code": "rm -rf /"}}})["items"]["python"] \
         == {"ok": False, "code": "UNKNOWN"}
 
 

@@ -1,8 +1,7 @@
 """reuse the repository's test environment, or prepare it on first use.
 
-The agent has no network and may not install anything, so `python -m pytest` in a fresh checkout fails with
-"No module named pytest". The worker reads the repository's own dependency files and keeps an environment for
-them on the machine:
+The agent must not change the shared test environment. The worker reads the repository's own dependency
+files and keeps an environment for them on the machine:
 
     <work root>/.envs/<repository>-<hash of the dependency files>/     a virtual environment
 
@@ -766,19 +765,32 @@ def task_env(info: Optional[dict]) -> dict:
     return {"PATH": info["bin"] + os.pathsep + os.environ.get("PATH", ""), "VIRTUAL_ENV": info["dir"]}
 
 
-def note(info: Optional[dict]) -> str:
-    """What the agent is told."""
+PROJECT_NOTES = {
+    "zh": ("\n不要改动系统和共用测试环境，不从远端拉取 Git 对象。缺项目依赖时可联网下载，按仓库的锁文件装到任务目录再继续测试"
+           "（npm ci、npx pnpm@锁定版本 install --frozen-lockfile，或用 python -m venv .venv 建独立环境安装）。"
+           "不改锁文件。装不上就先完成其他部分，在回执里写明缺什么、报错和未跑的测试。"),
+    "en": ("\nLeave the system and shared test environment unchanged. Do not fetch Git objects. "
+           "Download and install missing project dependencies in the task directory using the repo lockfile "
+           "(npm ci, npx pnpm@VERSION install --frozen-lockfile with the pinned version, or install in a venv "
+           "created with python -m venv .venv). Keep the lockfile unchanged and resume testing. "
+           "If installation fails, finish other work and report missing dependencies, errors and skipped tests."),
+}
+
+
+def note(info: Optional[dict], *, project_lang: Optional[str] = None) -> str:
+    """Only ordinary coding orders get the project-local install instructions."""
+    project = PROJECT_NOTES.get(project_lang, "")
     if not info:
-        return ""
+        return project
+    limit = "" if project else "，不要自己安装任何包"
     if info.get("pending"):
         return ("\n首次运行 python、python3 或 pytest 时会自动等待测试环境准备完成，"
-                "可直接用 python -m pytest 或 pytest，不要自己安装任何包。"
-                f"本单解释器入口是 {info['bin']}/python。")
+                f"可直接用 python -m pytest 或 pytest{limit}。本单解释器入口是 {info['bin']}/python。" + project)
     if not info.get("ok"):
-        return ("\n测试依赖没有装成（" + (info.get("detail") or "原因不明")[:300] + "）：跑不了的测试请在结果里写明，"
-                "不要自己安装。")
-    line = (f"\n测试依赖已装好（按 {('、'.join(info['files'][:6]))}，含 pytest，Python {info.get('python') or ''}）：直接用 python -m pytest 或 pytest 跑测试，"
-            f"不要自己安装任何包。解释器是 {info['bin']}/python。")
+        failure = "\n测试依赖没有装成（" + (info.get("detail") or "原因不明")[:300] + "）"
+        return failure + ("。" + project if project else "：跑不了的测试请在结果里写明，不要自己安装。")
+    line = (f"\n测试依赖已装好（按 {('、'.join(info['files'][:6]))}，含 pytest，Python {info.get('python') or ''}）："
+            f"直接用 python -m pytest 或 pytest 跑测试{limit}。解释器是 {info['bin']}/python。")
     if info.get("failed"):
         line += f"其中没装成的：{'、'.join(info['failed'])}（{(info.get('detail') or '')[:300]}），涉及它们的测试可能跑不了。"
-    return line
+    return line + project

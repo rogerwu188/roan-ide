@@ -1,12 +1,28 @@
 import { defineMethod } from '../../core'
 import {
   ArtifactsDeleteParams,
+  ReadArtifactParams,
+  PatchArtifactParams,
   ListOptions,
   SourceRequest,
   WriteRequest
 } from '../../../../../shared/rpc-contract/artifacts/artifacts-params'
 
 export const ARTIFACT_METHODS = [
+  defineMethod({
+    name: 'artifacts.read',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: ReadArtifactParams,
+    handler: (params, { runtime }) => runtime.readArtifact(params.id)
+  }),
+  defineMethod({
+    name: 'artifacts.patch',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: PatchArtifactParams,
+    handler: (params, { runtime }) => runtime.patchArtifact(params)
+  }),
   defineMethod({
     name: 'artifacts.list',
     permission: 'workspace',

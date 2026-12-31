@@ -67,7 +67,7 @@ TABLES = {
     # Every order a machine holds now. The prompt only where the stored class is missing (resource_class_of).
     "active": ("worker_id", """SELECT t.id, t.title, t.kind, t.status, t.adapter, t.project, t.worker_id, w.host,
                                t.created_at, t.leased_at, t.last_output_at, t.last_lease_renew_at, t.task_type, t.repo,
-                               t.push, t.id IN local_snapshot_tasks AS local_snapshot, t.submitter_email, t.client_key_id,
+                               t.push, t.id IN local_snapshot_tasks AS local_snapshot, t.workspace_spec, t.submitter_email, t.client_key_id,
                                t.checkout_paths, t.checkout_only, t.resource_class, t.submitter_member_id,
                                CASE WHEN t.resource_class IN ('light','heavy') THEN NULL ELSE t.prompt END prompt
                                FROM tasks t LEFT JOIN workers w ON w.id=t.worker_id

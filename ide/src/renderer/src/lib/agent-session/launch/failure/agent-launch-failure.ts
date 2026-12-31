@@ -11,12 +11,12 @@ export function agentLaunchRecoveryMessage(recovery: Recovery): string {
     case 'connectSsh':
       return translate(
         'agentLaunch.connectSsh',
-        'This SSH host is disconnected. Start a task in the ROAN compute pool.'
+        'Connect to this workspace’s SSH host, then try again.'
       )
     case 'sshUnavailable':
       return translate(
         'agentLaunch.sshUnavailable',
-        'This SSH host cannot start a terminal. Start a task in the ROAN compute pool.'
+        'Terminal launch is unavailable on this SSH host. Open a terminal in the workspace and start the agent there.'
       )
     case 'reconnectServer':
       return translate(

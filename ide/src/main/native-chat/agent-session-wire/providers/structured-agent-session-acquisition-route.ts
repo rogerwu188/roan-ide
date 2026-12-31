@@ -1,3 +1,4 @@
+import { usesPool, withLiveSource } from '../../../roan/live/live-source'
 import { translateMain } from '../../../i18n/main-translate'
 import { guardRoanAcquisition } from '../../../roan/roan-native-guard'
 import './structured-agent-session-adapter'
@@ -40,6 +41,8 @@ export async function acquireSessionRoute(
   }
   routes.set(input.identity.sessionId, route)
   try {
+    const local = input.launch?.location.executionHostId === 'local' && input.launch.location.wslDistro === null
+    const source = local && usesPool(input.identity.agent) ? input.identity.agent : null
     const permission = guardRoanAcquisition(input.identity.agent, input.launch?.location)
     if (permission) {
       route.revalidate = await permission
@@ -47,7 +50,7 @@ export async function acquireSessionRoute(
         throw new Error('structured session adapter router is closed')
       }
     }
-    const acquired = await registration.adapter.acquire({
+    const acquired = await withLiveSource(source, () => registration.adapter.acquire({
       ...input,
       onSpawned: async (process) => {
         if (route.acquisition) {
@@ -55,7 +58,7 @@ export async function acquireSessionRoute(
         }
         await input.onSpawned?.(process)
       }
-    })
+    }))
     if (route.acquisition) {
       route.acquisition.process = acquired.process
     }

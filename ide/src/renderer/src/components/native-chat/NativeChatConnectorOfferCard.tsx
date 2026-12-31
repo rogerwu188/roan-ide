@@ -1,5 +1,6 @@
 // The Connect card a bot asks for with `roan bot connectors --offer`: connects in one click, and reads
 // Connected however the connector got added, with the action that adds access to it.
+import { roanConnectorVisible } from '../../../../shared/bots/roan-connector-visibility'
 import { Button } from '@/components/ui/button'
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
@@ -247,9 +248,12 @@ export function NativeChatConnectorOfferCard({
   messageId: string
   /** The host's line, for a bot this window doesn't list. */
   fallback: string
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   // The bot on the host this chat runs on: ids are random per host, so another host's may match.
   const { bot } = useCardBot(offer.botId)
+  if (!roanConnectorVisible(offer.source)) {
+    return null
+  }
   if (!bot) {
     return <p className="text-sm text-chat-foreground-faint">{fallback}</p>
   }

@@ -11,7 +11,6 @@ export type ArtifactShareRecord = Omit<ArtifactShareScope, 'cloudOrganizationId'
   cloudOrganizationId?: string
   slug: string
   editToken: string
-  shareUrl: string
   expiresAt?: string
   savedAt?: number
 }
@@ -26,7 +25,6 @@ export function isArtifactShareRecord(value: unknown): value is ArtifactShareRec
   const requiredFieldsValid = [
     record.slug,
     record.editToken,
-    record.shareUrl,
     record.cloudUserId,
     record.cloudProfileId,
     record.apiOrigin

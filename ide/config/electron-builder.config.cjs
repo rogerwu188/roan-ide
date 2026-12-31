@@ -340,7 +340,7 @@ const macUsageDescriptions = {
   ...MACOS_FOLDER_USAGE_DESCRIPTIONS
 }
 // Developer ID team that signs every release-channel mac build.
-const ROAN_MAC_TEAM_ID = 'EXAMPLE123'
+const ROAN_MAC_TEAM_ID = process.env.APPLE_TEAM_ID?.trim() || 'EXAMPLE123'
 
 /** @type {import('electron-builder').Configuration} */
 module.exports = {

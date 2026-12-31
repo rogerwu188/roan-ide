@@ -1,6 +1,7 @@
 """SQLite backup and restore for the local site."""
 from __future__ import annotations
-import os, shutil, sqlite3, stat, sys, tempfile, threading, time, secrets, errno
+import errno, fcntl, itertools, os, secrets, shutil, sqlite3, stat, sys, tempfile, threading, time
+from array import array
 from contextlib import closing, contextmanager, nullcontext, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -234,12 +235,14 @@ def _checkpoint_stopped_wal(db: Path) -> None:
         return
 
 def _build_snapshot(db: Path, tmp: Path, *, stopped: bool, started: float, parts: dict,
-                    metrics=None, materialize: bool = False, budget=None) -> None:
+                    metrics=None, materialize: bool = False, budget=None, drop_behind: bool = False) -> None:
     """Write a consistent standalone copy (DELETE journal) of db into the existing tmp file.
     Fills parts with transfer and journal timings; does not check or publish the copy.
     materialize is release-only: after the service stopped, a best-effort checkpoint may
     merge WAL frames so the main file is copied directly. Any uncertainty keeps the
-    original SQLite backup path; the full integrity check always runs on the copy."""
+    original SQLite backup path; the full integrity check always runs on the copy.
+    drop_behind: write tmp to the disk piece by piece and give its memory back at once, so that the copy does not
+    push the running site's own database out of the page cache. Only ever for tmp, never for db."""
     # Keep the raw descriptor open until after SQLite releases its POSIX locks.
     db = db.resolve()
     with _measure(metrics, 1):
@@ -305,35 +308,138 @@ def _build_snapshot(db: Path, tmp: Path, *, stopped: bool, started: float, parts
                     src.execute("BEGIN")
                     src.execute("SELECT count(*) FROM sqlite_schema").fetchone()
                 # SQLite performs its own sync inside backup; no separate fsync timer.
-                with closing(sqlite3.connect(tmp)) as out:
-                    src.backup(out, pages=1024, progress=deadline)
+                # tmp is opened before SQLite opens it and closed after: closing it would drop SQLite's locks.
+                with (tmp.open("rb") if drop_behind else nullcontext()) as copied, \
+                        closing(sqlite3.connect(tmp)) as out:
+                    step = deadline
+                    if drop_behind:
+                        steps = itertools.count(1)
+
+                        def step(*_):
+                            deadline()
+                            if next(steps) % 8 == 0:         # 32 MB with pages of 4 KB
+                                _drop_copy(copied.fileno())
+                    src.backup(out, pages=1024, progress=step)
                 parts["backup"] = time.monotonic() - copy_start
     journal_start = time.monotonic()
     with closing(sqlite3.connect(tmp)) as out:
         out.execute("PRAGMA journal_mode=DELETE")
     parts["journal"] = time.monotonic() - journal_start
 
+def _drop_copy(fd: int, start: int = 0, length: int = 0) -> None:
+    """Give back the memory a finished part of our own copy takes. What is not on the disk yet cannot be dropped, so it
+    is written first. The page cache belongs to the file: the running database is another one and keeps its own."""
+    with suppress(OSError, AttributeError):
+        if not length:
+            os.fdatasync(fd)
+        os.posix_fadvise(fd, start, length, os.POSIX_FADV_DONTNEED)
+
+def read_copy(path: Path, *, timings=None, deadline=None) -> dict:
+    """The timer's check of a copy: reads it once, from the first byte to the last, in large blocks, and no page twice.
+    Proves that every byte can be read back, that the file has the length it says, and that the pages of all tables and
+    indexes hang together: each is there, of the right kind, used once and at the right depth. Returns the rows of the
+    core tables like check_db. Does not compare index entries with their rows: that is integrity_check, which jumps
+    about in the file for hours on a busy disk. It runs once a day (paced_check) and before a copy is ever used."""
+    started = time.monotonic()
+    damaged = ValueError(f"copy is damaged: {path}")
+    size = path.stat().st_size
+    kinds, cells, children = bytearray(1), array("H", (0,)), {}
+    with path.open("rb", buffering=0) as f:
+        head = f.read(100)
+        if len(head) < 100 or head[:16] != b"SQLite format 3\0":
+            raise damaged
+        page = int.from_bytes(head[16:18], "big")
+        page = 65536 if page == 1 else page
+        usable, pages = page - head[20], int.from_bytes(head[28:32], "big")
+        if page < 512 or page & (page - 1) or pages * page != size:
+            raise damaged
+        f.seek(0)
+        done = 0
+        while done < size:
+            block = f.read(1 << 20)
+            if not block or len(block) % page:
+                raise damaged
+            _drop_copy(f.fileno(), done, len(block))
+            for at in range(0, len(block), page):
+                number, top = len(kinds), at
+                if number == 1:
+                    top = at + 100
+                kind = block[top]
+                # Pages that hold no rows (overflow, free) may look like anything. Only what a table leads to counts.
+                count = int.from_bytes(block[top + 3:top + 5], "big") if kind in (2, 5, 10, 13) else 0
+                first = top + (12 if kind in (2, 5) else 8)
+                content = (int.from_bytes(block[top + 5:top + 7], "big") or 65536) if kind in (2, 5, 10, 13) else 0
+                if kind not in (2, 5, 10, 13) or not first - at + 2 * count <= content <= usable:
+                    kind = count = 0
+                elif kind in (2, 5):
+                    below = array("I", (int.from_bytes(block[top + 8:top + 12], "big"),))
+                    for i in range(first, first + 2 * count, 2):
+                        cell = at + int.from_bytes(block[i:i + 2], "big")
+                        below.append(int.from_bytes(block[cell:cell + 4], "big"))
+                    children[number] = below
+                kinds.append(kind)
+                cells.append(count)
+            done += len(block)
+            if deadline is not None and (reason := deadline.stop_reason()) is not None:
+                raise reason
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as d:
+        roots = d.execute("SELECT type, name, rootpage FROM sqlite_master WHERE rootpage>0").fetchall()
+    counts = {}
+    for sort, name, root in [("table", "sqlite_master", 1), *roots]:
+        if not 0 < root <= pages or not kinds[root]:
+            raise damaged
+        # A table WITHOUT ROWID is stored like an index, where the pages above the last level hold rows too.
+        above, last = (5, 13) if kinds[root] in (5, 13) else (2, 10)
+        rows, level = 0, [root]
+        while level:
+            kind, below = kinds[level[0]], []
+            for number in level:
+                if kinds[number] != kind or kind not in (above, last):
+                    raise damaged           # another tree's page, one that was used before, or a wrong depth
+                kinds[number] = 1
+                if kind != 5:
+                    rows += cells[number]
+                if kind == above:
+                    below.extend(children[number])
+            if below and not (0 < min(below) and max(below) <= pages):
+                raise damaged
+            level = below
+        if sort == "table" and name in CORE_TABLES:
+            counts[name] = rows
+    if timings is not None:
+        timings["read"] = time.monotonic() - started
+    return {name: counts[name] for name in CORE_TABLES if name in counts}
+
 def snapshot_db(db: Path, dest: Path, group_readable: bool = False, *, stopped=False, timings=None,
                 metrics=None, release_snapshot=None, require_core=False, unique=False,
-                materialize=False, deadline=None) -> tuple:
+                materialize=False, deadline=None, quick=False, then=None) -> tuple:
     """Consistent copy of a SQLite DB (read-only live source) into dest/<UTC>.sqlite3,
     integrity-checked before it is published by rename. Returns (path, counts, seconds).
     Optional timings receive elapsed seconds only after successful publication.
     Timer/manual callers keep the original default publication behavior; release callers
     opt into require_core (before publication), unique (never replace an existing name)
-    and materialize (stopped release only: best-effort WAL checkpoint before a direct copy)."""
+    and materialize (stopped release only: best-effort WAL checkpoint before a direct copy).
+    quick, the timer only: read_copy instead of the full check, and the copy leaves the page cache. Such a copy is
+    checked in full before anyone uses it: place_db, pull and the release do so. then(copy): one more check before
+    it is published."""
     parts = {}
     t0 = time.monotonic()
     dest.mkdir(parents=True, exist_ok=True)
     name = utcnow().strftime("%Y%m%dT%H%M%SZ") + ".sqlite3"
     fd, tmp = tempfile.mkstemp(dir=dest, prefix=".snap-", suffix=".sqlite3")
-    os.close(fd)
     try:
+        # In use: _sweep_copies leaves it alone. Closed last, closing it drops SQLite's own locks on the file.
+        fcntl.flock(fd, fcntl.LOCK_EX)
         _build_snapshot(db, Path(tmp), stopped=stopped, started=t0, parts=parts, metrics=metrics,
-                        materialize=materialize, budget=deadline)
-        counts = check_db(Path(tmp), timings=parts,
-                          release_snapshot=stopped if release_snapshot is None else release_snapshot,
-                          metrics=metrics, **({"deadline": deadline} if deadline else {}))
+                        materialize=materialize, budget=deadline, **({"drop_behind": True} if quick else {}))
+        if quick:
+            counts = read_copy(Path(tmp), timings=parts, deadline=deadline)
+        else:
+            counts = check_db(Path(tmp), timings=parts,
+                              release_snapshot=stopped if release_snapshot is None else release_snapshot,
+                              metrics=metrics, **({"deadline": deadline} if deadline else {}))
+        if then is not None:
+            then(Path(tmp))
         if require_core:
             require_core_counts(counts)
         os.chmod(tmp, 0o640 if group_readable else 0o600)
@@ -345,6 +451,8 @@ def snapshot_db(db: Path, dest: Path, group_readable: bool = False, *, stopped=F
     except BaseException:
         _discard_snapshot(Path(tmp))
         raise
+    finally:
+        os.close(fd)
     if timings is not None:
         timings.clear()
         timings.update(parts)

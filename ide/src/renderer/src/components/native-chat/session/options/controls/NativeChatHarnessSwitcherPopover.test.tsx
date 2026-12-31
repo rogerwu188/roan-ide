@@ -856,3 +856,33 @@ it('resolves CLI updates per displayed pane, uses selectedAgent initially, suppr
     useAppStore.setState({ runAgentCliUpdate: origRun, checkAgentCliUpdatesOnOpen: origCheck })
   }
 })
+
+it('shows both site models together and stages a switch from the current chat in one click', async () => {
+  const auth = await import('@/components/roan/roan-auth-state')
+  vi.spyOn(auth, 'useRoanAuth').mockReturnValue({
+    status: null,
+    loading: false,
+    pool: { mode: 'live', providers: ['claude', 'codex'] }
+  })
+  const onSwitch = vi.fn()
+  render(<Harness target={{ kind: 'local' }} onSwitch={onSwitch} />)
+  expect(screen.getByRole('option', { name: 'Opus 5.5' })).toBeTruthy()
+  await act(async () => fireEvent.click(screen.getByRole('option', { name: 'GPT-6.2-Sol' })))
+  expect(onSwitch).toHaveBeenLastCalledWith('codex', { model: 'GPT-6.2-Sol' })
+  expect(document.querySelector('[data-agent-launch-picker]')).toBeNull()
+})
+
+it('keeps the chat on its own agent when the picker opens and Enter is pressed', async () => {
+  const auth = await import('@/components/roan/roan-auth-state')
+  vi.spyOn(auth, 'useRoanAuth').mockReturnValue({
+    status: null,
+    loading: false,
+    pool: { mode: 'live', providers: ['claude', 'codex'] }
+  })
+  const onSwitch = vi.fn()
+  render(<Harness target={{ kind: 'local' }} onSwitch={onSwitch} />)
+  const highlighted = document.querySelector('[cmdk-item][data-selected="true"]')
+  await act(async () => fireEvent.keyDown(search(), { key: 'Enter' }))
+  expect(highlighted?.textContent).toContain('Sonnet 5.5')
+  expect(onSwitch).not.toHaveBeenCalledWith('codex', expect.anything())
+})

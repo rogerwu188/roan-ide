@@ -1,6 +1,6 @@
 // an earlier change-WEB. Only the opaque server binding survives a reload. Never persist files, paths or handles.
 "use strict";
-window.roanLocalProject = function ({ $, el, api, uploadOne, fmtSize, projectLabel, account, project, submitted, adminView, ask, fmtTime }) {
+window.roanLocalProject = function ({ $, el, api, queueLabels, uploadOne, fmtSize, projectLabel, account, project, submitted, adminView, ask, fmtTime }) {
   const endpoint = "/v1/me/local-snapshot";
   const turns = endpoint + "/turns";
   const maxFiles = 2000, maxFile = 1 << 20, maxBytes = 12 << 20;
@@ -342,8 +342,12 @@ window.roanLocalProject = function ({ $, el, api, uploadOne, fmtSize, projectLab
       const recovering = data.outputs_delivery === "pending";
       const status = recovering ? $t`变更包补传中` : states[data.status] || data.status;
       if (recovering || pending.has(data.status)) {
+        const task = data.status === "queued" && await api("/v1/tasks/" + encodeURIComponent(latest.id),
+          { signal: ctx.controller.signal }).catch(() => null);
+        if (!active(ctx)) return;
         ctx.timer = setTimeout(() => refresh(ctx), 4000);
-        say($t`${status} · 关闭后可从项目设置返回`);
+        say(task?.queue_reason === "sandbox_unavailable" ? status + " · " + queueLabels.sandbox_unavailable
+          : $t`${status} · 关闭后可从项目设置返回`);
         if (ctx.lastStatus === status) return;
         ctx.lastStatus = status;
       }

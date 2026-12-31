@@ -1,4 +1,3 @@
-import { translate } from '@/i18n/i18n'
 import React from 'react'
 import { RoanMarkTile } from '@/components/icons/RoanMark'
 import { BookOpen, CalendarClock, EyeOff, Files, Search, Smartphone } from 'lucide-react'
@@ -76,6 +75,8 @@ const SidebarNav = React.memo(function SidebarNav({
   projectScoped?: boolean
 }) {
   const t = useTranslate()
+  const workbenchLabel = t('roan.roanWorkbench', 'ROAN workbench')
+  const newTaskLabel = t('roan.newTask', 'New task')
   const botsEnabled = useBotsEnabled()
   const projectClaim = useCurrentWindowProjectClaim()
   const repos = useAppStoreKey('repos')
@@ -185,17 +186,15 @@ const SidebarNav = React.memo(function SidebarNav({
         type="button"
         data-testid="roan-workbench-nav"
         onClick={() => openRoanWorkbench('tasks')}
-        title={translate(
+        title={t(
           'roan.openROANWorkbenchTasksComputePoolSettings',
           'Open ROAN workbench (tasks, compute pool, settings)'
         )}
-        aria-label={translate('roan.roanWorkbench', 'ROAN workbench')}
+        aria-label={workbenchLabel}
         className="flex w-full items-center gap-2 rounded-md bg-primary/10 px-2 py-1.5 text-left text-[13px] font-semibold tracking-tight text-primary transition-colors hover:bg-primary/15"
       >
         <RoanMarkTile className="size-5 rounded" />
-        <span className="min-w-0 flex-1 truncate">
-          {translate('roan.roanWorkbench', 'ROAN workbench')}
-        </span>
+        <span className="min-w-0 flex-1 truncate">{workbenchLabel}</span>
       </button>
       {projectScoped ? null : (
         <>
@@ -205,12 +204,12 @@ const SidebarNav = React.memo(function SidebarNav({
             className="flex w-full items-center gap-2 rounded-md bg-primary/10 px-2 py-1.5 text-left text-[13px] font-medium tracking-tight text-primary transition-colors hover:bg-primary/15"
             title={
               newTaskShortcut
-                ? translate('roan.newTask678', 'New task ({{value0}})', { value0: newTaskShortcut })
-                : translate('roan.newTask', 'New task')
+                ? t('roan.newTask678', 'New task ({{value0}})', { value0: newTaskShortcut })
+                : newTaskLabel
             }
           >
             <Plus className="size-4 shrink-0" strokeWidth={2} />
-            <span className="min-w-0 flex-1 truncate">{translate('roan.newTask', 'New task')}</span>
+            <span className="min-w-0 flex-1 truncate">{newTaskLabel}</span>
           </button>
           <SetupGuideSidebarEntry />
           {appRailVisible ? null : (

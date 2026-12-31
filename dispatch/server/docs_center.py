@@ -3,7 +3,7 @@ import json
 import re
 from html import escape
 
-from common import config
+from server import self_host_release
 
 # Only these files are published. Cross-document Markdown links use the same slugs.
 GUIDES = {
@@ -75,8 +75,7 @@ def with_self_deployment(body: bytes, chapter: bytes, *, mirror: bool) -> bytes:
     # The printed guide and mirrors keep the documented installer examples.
     # Prefer the published commands when reading on the primary site.
     if not mirror:
-        release = {key: config.get("ROAN_SELF_HOST_" + key).strip()
-                   for key in ("PACKAGE", "SOURCE", "INSTALL", "BUILD", "UPGRADE", "BACKUP")}
+        release = self_host_release.values()
         for page in part["pages"]:
             if page["id"] in ("5.3", "5.9") and all(release.values()):
                 page["links"].append((part["title"], f'/self-host?lang={part["lang"]}'))

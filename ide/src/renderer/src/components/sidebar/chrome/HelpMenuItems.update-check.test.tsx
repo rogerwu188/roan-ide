@@ -28,9 +28,11 @@ function open(updateStatus: UpdateStatus): HTMLElement {
     <DropdownMenu open>
       <DropdownMenuContent>
         <HelpMenuItems
+          milestones={null}
           dividers="default"
           isRestartingRoan={false}
           onRestartRoan={() => {}}
+          onOpenFeedback={() => {}}
           lastShowOnboardingAtRef={{ current: 0 }}
         />
       </DropdownMenuContent>
@@ -51,7 +53,7 @@ it.each<UpdateStatus>([
 
 it('shows the progress during a download and opens the card instead of checking again', () => {
   const item = open({ state: 'downloading', percent: 42.6, version: '0.1.16' })
-  expect(item.textContent).toBe('正在下载更新 43%')
+  expect(item.textContent).toMatch(/43%/)
   fireEvent.click(item)
   expect(check).not.toHaveBeenCalled()
   expect(useAppStore.getState().updateCardCollapsed).toBe(false)

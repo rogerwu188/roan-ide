@@ -19,7 +19,7 @@ import { resolveRegisteredWorktreePath } from '../../worktrees/removal/registere
 import { getLocalGitOptionsForRegisteredWorktree } from '../../worktrees/local-worktree-runtime-options'
 import { withLinkedIssueDraftContext } from '../../../../shared/source-control/ai/recipes/source-control-ai-action-variables'
 import { resolveSourceControlAiLinkedIssue } from '../../source-control/source-control-ai-linked-issue'
-import { prepareLocalCommitMessageAgentEnv } from '../../../text-generation/execution/commit-message-agent-environment'
+import { prepareSourceControlGenerationEnv } from '../../../text-generation/execution/commit-message-agent-environment'
 import {
   CANCELED_GENERATION_RESULT,
   runCancelableLocalGeneration
@@ -108,7 +108,7 @@ export function registerFilesystemGitCommitGenerationHandlers(
             context,
             resolveSourceControlAiLinkedIssue(store, args, worktreePath)
           )
-          const localEnv = await prepareLocalCommitMessageAgentEnv(
+          const localEnv = await prepareSourceControlGenerationEnv(
             resolvedSettings.params.agentId,
             commitMessageAgentEnv,
             getLocalAgentRuntimeTarget(gitOptions)

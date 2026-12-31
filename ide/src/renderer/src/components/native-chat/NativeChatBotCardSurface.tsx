@@ -1,5 +1,5 @@
+import { offersIntegration } from '@/lib/roan-integrations'
 import { ComposioSetupChatCard } from '../bots/composio/ComposioSetupChatCard'
-import { GoogleSetupChatCard } from '../bots/google/setup-cards/GoogleSetupChatCard'
 import type {
   NativeChatBlockBotCardKind,
   NativeChatBotCardValues,
@@ -29,12 +29,13 @@ const DESKTOP_BOT_CARDS: {
   [K in NativeChatBlockBotCardKind]: (
     card: NativeChatBotCardValues[K],
     context: NativeChatBotCardContext
-  ) => React.JSX.Element
+  ) => React.JSX.Element | null
 } = {
   memoryUpdated: (note) => <NativeChatMemoryUpdatedRow note={note} />,
-  connectorOffer: (offer, { messageId, fallback }) => (
-    <NativeChatConnectorOfferCard offer={offer} messageId={messageId} fallback={fallback} />
-  ),
+  connectorOffer: (offer, { messageId, fallback }) =>
+    !offersIntegration(offer.source) ? null : (
+      <NativeChatConnectorOfferCard offer={offer} messageId={messageId} fallback={fallback} />
+    ),
   importPlan: (plan, { messageId }) => (
     <NativeChatImportPlanCard plan={plan} messageId={messageId} />
   ),
@@ -50,8 +51,11 @@ const DESKTOP_BOT_CARDS: {
   sentSessionRequest: (card, { timestamp }) => (
     <NativeChatSentSessionRequest card={card} timestamp={timestamp} />
   ),
-  googleSetup: (card, { fallback }) => <GoogleSetupChatCard card={card} fallback={fallback} />,
-  composioSetup: (card, { fallback }) => <ComposioSetupChatCard card={card} fallback={fallback} />,
+  googleSetup: () => null,
+  composioSetup: (card, { fallback }) =>
+    card.app && !offersIntegration(card.app.slug) ? null : (
+      <ComposioSetupChatCard card={card} fallback={fallback} />
+    ),
   createOffer: (offer, { messageId, fallback }) => (
     <NativeChatBotCreateOfferCard offer={offer} messageId={messageId} fallback={fallback} />
   )
@@ -60,11 +64,11 @@ const DESKTOP_BOT_CARDS: {
 function drawCard<K extends NativeChatBlockBotCardKind>(
   card: { kind: K; value: NativeChatBotCardValues[K] },
   context: NativeChatBotCardContext
-): React.JSX.Element {
+): React.JSX.Element | null {
   const draw: (
     value: NativeChatBotCardValues[K],
     context: NativeChatBotCardContext
-  ) => React.JSX.Element = DESKTOP_BOT_CARDS[card.kind]
+  ) => React.JSX.Element | null = DESKTOP_BOT_CARDS[card.kind]
   return draw(card.value, context)
 }
 
@@ -74,7 +78,7 @@ export function NativeChatBotBlockCardSurface({
 }: {
   card: NativeChatBlockBotCard
   context: NativeChatBotCardContext
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   return drawCard(card, context)
 }
 

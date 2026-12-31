@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import unquote
 
-from common import checkout as checkout_spec, push_policy
+from common import checkout as checkout_spec, config as settings, push_policy, tool_preview
 from worker import children, git_safe, pace, prep_cache, prep_metrics
 
 REPO_DIR = "repo"
@@ -72,6 +72,9 @@ STAGES = {"Counting objects": "远端清点", "Compressing objects": "远端压�
           "Resolving deltas": "整理", "Updating files": "检出文件", "Checking out files": "检出文件"}
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
+_mine = threading.local()       # .mirrors: whose publication lock this thread holds now
+LOCK_IDLE_S = 120               # a ref's .lock nobody has touched for so long may be a leftover
+LOCK_EXISTS = re.compile(r"Unable to create '([^\n]+\.lock)': File exists")
 
 
 class PrepError(Exception):
@@ -341,6 +344,7 @@ def _communicate(p, args, timeout, ctx, stage, capabilities):
         try:
             stdout, stderr = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
+            children.stop(p)               # these write refs and config: no lock file may stay behind
             children.end(p)
             if ctx and ctx.left() is not None and ctx.left() <= 0:
                 raise ctx.timeout()
@@ -383,10 +387,7 @@ def _communicate(p, args, timeout, ctx, stage, capabilities):
         except subprocess.TimeoutExpired:
             pass
         if late := p.poll() is None:   # the whole group: git starts helpers (git-remote-https, ssh) of its own
-            try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            children.stop(p)
             try:
                 p.wait(children.END_S)
             except subprocess.TimeoutExpired:
@@ -726,7 +727,12 @@ def _publication_lock(mirror, ctx, *, create=False):
                 ctx.say("等待同一仓库的另一次拉取")
                 ctx.check()
                 time.sleep(1)
-        yield lock
+        held = _mine.__dict__.setdefault("mirrors", [])
+        held.append(str(mirror))
+        try:
+            yield lock
+        finally:
+            held.remove(str(mirror))
 
 
 def mark_used(mirror: Path) -> None:
@@ -1146,9 +1152,135 @@ def _resolve(mirror, value, ctx):
     return sha
 
 
+def _git_detail(out, repo) -> str:
+    """What Git said, on one line of at most 300 characters, without credentials or the user's directory."""
+    text = re.sub(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s]+@", r"\1***@", out or "")
+    text = re.sub(r"(?i)\b(authorization\s*[:=]\s*)(?:(?:basic|bearer|token)\s+)?[^\s'\"]+", r"\1***", text)
+    text = re.sub(r"(?i)([\w-]*(?:token|passwd|password|secret)[\w-]*\s*[:=]\s*)[^\s'\"&]+", r"\1***", text)
+    text = tool_preview.redact_text(text)
+    text = re.sub(r"(?m)^(fatal|error): update_ref failed for ref '[^']*': ", r"\1: ", text)     # the message names it
+    for path, short in ((os.path.realpath(repo), "镜像目录" if Path(repo).parent.name == MIRRORS else "仓库目录"),
+                        (os.path.realpath(Path.home()), "~"), (str(Path.home()), "~")):
+        if len(path) > 1:
+            text = re.sub(re.escape(path) + r"(?=[/'\"\s:]|$)", lambda _: short, text)
+    text = re.sub(r"/(?:Users|home)/[^/\s'\":]+|/root(?=[/\s'\":]|$)", "~", text)
+    return " ".join(text.split())[:300]
+
+
+def _ref_error(what, name, rc, out, repo, note="") -> str:
+    return (f"{what}（目标引用 {name}，git 退出码 {rc}）" + (f"。{note}" if note else "")
+            + f"。git：{_git_detail(out, repo) or '没有输出'}")
+
+
+def _lock_in_use(path: str) -> str:
+    """Why this lock file may be open in a process, "" when it certainly is not. Asked before we open it ourselves."""
+    try:
+        if sys.platform == "darwin":
+            p = subprocess.run(["/usr/sbin/lsof", "-nP", "-Fp", "--", path], capture_output=True, timeout=30,
+                               stdin=subprocess.DEVNULL)
+            if p.returncode == 0:
+                return "有进程正在使用"
+            return "" if p.returncode == 1 and not p.stdout and not p.stderr else "查不出是否有进程占用"
+        for proc in os.listdir("/proc"):
+            if not proc.isdigit():
+                continue
+            try:
+                for fd in os.listdir(f"/proc/{proc}/fd"):
+                    try:
+                        if os.readlink(f"/proc/{proc}/fd/{fd}") == path:
+                            return "有进程正在使用"
+                    except OSError:
+                        pass
+            except OSError:
+                pass        # ended, or another user's: the kernel answers for all of them (_lock_leased)
+        return ""
+    except (OSError, subprocess.SubprocessError):
+        return "查不出是否有进程占用"
+
+
+def _lock_leased(fd) -> str:
+    """Linux: a write lease is granted only on a file nobody else has open, in whichever user's process."""
+    if sys.platform == "darwin":
+        return ""
+    try:
+        fcntl.fcntl(fd, fcntl.F_SETSIG, signal.SIGURG)      # ignored by default; SIGIO would end the worker
+        fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+        fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_UNLCK)
+        return ""
+    except BlockingIOError:
+        return "有进程正在使用"
+    except (OSError, AttributeError):
+        return "查不出是否有进程占用"
+
+
+def _drop_stale_lock(mirror: Path, found: str) -> str:
+    """Remove the one ref lock Git names, when a Git command that was killed must have left it: "" when it is gone, else
+    why it stays. Only while this thread holds the mirror's lock, so no other preparation is writing here."""
+    if str(mirror) not in getattr(_mine, "mirrors", ()):
+        return "没有持有镜像互斥锁"
+    try:
+        own = Path(settings.get("AGENT_RUNTIME_WORK_ROOT")).expanduser() / MIRRORS
+        base = os.path.realpath(mirror)
+        path = os.path.normpath(os.path.join(base, found))
+        parts = Path(os.path.relpath(path, base)).parts
+        if (mirror.is_symlink() or not os.path.samefile(mirror.parent, own) or ".." in Path(found).parts
+                or not path.startswith(base + os.sep) or not (parts[0] == "refs" or parts == ("HEAD.lock",))):
+            return "锁不在本工位的镜像目录内"
+        with ExitStack() as stack:
+            fd = directory_fd(Path(base))
+            stack.callback(os.close, fd)
+            for name in parts[:-1]:         # no link on the way may lead out of the mirror
+                fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                stack.callback(os.close, fd)
+
+            def look():
+                return os.stat(parts[-1], dir_fd=fd, follow_symlinks=False)
+
+            def same(a, b):
+                return os.path.samestat(a, b) and (a.st_size, a.st_mtime_ns, a.st_ctime_ns) == (
+                    b.st_size, b.st_mtime_ns, b.st_ctime_ns)
+            st = look()
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or st.st_nlink != 1:
+                return "锁不是本工位的普通文件"
+            if time.time() - max(st.st_mtime, st.st_ctime) <= LOCK_IDLE_S:
+                return f"锁在最近 {LOCK_IDLE_S // 60} 分钟内有变动"
+            if why := _lock_in_use(path):
+                return why
+            lock = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            try:
+                if not same(st, os.fstat(lock)):
+                    return "检查期间锁有变化"
+                if why := _lock_leased(lock):
+                    return why
+            finally:
+                os.close(lock)
+            if not same(st, look()):
+                return "检查期间锁有变化"
+            os.unlink(parts[-1], dir_fd=fd)
+            return ""
+    except FileNotFoundError:
+        return "检查期间锁有变化"
+    except (OSError, ValueError) as exc:
+        return f"无法检查锁（{type(exc).__name__}）"
+
+
+def _write_ref(mirror, args, name, what, ctx):
+    """One ref of a mirror. A lock left by a Git command that was killed is removed, and the write tried once more."""
+    rc, out = _git(args, cwd=mirror, ctx=ctx)
+    note = ""
+    if rc and (found := LOCK_EXISTS.search(out)):
+        why = _drop_stale_lock(mirror, found[1])
+        if why:
+            note = f"引用锁已存在，没有清理：{why}"
+        else:
+            note = "已清理残留的引用锁并重试一次，仍然失败"
+            rc, out = _git(args, cwd=mirror, ctx=ctx)
+    if rc:
+        raise PrepError("REPO_FETCH_FAILED", _ref_error(what, name, rc, out, mirror, note))
+
+
 def _update(mirror, name, sha, ctx):
-    if _git(["update-ref", name, sha], cwd=mirror, ctx=ctx)[0]:
-        raise PrepError("REPO_FETCH_FAILED", "无法记录已核实的基线")
+    _write_ref(mirror, ["update-ref", name, sha], name, "无法记录已核实的基线", ctx)
 
 
 def has_checkpoint(mirror, sha, ctx):
@@ -1342,8 +1474,8 @@ def _fetch_locked(mirror, url, base_ref, ctx, branch_only, *, strict_filter=Fals
 def _based(mirror, ref, raw, full, sha, ctx):
     if raw:
         _update(mirror, "refs/runtime/base/" + sha, sha, ctx)
-    if not ref and _git(["symbolic-ref", "HEAD", full], cwd=mirror, ctx=ctx)[0]:
-        raise PrepError("REPO_FETCH_FAILED", "无法记录默认分支")
+    if not ref:
+        _write_ref(mirror, ["symbolic-ref", "HEAD", full], f"HEAD 到 {full}", "无法记录默认分支", ctx)
     if ctx and not raw and full.startswith("refs/heads/"):
         ctx.branch = full
     mark_used(mirror)
@@ -2023,11 +2155,16 @@ def _all_there(stage, names) -> bool:
 def _attach(dest, start, branch, ctx):
     """What `git checkout -B` leaves in HEAD, the branch and their logs, where index and files are at start already."""
     ref = "refs/heads/" + branch
-    rc, old = _git(["symbolic-ref", "--short", "HEAD"], cwd=dest, ctx=ctx)
-    if rc or _git(["update-ref", "--create-reflog", "-m", f"branch: Created from {start}", ref, start, ""],
-                  cwd=dest, ctx=ctx)[0]:
-        return 1, "cannot create the branch"
-    return _git(["symbolic-ref", "-m", f"checkout: moving from {old} to {branch}", "HEAD", ref], cwd=dest, ctx=ctx)
+    name = "HEAD"
+    rc, out = _git(["symbolic-ref", "--short", "HEAD"], cwd=dest, ctx=ctx)
+    if not rc:
+        old, name = out, ref
+        rc, out = _git(["update-ref", "--create-reflog", "-m", f"branch: Created from {start}", ref, start, ""],
+                       cwd=dest, ctx=ctx)
+    if not rc:
+        name = f"HEAD 到 {ref}"
+        rc, out = _git(["symbolic-ref", "-m", f"checkout: moving from {old} to {branch}", "HEAD", ref], cwd=dest, ctx=ctx)
+    return (1, _ref_error("无法创建工作分支", name, rc, out, dest)) if rc else (0, out)
 
 
 def _add_origin(dest, url):
@@ -2781,7 +2918,7 @@ def unpack_archives(got: list[dict], workdir: Path) -> list[dict]:
 
 # ---------------------------------------------------------------- what the agent is told
 
-def repo_note(info: dict, push_branch: Optional[str]) -> str:
+def repo_note(info: dict, push_branch: Optional[str], *, project_deps: bool = False) -> str:
     lines = ["", "", f"代码仓库已检出到工作目录的 {REPO_DIR}/（分支 {info['branch']}，基于 {(info.get('base_ref') or '默认分支')} "
              f"的 {info['commit'][:7]}）。", f"可以在 {REPO_DIR}/ 里读写文件、git status / diff / add / commit、跑仓库自带的测试。"]
     lines.append("请直接使用托管的 repo/，不要手动 git clone、重置或全量检出。新工作副本默认排除各层 evidence/，仅按指定路径补充。")
@@ -2789,8 +2926,10 @@ def repo_note(info: dict, push_branch: Optional[str]) -> str:
         lines.append(f"代码从父单 {start['task']} 交付的提交 {start['commit'][:10]} 开始，父单的改动已在其中。")
     if info.get("checkout_only"):
         lines.append("本单仅检出指定范围、增补路径及必要根文件。可用 git sparse-checkout list 查看范围，未展开的文件仍在仓库中。")
-    lines.append(f"不要 push：任务结束后系统会把你的提交推到远端分支 {push_branch}。" if push_branch
-                 else "不要 push，也不要联网取代码：需要的都已经在工作目录里。")
+    if push_branch:
+        lines.append(f"不要 push：任务结束后系统会把你的提交推到远端分支 {push_branch}。")
+    else:
+        lines.append("不要 push。" if project_deps else "不要 push，也不要联网取代码：需要的都已经在工作目录里。")
     return "\n".join(lines)
 
 

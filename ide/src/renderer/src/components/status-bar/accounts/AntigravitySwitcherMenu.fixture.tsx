@@ -196,7 +196,7 @@ const MULTI_ACCOUNTS: SampleAccount[] = [
   { id: 'acc-1', email: 'brennan@work.com', geminiPercent: 100, claudePercent: 0 },
   {
     id: 'acc-2',
-    email: 'brennan.personal@gmail.com',
+    email: 'brennan.personal@mail.example.com',
     geminiPercent: 24,
     claudePercent: 10,
     updatedAgoMs: 14 * 60_000
@@ -214,7 +214,7 @@ const NAMED_ACCOUNTS: SampleAccount[] = [
   },
   {
     id: 'acc-2',
-    email: 'brennan.personal@gmail.com',
+    email: 'brennan.personal@mail.example.com',
     displayName: 'Personal',
     geminiPercent: 24,
     claudePercent: 10,

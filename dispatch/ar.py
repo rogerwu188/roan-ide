@@ -72,9 +72,10 @@ def worker_call(path: str) -> None:
     import socket
 
     import httpx
+    from common import machine
     config.load_env()
     url = config.get("AGENT_RUNTIME_SERVER_URL").rstrip("/")
-    name, host = config.get("AGENT_RUNTIME_WORKER_NAME"), socket.gethostname()
+    name, host = config.get("AGENT_RUNTIME_WORKER_NAME"), machine.worker_host(socket.gethostname())
     headers = {"Authorization": "Bearer " + config.get("AGENT_RUNTIME_WORKER_TOKEN"), "User-Agent": USER_AGENT}
     if path == "/w/deregister":
         body = {"worker_id": f"{host}:{name}"}
@@ -83,7 +84,9 @@ def worker_call(path: str) -> None:
             os.environ["PATH"] = config.get("AGENT_RUNTIME_WORKER_PATH")
         from adapters import available
         adapters = available([x.strip() for x in config.get("AGENT_RUNTIME_ADAPTERS").split(",")])
-        print(f"adapters found on PATH: {adapters or 'NONE (install/login claude or codex first)'}")
+        missing = ("NONE (install claude or codex for the site API)" if machine.is_cloud_host(host)
+                   else "NONE (install/login claude or codex first)")
+        print(f"adapters found on PATH: {adapters or missing}")
         body = {"name": name, "host": host, "adapters": adapters,
                 "max_concurrency": config.worker_concurrency(), "slot_cap": None,
                 "slot_cap_hint": config.worker_slot_cap(),

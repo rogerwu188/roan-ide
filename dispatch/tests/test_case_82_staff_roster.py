@@ -151,7 +151,7 @@ def test_groups(runtime):
     groups = {r["target"]: r["group"] for r in c.get("/v1/inbox", headers=ADMIN).json()["staff"]}
     assert groups == {"A3": "active", "C21": "retired", "Operations": "system", "Coordinator": "system",
                       "D2TEST": "retired", "E3": "active", "X1": "system"}
-    assert {x["name"]: x["group"] for x in c.get(SESSIONS, headers=ADMIN).json()["sessions"]} ==\
+    assert {x["name"]: x["group"] for x in c.get(SESSIONS, headers=ADMIN).json()["sessions"]} == \
         {"P1": "active", "P2": "retired", "P3": "retired"}
     # read-only: nothing was cancelled or disabled, the backlog stays visible and a hand-sent ticket still goes
     assert s.db.one("SELECT COUNT(*) n FROM tasks WHERE status IN ('cancelled','failed')")["n"] == 0

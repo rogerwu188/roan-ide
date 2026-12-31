@@ -40,6 +40,11 @@ export function withSupportedCodexCli<
 ): StructuredAgentLaunchResolver<L> {
   return async (request) => {
     const launch = await resolveLaunch(request)
+    // The site owns Codex. Its local transport command is Electron itself, so
+    // probing it with --version can open another desktop on the same profile.
+    if ('live' in launch && launch.live) {
+      return launch
+    }
     const codexVersion = await requireSupportedCodexCli(
       {
         program: launch.command,

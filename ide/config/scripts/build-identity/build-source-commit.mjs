@@ -11,5 +11,5 @@ export function resolveBuildSourceCommit() {
   } catch {
     // Git is optional for archive builds.
   }
-  return 'source-0.1.24'
+  return 'source-0.1.33'
 }

@@ -8,7 +8,7 @@ import re
 
 from fastapi import HTTPException
 
-from server import merge_execution as jobs, prep_disk
+from server import merge_batch, merge_execution as jobs, prep_disk
 
 MAX = 3        # attempts after the first one
 OFFLINE = {"LEASE_EXPIRED", "WORKER_STOPPING", "WORKER_UPGRADE", "AGENT_SIGTERM", "MEM_PRESSURE", "WORKER_ERROR"}
@@ -60,7 +60,7 @@ def avoided(row):
 def room(m, column, work, why):
     """Is there a machine left for this order? Where only the network or a restart was in the way, the same one will do."""
     left = [w for w in s.online_executors() if s.has_feature(w, jobs.FEATURE)]
-    if any(s.eligible(work, w) for w in left):
+    if any(s.eligible(merge_batch.any_disk(work), w) for w in left):
         return True
     if why == "disk":
         return False

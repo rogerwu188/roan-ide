@@ -27,3 +27,5 @@ export function splitRoanJournalSessionPath(
 export function isRoanJournalSessionPath(filePath: string): boolean {
   return splitRoanJournalSessionPath(filePath) !== null
 }
+
+export const ORCA_DEVIN_PREFIX = 'orca-devin-'

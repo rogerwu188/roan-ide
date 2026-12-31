@@ -268,8 +268,23 @@ function verifyTarget(resourcesDir, templateDir, target, value, schemaVersion, s
   requireExactNames(listFiles(targetDir), inventory, `${target} file inventory`)
 }
 
-/** `targets` narrows the inventory for a CI-only partial template; packaging checks them all. */
-function verifyPackagedRoandTemplate(resourcesDir, targets = ROAND_TEMPLATE_TARGETS) {
+// Local --dir smoke builds can use build:roand-template --targets darwin-<host CPU>.
+function packagedTemplateTargets() {
+  if (
+    process.platform === 'darwin' &&
+    process.argv.includes('--dir') &&
+    process.env.ROAN_MAC_DEV === '1' &&
+    process.env.ROAN_DEV_HOST_TEMPLATE === '1' &&
+    !process.env.CI &&
+    !process.env.ROAN_IDE_VERSION &&
+    process.env.ROAN_MAC_RELEASE !== '1'
+  ) {
+    return [`darwin-${process.arch}`]
+  }
+  return ROAND_TEMPLATE_TARGETS
+}
+
+function verifyPackagedRoandTemplate(resourcesDir, targets = packagedTemplateTargets()) {
   const templateDir = join(resourcesDir, 'roand-template')
   const manifest = requireRecord(readManifest(templateDir), 'manifest')
   if (![TEMPLATE_SCHEMA_VERSION, 4, 5, 6].includes(manifest.schemaVersion)) {

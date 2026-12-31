@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS relay_objects(
  expires INTEGER, state TEXT, PRIMARY KEY(mirror,aid));
 """
 LOCKS = [threading.Lock() for _ in range(32)]
-FIELDS = {"begin": {"size", "sha", "mime"}, "parts": {"numbers"}, "finish": {"parts"},
+FIELDS = {"ide_begin": {"size", "sha", "mime"}, "begin": {"size", "sha", "mime"}, "parts": {"numbers"}, "finish": {"parts"},
           "view": set(), "drop": set(), "restore": {"sha", "data"}, "recover": {"sha", "size"}}
 
 
@@ -54,7 +54,8 @@ def deployment(name, mounted):
             and ms.trusted(marker) and marker.samefile(mounted))
     record, current = json.loads(marker.read_text()), json.loads(meta.read_text())
     mid = record["mirror_id"]
-    require(record["name"] == current["name"] == name and record["independent"] is False
+    require(record.get("server_group", "g0") == "g0"
+            and record["name"] == current["name"] == name and record["independent"] is False
             and current["mirror_id"] == mid and site_spec.ID.fullmatch(mid))
     for path in (folder / "s3.env", ms.MOUNTS / mid / "s3.env"):
         try:
@@ -140,7 +141,7 @@ LISTENER_OWNER = 0
 delay_check = asyncio.sleep
 RECONNECT = 60
 STAGES = {"FRAME", "PEER", "UNIT", "MOUNT", "CONFIG", "WRITE", "READ", "DELETE",
-          "BUSY", "BEGIN", "FINISH", "PARTS", "VIEW", "DROP", "RESTORE", "RECOVER", "CHECK",
+          "BUSY", "IDE_BEGIN", "BEGIN", "FINISH", "PARTS", "VIEW", "DROP", "RESTORE", "RECOVER", "CHECK",
           "ORIGIN", "RESTART"}      # the last two: the original storage is gone; send the file again
 status = {"startup": "UNKNOWN", "operation": "UNKNOWN"}
 CUT = {"SOCKET", "LISTENER", "TRANSPORT"}   # nobody answered: main restarts, or runs on the other server
@@ -191,10 +192,21 @@ def exchange(message):
     # A new connection per operation also handles late main startup and restarts.
     stage = "SOCKET"
     try:
+        if ms.remote_hosted():
+            from server import site_link_client
+            stage = "TRANSPORT"
+            reply = site_link_client.client().exchange(dict(op="attachment", message=message), wait=35)
+            if "error" in reply:
+                stage = reply["error"] if reply["error"] in STAGES else "FRAME"
+                raise attach.StorageError("STORAGE_NOT_READY")
+            require(set(reply) == {"result"})
+            if message["op"] not in ("ready", "check", "health"):
+                status["operation"] = "OK"
+            return reply["result"]
         entry = Path(SOCKET).lstat()
         require(stat.S_ISSOCK(entry.st_mode) and entry.st_uid == LISTENER_OWNER and not entry.st_mode & 7)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-            conn.settimeout(35 if message["op"] in ("finish", "restore", "recover", "drop", "begin", "check", "snapshot") else 2)
+            conn.settimeout(35 if message["op"] in ("finish", "restore", "recover", "drop", "begin", "ide_begin", "check", "snapshot") else 2)
             conn.connect(SOCKET)
             stage = "LISTENER"
             check_listener(conn)
@@ -307,6 +319,15 @@ def recover_single(store, key, size, sha, can_upload, ttl=900):
     return {"ready": True}
 
 
+def hosted(app, site, message):
+    """Carry the same fixed operation stages, never exceptions or raw storage responses."""
+    try:
+        return {"result": dispatch(app, (site.name, site.instance), message)}
+    except attach.StorageError as exc:
+        stage = exc.code if exc.code in ("RESTART", "ORIGIN") else message["op"].upper()
+        return {"error": stage if stage in STAGES else "CONFIG"}
+
+
 def dispatch(app, identity, msg):
     from server import storage_health
     name, mid = identity
@@ -330,13 +351,16 @@ def dispatch(app, identity, msg):
     with LOCKS[hash((mid, aid)) % len(LOCKS)]:
         db, moved = app.db, False
         record = db.one("SELECT * FROM relay_objects WHERE mirror=? AND aid=?", mid, aid)
+        if not record and op == "drop" and filename in ("ide-artifact.bin", "ide-skill.bin"):
+            # A mirror reserves capacity before begin. A rejected begin has no object to delete.
+            return {}
         if record:
             require(record["task"] == task)
             if record["state"] == "deleted":
                 require(op == "drop" and record["name"] in (None, filename))
                 return {}
             require(record["name"] == filename)
-        if op in ("begin", "restore", "recover"):
+        if op in ("begin", "ide_begin", "restore", "recover"):
             require(isinstance(msg["sha"], str) and re.fullmatch("[0-9a-f]{64}", msg["sha"]))
             if op == "restore":
                 require(isinstance(msg["data"], str) and len(msg["data"]) <= 700000)
@@ -354,10 +378,14 @@ def dispatch(app, identity, msg):
                         and len(msg["mime"]) <= 100 and re.fullmatch(r"[\w.+-]+/[\w.+-]+", msg["mime"]))
             limits = app.attach_settings()
             require(size <= limits["max_bytes"] and attach.parts_for(size) <= attach.MAX_PARTS)
+            if op == "ide_begin":
+                # Only the mirror ledger knows which IDE files are still shared. Its reaper sends drop.
+                require(not record and filename in ("ide-artifact.bin", "ide-skill.bin")
+                        and msg["mime"] == "application/octet-stream" and size <= 40 * 1024 * 1024)
             if not record:
                 store = app.storage()
                 upload = store.start_multipart(key, msg["mime"]) if op == "begin" and attach.parts_for(size) > 1 else None
-                expires = int(time.time()) + limits["ttl_days"] * 86400
+                expires = 253402300799 if op == "ide_begin" else int(time.time()) + limits["ttl_days"] * 86400
                 db.run("""INSERT INTO relay_objects(mirror,aid,task,name,size,sha,upload,expires,state,store)
                           VALUES(?,?,?,?,?,?,?,?,'uploading',?)""", mid, aid, task, filename, size, msg["sha"], upload,
                        expires, attachment_store.place(store))
@@ -383,7 +411,7 @@ def dispatch(app, identity, msg):
         elif gone and op == "view":
             raise attach.StorageError("ORIGIN")
         store = attachment_store.of(app, record)
-        if op == "begin":
+        if op in ("begin", "ide_begin"):
             if upload:
                 return ({"restarted": True} if moved else {}) | {"deadline": record["expires"], "multipart": True, "part_size": attach.PART_SIZE, "parts": attach.parts_for(size),
                         "expires_in": min(left, 900)}

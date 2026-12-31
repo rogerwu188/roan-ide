@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel
 
-from server import merge_execution as jobs, merge_queue as queue, merge_resume as again
+from server import merge_execution as jobs, merge_fix, merge_queue as queue, merge_resume as again
 from server import project_repositories, project_roles, site_reset
 
 s = None
@@ -100,6 +100,11 @@ def automatic_return(m):
     return pool_return(m) and (m["return_cause"] not in jobs.RETURNS or bool(m.get("renewed")))
 
 
+def again_possible(m):
+    """Returned by the pool for a reason that new code does not cure. The lead can send the same commit off again."""
+    return phase(m) == "returned" and automatic_return(m)
+
+
 def waits(m):
     """This one is in the approver's list 「待处理」: the only definition, for every page and every count."""
     stage = phase(m)
@@ -116,7 +121,7 @@ def phase(m):
                 return "release_failed"
             return "releasing" if m["release_task"] or m["checking"] else "waiting"
         return "merged"
-    if automatic_return(m):
+    if pool_return(m) and m.get("renewed"):     # somebody asked for that very commit again
         return "pending"
     if m["expired_at"]:
         return "expired"
@@ -144,7 +149,9 @@ def summary(m, person):
     return dict(task_id=m["task_id"], commit_sha=m["commit_sha"], phase=stage, can_view=allowed,
                 automating=bool(m["automating"]),
                 can_approve=allowed and stage == "pending", can_retry=allowed and retry,
-                can_renew=allowed and stage == "expired",
+                # A returned one is no request waiting for approval. It can be tried again, or its result filled in.
+                can_renew=allowed and (stage == "expired" or again_possible(m)),
+                can_backfill=allowed and stage == "returned",
                 # what stands beside the button: this commit has failed before, how often and why
                 fail_kind=(m["fail_kind"] or "other").split(":")[0] if m["fail_count"] else None,
                 fail_count=m["fail_count"], tries=m["tries"] or 0,
@@ -153,7 +160,7 @@ def summary(m, person):
                 publish=bool(m["release"]) if m["job_id"] else m["requested"],
                 reason=m["failure"] or (
                     s.project_board.scrub(m["job_error"] or m["note"]) if automatic_return(m) else
-                    m["note"] if stage == "expired" else m["previous_reason"] if stage == "pending" and m["fail_count"] else None))
+                    m["note"] if stage in ("expired", "returned") else m["previous_reason"] if stage == "pending" and m["fail_count"] else None))
 
 
 def queue_positions(rows):
@@ -197,9 +204,9 @@ def annotate(tasks, user):
 PROGRESS = ("approved", "queued", "retrying", "merging", "conflict", "repair", "releasing")
 
 
-def pending(user, activity=None, expired=None):
+def pending(user, activity=None, expired=None, returned=None):
     """What waits for this person's decision. activity: gets what they agreed to and what runs by itself. expired: gets
-    what nobody handled in time, newest first."""
+    what nobody handled in time. returned: gets what was sent back. Neither of the two waits for a decision."""
     person = member(user)
     if not person:
         return []
@@ -207,8 +214,15 @@ def pending(user, activity=None, expired=None):
                        UNION SELECT line_id FROM merge_requests WHERE state='returned' AND resolved_by='算力池'
                        UNION SELECT line_id FROM merge_requests WHERE awaiting_release=1
                        UNION SELECT line_id FROM (SELECT line_id FROM merge_requests WHERE expired_at IS NOT NULL
-                                                  ORDER BY expired_at DESC LIMIT ?))
-                       AND (? OR p.email=?)""", s.merge_expire.SHOWN if expired is not None else 0, person["role"] == "admin", person["email"])
+                                                  ORDER BY expired_at DESC LIMIT ?)
+                       UNION SELECT line_id FROM (SELECT x.line_id FROM merge_requests x
+                                                  JOIN projects a ON a.name=x.project AND a.archived_at IS NULL
+                                                  LEFT JOIN project_leads l ON l.project=x.project
+                                                  WHERE x.state='returned' AND (? OR l.email=?)
+                                                  ORDER BY x.resolved_at DESC LIMIT ?))
+                       AND (? OR p.email=?)""", s.merge_expire.SHOWN if expired is not None else 0,
+                   person["role"] == "admin", person["email"], s.merge_expire.SHOWN if returned is not None else 0,
+                   person["role"] == "admin", person["email"])
     result = []
     reminded = again.waiting_lines(person) if person["role"] == "admin" else ()
     leads = s.project_roles.current_leads()
@@ -224,9 +238,13 @@ def pending(user, activity=None, expired=None):
                                  merge_reviews=[dict(phase=item["phase"], automating=item["automating"],
                                                      tries=item["tries"], ahead=positions.get(m["line_id"]))]))
         full = item | dict(project=m["project"], title=m["title"], submitter=m["submitter"],
-                           since=m["since"] or m["finished_at"], ticket_ids=m["tickets"], expired_at=m["expired_at"])
+                           since=m["since"] or m["finished_at"], ticket_ids=m["tickets"], expired_at=m["expired_at"],
+                           returned_at=m["resolved_at"] if item["phase"] == "returned" else None)
         if item["can_retry"] or item["can_approve"] and (waits(m) or m["line_id"] in reminded):
             result.append(full)
+        elif item["can_backfill"]:
+            if returned is not None:
+                returned.append(full)
         elif item["can_renew"] and expired is not None:
             expired.append(full)
     return sorted(result, key=lambda r: r["since"] or "")
@@ -271,7 +289,8 @@ def already(user, tid, body):
     if body.action in ("return", "close"):
         return None
     m, _ = get(user, tid)
-    if tid != m["task_id"] or body.expected_commit != m["commit_sha"] or phase(m) not in ("pending", "failed", "expired"):
+    if (tid != m["task_id"] or body.expected_commit != m["commit_sha"]
+            or phase(m) not in ("pending", "failed", "expired") and not again_possible(m)):
         return None
     fresh = m["main_checked_at"] and m["main_checked_at"] > s.now(-s.merge_look.FRESH_S)
     if fresh or not s.merge_look.now(m, s.merge_look.AGREE_S)["merged"]:
@@ -291,7 +310,8 @@ def decide(user, tid, body, ticket=None):
         if retry:
             if phase(m) not in ("failed", "release_failed") or body.attempt_id != (m["release_task"] or m["job_id"]):
                 handled(m)
-        elif phase(m) != ("expired" if body.action in ("renew", "close") else "pending"):
+        elif not (phase(m) == ("expired" if body.action in ("renew", "close") else "pending")
+                  or body.action in ("renew", "merge", "publish") and again_possible(m)):
             handled(m)
         if body.action == "publish" and not m["requested"]:
             raise HTTPException(409, {"error_code": "RELEASE_NOT_REQUESTED", "error_msg": "此请求未要求发布"})
@@ -399,10 +419,11 @@ def mount(scheduler):
         with site_reset.display(s.db):
             if not include_activity:
                 return {"items": pending(user)}
-            activity, expired = [], []
-            items = pending(user, activity, expired)
+            activity, expired, returned = [], [], []
+            items = pending(user, activity, expired, returned)
             return {"items": items, "activity": sorted(activity, key=lambda r: r["since"] or "", reverse=True)[:50],
-                    "expired": sorted(expired, key=lambda r: r["expired_at"], reverse=True)}
+                    "expired": sorted(expired, key=lambda r: r["expired_at"], reverse=True),
+                    "returned": sorted(returned, key=lambda r: r["returned_at"] or "", reverse=True)[:s.merge_expire.SHOWN]}
 
     @s.app.get("/v1/merge-requests/{task_id}/approval")
     def detail(task_id: str, user=Depends(s.web_member)):
@@ -413,7 +434,7 @@ def mount(scheduler):
             title=m["title"], submitter=m["submitter"], project=m["project"], report=report,
             main=jobs.main_branch(m["project"]), merged_commit=m["merged_commit"], merged_at=m["merged_at"] or m["resolved_at"],
             tests=json.loads(m["tests"]) if m["tests"] else None,
-            previous=m["note"] or m["previous_reason"], new_commits=bool(m["new_commits"]),
+            previous=m["note"] or m["previous_reason"], failed_tests=merge_fix.failed_tests(m), new_commits=bool(m["new_commits"]),
             handled_by=m["approved_by"] or m["resolved_by"] or m["handler"],
             automatic=bool(jobs.policy(m["project"])["release_steps"])))
 

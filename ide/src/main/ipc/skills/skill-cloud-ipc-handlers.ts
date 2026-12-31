@@ -1,6 +1,5 @@
+import { registerSharingHandlers } from './skill-share-publishing-ipc-handlers'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
-import { app } from 'electron'
 import { z } from 'zod'
 import { SKILL_INSTALL_UPDATE_REQUIRED_MESSAGE } from '../../../shared/skills/capabilities/skill-install-capability'
 import type {
@@ -17,7 +16,6 @@ import {
 import { SkillRemoteInstallCancellation } from '../../skills/runtime-transfer/skill-remote-install-cancellation'
 import { classifySkillCloudInstallTarget } from '../../skills/cloud/skill-cloud-install-target'
 import { assertSkillCloudGrantVersion } from '../../skills/cloud/skill-cloud-grant-version'
-import { SkillSharePreparationService } from '../../skills/sharing/skill-share-preparation'
 import {
   supportsSkillRuntimeBundleInstall,
   supportsSkillRuntimeCancellation,
@@ -34,10 +32,6 @@ import {
   skillCloudPackageVersionInstallSchema,
   skillCloudShareInstallSchema
 } from './skill-cloud-install-ipc-schemas'
-import {
-  skillSharePrepareIpcSchema,
-  skillSharePublishIpcSchema
-} from './skill-share-publishing-ipc-schemas'
 import { getRuntimeEnvironmentRegistryRoot } from '../runtime-environments/catalog/runtime-environment-registry-root'
 
 /** Discovery for Share; `skillDirectories` limits which stopped WSL roots it may read. */
@@ -45,48 +39,6 @@ export type SkillShareDiscover = (
   target?: z.infer<typeof SkillDiscoveryTargetSchema>,
   skillDirectories?: readonly string[]
 ) => Promise<SkillDiscoveryResult>
-
-function registerSharingHandlers(runtime: RoanRuntimeService, discover: SkillShareDiscover): void {
-  const preparations = new SkillSharePreparationService(
-    join(app.getPath('userData'), 'skill-share-preparations'),
-    {
-      findOwnedPackageId: (name, request) => runtime.findOwnedSkillPackageId(name, request),
-      publishVersion: (request) => runtime.publishSkillPackageVersion(request),
-      createShare: (packageId, request) => runtime.createSkillPackageShare(packageId, request)
-    },
-    { installStateDirectory: join(app.getPath('userData'), 'skill-installs') }
-  )
-  handleMainWindowSkillIpc('skills:prepareShare', async (_event, value: unknown) => {
-    const input = skillSharePrepareIpcSchema.parse(value)
-    const result = await discover(input.target, input.skillDirectories)
-    const requested = new Set(input.skillIds)
-    const skills = result.skills.filter((candidate) => requested.has(candidate.id))
-    if (skills.length !== requested.size) {
-      throw new Error('skill-share-source-not-found')
-    }
-    return preparations.prepare({
-      sources: skills.map((skill) => ({ id: skill.name, sourceDirectory: skill.directoryPath })),
-      bundleName: input.bundleName,
-      description:
-        skills.length === 1 ? (skills[0].description ?? '') : `${skills.length} shared skills`,
-      packageId: input.packageId
-    })
-  })
-  handleMainWindowSkillIpc('skills:publishShare', async (event, value: unknown) => {
-    const input = skillSharePublishIpcSchema.parse(value)
-    return preparations.publish(input, (progress) => {
-      if (!event.sender.isDestroyed()) {
-        event.sender.send('skills:shareProgress', progress)
-      }
-    })
-  })
-  handleMainWindowSkillIpc('skills:cancelShare', (_event, id: unknown) => {
-    preparations.cancel(z.string().uuid().parse(id))
-  })
-  handleMainWindowSkillIpc('skills:releaseShare', async (_event, id: unknown) => {
-    await preparations.release(z.string().uuid().parse(id))
-  })
-}
 
 function registerCloudInstallHandlers(runtime: RoanRuntimeService): void {
   const remoteInstallCancellation = new SkillRemoteInstallCancellation()
@@ -143,8 +95,10 @@ function registerCloudInstallHandlers(runtime: RoanRuntimeService): void {
       remoteInstallCancellation.finish(operationId, signal)
     }
   }
-  handleMainWindowSkillIpc('skills:resolveShare', (_event, shareId: unknown) =>
-    runtime.resolveSkillShare(z.string().min(1).max(128).parse(shareId), {})
+  handleMainWindowSkillIpc('skills:resolveShare', (_event, shareId: unknown, origin: unknown) =>
+    runtime.resolveSkillShare(z.string().min(1).max(128).parse(shareId), {
+      apiUrl: z.string().max(2048).optional().parse(origin)
+    })
   )
   handleMainWindowSkillIpc('skills:installShare', async (event, value: unknown) => {
     const parsed = skillCloudShareInstallSchema.parse(value)
@@ -158,6 +112,7 @@ function registerCloudInstallHandlers(runtime: RoanRuntimeService): void {
     }
     const installTarget = await classifySkillCloudInstallTarget(runtime, input)
     const grant = await runtime.createSkillDownloadGrant(input.shareId, {
+      apiUrl: input.origin,
       versionId: input.versionId,
       installTarget
     })
@@ -183,6 +138,7 @@ function registerCloudInstallHandlers(runtime: RoanRuntimeService): void {
     }
     const installTarget = await classifySkillCloudInstallTarget(runtime, input)
     const grant = await runtime.createSkillDownloadGrant(input.shareId, {
+      apiUrl: input.origin,
       versionId: input.versionId,
       installTarget
     })

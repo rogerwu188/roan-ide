@@ -31,50 +31,50 @@ const mail = (from: string, extra: Partial<NewMail> = {}): NewMail => ({
   ...extra
 })
 
-const fromBoss = (from: string) => gmailRuleMatches(rule(['boss@gmail.com']), mail(from), null)
+const fromBoss = (from: string) => gmailRuleMatches(rule(['boss@mail.example.com']), mail(from), null)
 
 describe('Gmail from= rules match the real sender address', () => {
   it('ignores an address written in the display name', () => {
-    expect(fromBoss('"boss@gmail.com" <attacker@gmail.com>')).toBe(false)
-    expect(fromBoss('boss@gmail.com <attacker@gmail.com>')).toBe(false)
-    expect(fromBoss('"Boss, <boss@gmail.com> @ HQ" <attacker@gmail.com>')).toBe(false)
-    expect(fromBoss('"\\"boss@gmail.com\\" <x>" <attacker@gmail.com>')).toBe(false)
-    expect(fromBoss('attacker@gmail.com (boss@gmail.com)')).toBe(false)
-    expect(fromBoss('boss@gmail.com attacker@gmail.com')).toBe(false)
-    expect(fromBoss('<attacker@gmail.com (><boss@gmail.com>)>')).toBe(false)
+    expect(fromBoss('"boss@mail.example.com" <attacker@mail.example.com>')).toBe(false)
+    expect(fromBoss('boss@mail.example.com <attacker@mail.example.com>')).toBe(false)
+    expect(fromBoss('"Boss, <boss@mail.example.com> @ HQ" <attacker@mail.example.com>')).toBe(false)
+    expect(fromBoss('"\\"boss@mail.example.com\\" <x>" <attacker@mail.example.com>')).toBe(false)
+    expect(fromBoss('attacker@mail.example.com (boss@mail.example.com)')).toBe(false)
+    expect(fromBoss('boss@mail.example.com attacker@mail.example.com')).toBe(false)
+    expect(fromBoss('<attacker@mail.example.com (><boss@mail.example.com>)>')).toBe(false)
   })
 
   it('matches the real address with any display name, bare, or uppercase', () => {
-    expect(fromBoss('"Boss, <x@y.com> @ HQ" <boss@gmail.com>')).toBe(true)
-    expect(fromBoss('attacker@gmail.com <boss@gmail.com>')).toBe(true)
-    expect(fromBoss('Boss <boss@gmail.com>')).toBe(true)
-    expect(fromBoss('boss@gmail.com')).toBe(true)
-    expect(fromBoss('BOSS@Gmail.COM')).toBe(true)
-    expect(fromBoss('The Boss <BOSS@GMAIL.COM>')).toBe(true)
-    expect(fromBoss('<boss@gmail.com (Boss, <x@y.com>)>')).toBe(true)
-    expect(fromBoss('boss@gmail.com, (no one)')).toBe(true)
-    expect(gmailRuleMatches(rule(['gmail.com']), mail('"x@acme.com" <boss@gmail.com>'), null)).toBe(
+    expect(fromBoss('"Boss, <x@y.com> @ HQ" <boss@mail.example.com>')).toBe(true)
+    expect(fromBoss('attacker@mail.example.com <boss@mail.example.com>')).toBe(true)
+    expect(fromBoss('Boss <boss@mail.example.com>')).toBe(true)
+    expect(fromBoss('boss@mail.example.com')).toBe(true)
+    expect(fromBoss('BOSS@mail.example.com')).toBe(true)
+    expect(fromBoss('The Boss <BOSS@mail.example.com>')).toBe(true)
+    expect(fromBoss('<boss@mail.example.com (Boss, <x@y.com>)>')).toBe(true)
+    expect(fromBoss('boss@mail.example.com, (no one)')).toBe(true)
+    expect(gmailRuleMatches(rule(['gmail.com']), mail('"x@acme.com" <boss@mail.example.com>'), null)).toBe(
       true
     )
-    expect(gmailRuleMatches(rule(['acme.com']), mail('"x@acme.com" <boss@gmail.com>'), null)).toBe(
+    expect(gmailRuleMatches(rule(['acme.com']), mail('"x@acme.com" <boss@mail.example.com>'), null)).toBe(
       false
     )
   })
 
   // Several From mailboxes have no single real sender for Gmail to verify, so none of them matches.
   it('never matches a From header with several addresses', () => {
-    expect(fromBoss('boss@gmail.com, attacker@gmail.com')).toBe(false)
-    expect(fromBoss('Boss <boss@gmail.com>, Other <other@gmail.com>')).toBe(false)
-    expect(fromBoss('boss@gmail.com, "other"@gmail.com')).toBe(false)
-    expect(fromBoss('boss@gmail.com, <attacker@gmail.com')).toBe(false)
-    expect(fromBoss('boss@gmail.com, "attacker')).toBe(false)
+    expect(fromBoss('boss@mail.example.com, attacker@mail.example.com')).toBe(false)
+    expect(fromBoss('Boss <boss@mail.example.com>, Other <other@mail.example.com>')).toBe(false)
+    expect(fromBoss('boss@mail.example.com, "other"@mail.example.com')).toBe(false)
+    expect(fromBoss('boss@mail.example.com, <attacker@mail.example.com')).toBe(false)
+    expect(fromBoss('boss@mail.example.com, "attacker')).toBe(false)
   })
 
   it('still needs Gmail to verify the sender', () => {
     expect(
       gmailRuleMatches(
-        rule(['boss@gmail.com']),
-        mail('boss@gmail.com', { senderVerified: false }),
+        rule(['boss@mail.example.com']),
+        mail('boss@mail.example.com', { senderVerified: false }),
         null
       )
     ).toBe(false)
@@ -85,7 +85,7 @@ describe('Gmail to= rules match real recipient addresses', () => {
   const toOps = (to: string) =>
     gmailRuleMatches(
       { id: 'on-mail', source: 'gmail', event: 'new_email', to: ['ops@acme.com'] },
-      mail('boss@gmail.com', { to }),
+      mail('boss@mail.example.com', { to }),
       null
     )
 

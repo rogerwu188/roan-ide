@@ -1,15 +1,13 @@
-// The bot half of ROAN IDE Cloud's package routes (/v1/bot-packages, /v1/bot-shares), over the skill
-// request, auth and direct-upload modules. Bot responses are parsed as bot types, never skill ones.
+import { readFile } from 'node:fs/promises'
+import { schedulerOrigin } from '../../../shared/roan/scheduler-url'
+import type { BotAudience } from '../../../shared/bots/bot-share-status'
+import { SKILL_PACKAGE_CONTENT_TYPE } from '../../../shared/skills/packages/skill-package-manifest'
 import { createHash } from 'node:crypto'
 import * as z from 'zod'
 import type {
   SkillCloudOperation,
   SkillCloudOptions
 } from '../../../shared/skills/sharing/skill-cloud-contract'
-import { resolveArtifactCloudApiUrl } from '../../artifacts/artifact-cloud-config'
-import { runSkillCloudOperation } from '../../skills/cloud/skill-cloud-auth'
-import { uploadSkillPackageToSignedPolicy } from '../../skills/cloud/skill-cloud-direct-upload'
-import { skillCloudRequest } from '../../skills/cloud/skill-cloud-request'
 import {
   SKILL_CLOUD_UNCODED_ERROR,
   SkillCloudRequestError
@@ -29,7 +27,11 @@ const BotCloudVersionSchema = z.object({
   /** The transport manifest's botDigest. */
   packageDigest: z.string(),
   archiveSha256: z.string(),
-  compressedBytes: z.number(),
+  compressedBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(40 * 1024 * 1024),
   createdAt: z.string(),
   /** The transport manifest; `displayName` is the bot's own name. */
   manifest: z.looseObject({ displayName: z.string() })
@@ -43,9 +45,13 @@ const BotSharedVersionSchema = BotCloudVersionSchema.extend({
 })
 export type BotSharedVersion = z.infer<typeof BotSharedVersionSchema>
 
+const Members = z.object({ members: z.array(z.object({ id: z.string(), name: z.string() })) })
+
 const BotCloudShareSchema = z.object({
   id: Id,
   url: z.string(),
+  project: z.string(),
+  memberId: z.string().nullable().optional(),
   pinnedVersionId: Id
 })
 export type BotCloudShare = z.infer<typeof BotCloudShareSchema>
@@ -104,23 +110,115 @@ export function botShareCloudRefusal(error: unknown): unknown {
 
 export class BotShareClient {
   constructor(
-    private readonly options: { auth: BotCloudAuth; apiUrl?: string; fetcher?: typeof fetch }
+    private readonly options: {
+      auth: BotCloudAuth
+      apiUrl?: string
+      fetcher?: typeof fetch
+      current?: () => boolean
+    }
   ) {}
 
-  /** Signed in through the active ROAN IDE profile, as skill sharing is. */
-  static forProfile(userDataPath: string, options: SkillCloudOptions = {}): BotShareClient {
+  static forProfile(_userDataPath: string, _options: SkillCloudOptions = {}): BotShareClient {
+    let scope: (() => boolean) | undefined
     return new BotShareClient({
-      apiUrl: options.apiUrl,
-      auth: (operation) => runSkillCloudOperation({ userDataPath, options, operation })
+      current: () => scope?.() === true,
+      auth: async (operation) => {
+        const { siteAccount } = await import('../../roan/site-account')
+        const account = await siteAccount()
+        if (!account || (scope && !scope())) return { status: 'reconnect-required' }
+        scope ??= account.current
+        try {
+          const value = await operation(account.key, account.baseUrl)
+          return account.current() ? { status: 'ok', value } : { status: 'reconnect-required' }
+        } catch (error) {
+          if (isStatus(error, 401)) return { status: 'reconnect-required' }
+          throw error
+        }
+      }
     })
   }
 
-  private request<T>(input: Parameters<typeof skillCloudRequest>[0]): Promise<T> {
-    return skillCloudRequest<T>({ ...input, fetcher: this.options.fetcher }).catch(
-      (error: unknown) => {
-        throw botShareCloudRefusal(error)
-      }
-    )
+  private async signed<T>(operation: (token: string, apiUrl: string) => Promise<T>): Promise<T> {
+    const result = await this.options.auth(operation)
+    if (result.status !== 'ok') throw new Error(BOT_SHARE_ERRORS.signIn)
+    return result.value
+  }
+
+  private async request<T>(input: {
+    apiUrl: string
+    authToken: string
+    path: string
+    method?: string
+    body?: unknown
+    signal?: AbortSignal
+    idempotencyKey?: string
+    sha?: string
+  }): Promise<T> {
+    if (this.options.current && !this.options.current()) throw new Error(BOT_SHARE_ERRORS.reconnect)
+    const { apiUrl, authToken, method, path, body, sha, idempotencyKey } = input
+    const url = new URL(path, apiUrl)
+    if (schedulerOrigin(apiUrl) !== url.origin || !url.pathname.startsWith('/v1/')) {
+      throw new Error('bot-cloud-url-invalid')
+    }
+    const deadline = AbortSignal.timeout(60000)
+    const response = await (this.options.fetcher ?? fetch)(url, {
+      method: method ?? 'GET',
+      redirect: 'error',
+      signal: input.signal ? AbortSignal.any([deadline, input.signal]) : deadline,
+      headers: {
+        Authorization: 'Bearer ' + authToken,
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+        ...(sha
+          ? { 'Content-Type': 'application/gzip', 'X-Archive-Sha256': sha }
+          : body !== undefined
+            ? { 'Content-Type': 'application/json' }
+            : {})
+      },
+      body: sha ? (body as BodyInit) : JSON.stringify(body)
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) {
+      const code = data?.detail?.error_code ?? data?.error_code ?? data?.code
+      throw botShareCloudRefusal(
+        new SkillCloudRequestError(
+          response.status,
+          typeof code === 'string' ? code : SKILL_CLOUD_UNCODED_ERROR,
+          'Bot request failed'
+        )
+      )
+    }
+    return data as T
+  }
+
+  async audience(name: string, selected?: string): Promise<BotAudience> {
+    return this.signed(async (authToken, apiUrl) => {
+      const get = (path: string) => this.request<unknown>({ authToken, apiUrl, path })
+      const found = await get('/v1/bot-packages/by-name/' + id(name)).catch((error: unknown) => {
+        if (isStatus(error, 404)) return null
+        throw error
+      })
+      const existing = found
+        ? z.object({ package: z.object({ project: z.string() }) }).parse(found).package.project
+        : undefined
+      const { projects } = z
+        .object({
+          projects: z.array(
+            z.object({
+              name: z.string(),
+              display_name: z.string().nullable().optional()
+            })
+          )
+        })
+        .parse(await get('/v1/projects'))
+      const project =
+        existing ?? projects.find((row) => row.name === selected)?.name ?? projects[0]?.name ?? ''
+      const { members } = project
+        ? Members.parse(
+            await get('/v1/bot-packages/members?project=' + encodeURIComponent(project))
+          )
+        : { members: [] }
+      return { project, projects, members, locked: !!existing }
+    })
   }
 
   /** The owner's bot package with this name; null when there is none. */
@@ -144,63 +242,28 @@ export class BotShareClient {
    *  version it already made. */
   publishVersion(input: {
     packageId: string
+    project: string
     archivePath: string
     archiveSha256: string
     compressedBytes: number
     signal?: AbortSignal
   }): Promise<SkillCloudOperation<BotCloudVersion>> {
     return this.options.auth(async (token, apiUrl) => {
-      let upload: {
-        upload: {
-          id: string
-          policy: Parameters<typeof uploadSkillPackageToSignedPolicy>[0]['policy']
-        }
+      const bytes = await readFile(input.archivePath)
+      if (
+        !input.project ||
+        bytes.length !== input.compressedBytes ||
+        createHash('sha256').update(bytes).digest('hex') !== input.archiveSha256
+      ) {
+        throw new Error('bot-cloud-archive-mismatch')
       }
-      try {
-        upload = await this.request({
-          apiUrl,
-          authToken: token,
-          path: '/v1/skill-packages/uploads',
-          method: 'POST',
-          body: {
-            expectedArchiveSha256: input.archiveSha256,
-            expectedCompressedBytes: input.compressedBytes
-          },
-          idempotencyKey: createHash('sha256')
-            .update(`${input.packageId}\0${input.archiveSha256}`)
-            .digest('hex'),
-          signal: input.signal
-        })
-      } catch (error) {
-        const existing = await this.request<{ package: { versions: unknown[] } }>({
-          apiUrl,
-          authToken: token,
-          path: `/v1/skill-packages/${id(input.packageId)}`,
-          signal: input.signal
-        }).catch(() => null)
-        const published = (existing?.package.versions ?? [])
-          .map((version) => BotCloudVersionSchema.safeParse(version))
-          .flatMap((parsed) => (parsed.success ? [parsed.data] : []))
-          .find((version) => version.archiveSha256 === input.archiveSha256)
-        if (published) {
-          return published
-        }
-        throw error
-      }
-      await uploadSkillPackageToSignedPolicy({
-        policy: upload.upload.policy,
-        archivePath: input.archivePath,
-        expectedBytes: input.compressedBytes,
-        signal: input.signal,
-        fetcher: this.options.fetcher
-      })
       const finalized = await this.request<{ version: unknown }>({
         apiUrl,
         authToken: token,
-        path: `/v1/skill-packages/uploads/${id(upload.upload.id)}/finalize`,
+        path: '/v1/bot-packages?project=' + encodeURIComponent(input.project),
         method: 'POST',
-        body: {},
-        idempotencyKey: upload.upload.id,
+        sha: input.archiveSha256,
+        body: bytes,
         signal: input.signal
       })
       const version = BotCloudVersionSchema.parse(finalized.version)
@@ -215,7 +278,8 @@ export class BotShareClient {
   canonicalShare(
     packageId: string,
     pinnedVersionId: string,
-    idempotencyKey: string
+    idempotencyKey: string,
+    memberId?: string
   ): Promise<SkillCloudOperation<BotCloudShare & { created: boolean }>> {
     return this.options.auth(async (token, apiUrl) => {
       const result = await this.request<{ share: unknown }>({
@@ -223,10 +287,12 @@ export class BotShareClient {
         authToken: token,
         path: `/v1/bot-packages/${id(packageId)}/shares`,
         method: 'POST',
-        body: { mode: 'canonical', pinnedVersionId },
+        body: { pinnedVersionId, memberId },
         idempotencyKey
       })
-      return BotCloudShareSchema.extend({ created: z.boolean() }).parse(result.share)
+      const share = BotCloudShareSchema.extend({ created: z.boolean() }).parse(result.share)
+      if ((share.memberId ?? undefined) !== memberId) throw new Error('bot-recipient-mismatch')
+      return checkedLink(share, apiUrl)
     })
   }
 
@@ -247,7 +313,7 @@ export class BotShareClient {
           body,
           idempotencyKey
         })
-        return BotCloudShareSchema.parse(result.share)
+        return checkedLink(BotCloudShareSchema.parse(result.share), apiUrl)
       } catch (error) {
         if (isStatus(error, 404)) {
           return null
@@ -280,61 +346,122 @@ export class BotShareClient {
     })
   }
 
-  listShares(): Promise<SkillCloudOperation<BotCloudOwnedShare[]>> {
+  listShares(
+    includeRecipients = false
+  ): Promise<SkillCloudOperation<(BotCloudOwnedShare & { memberName?: string })[]>> {
     return this.options.auth(async (token, apiUrl) => {
       const result = await this.request<{ shares: unknown }>({
         apiUrl,
         authToken: token,
         path: '/v1/bot-shares'
       })
-      return z.array(BotCloudOwnedShareSchema).parse(result.shares)
+      const shares = z
+        .array(BotCloudOwnedShareSchema)
+        .parse(result.shares)
+        .map((share) => checkedLink(share, apiUrl))
+      if (!includeRecipients) return shares
+      const byProject = new Map<string, Map<string, string>>()
+      for (const { memberId, project } of shares) {
+        if (!memberId || byProject.has(project)) continue
+        const members: BotAudience['members'] = await this.request<unknown>({
+          authToken: token,
+          apiUrl,
+          path: '/v1/bot-packages/members?project=' + encodeURIComponent(project)
+        })
+          .then((response) => Members.parse(response).members)
+          .catch(() => [])
+        byProject.set(project, new Map(members.map((member) => [member.id, member.name] as const)))
+      }
+      return shares.map((share) =>
+        share.memberId
+          ? { ...share, memberName: byProject.get(share.project)?.get(share.memberId) }
+          : share
+      )
     })
   }
 
-  /** What a link serves, signed out; moved when it no longer serves `versionId`, null when stopped. */
   async resolveShare(
     shareId: string,
     versionId?: string
   ): Promise<BotSharedVersion | BotShareMoved | null> {
-    const query = versionId ? `?versionId=${id(versionId)}` : ''
-    try {
+    const query = versionId ? '?versionId=' + id(versionId) : ''
+    return this.readLink(async (authToken, apiUrl) => {
       const result = await this.request<{ share: { version: unknown } }>({
-        apiUrl: resolveArtifactCloudApiUrl(this.options.apiUrl),
-        path: `/v1/bot-shares/${id(shareId)}${query}`
+        authToken,
+        apiUrl,
+        path: '/v1/bot-shares/' + id(shareId) + query
       })
       return BotSharedVersionSchema.parse(result.share.version)
+    })
+  }
+
+  private async readLink<T>(
+    operation: (token: string, apiUrl: string) => Promise<T>
+  ): Promise<T | BotShareMoved | null> {
+    try {
+      return await this.signed(operation)
     } catch (error) {
-      if (isStatus(error, 404)) {
-        return null
-      }
-      if (isStatus(error, 409)) {
-        return { moved: true }
-      }
+      if (isStatus(error, 404)) return null
+      if (isStatus(error, 409)) return { moved: true }
       throw error
     }
   }
 
-  /** A short-lived download of exactly `versionId`; moved when the link has gone past it. */
-  async downloadGrant(
-    shareId: string,
-    versionId: string
-  ): Promise<{ grant: unknown; version: BotSharedVersion } | BotShareMoved | null> {
-    try {
-      const result = await this.request<{ grant: unknown; version: unknown }>({
-        apiUrl: resolveArtifactCloudApiUrl(this.options.apiUrl),
-        path: `/v1/bot-shares/${id(shareId)}/download-grants`,
+  async downloadGrant(shareId: string, versionId: string) {
+    return this.readLink(async (authToken, apiUrl) => {
+      const result = await this.request<{
+        grant: { url: string; expiresAt: string }
+        version: unknown
+      }>({
+        authToken,
+        apiUrl,
+        path: '/v1/bot-shares/' + id(shareId) + '/download-grants',
         method: 'POST',
         body: { versionId }
       })
-      return { grant: result.grant, version: BotSharedVersionSchema.parse(result.version) }
-    } catch (error) {
-      if (isStatus(error, 404)) {
-        return null
+      const version = BotSharedVersionSchema.parse(result.version)
+      const url = new URL(result.grant.url, apiUrl)
+      if (
+        version.versionId !== versionId ||
+        url.origin !== apiUrl ||
+        url.username ||
+        url.password ||
+        !/^\/v1\/bot-downloads\/[A-Za-z0-9_-]+$/.test(url.pathname)
+      ) {
+        throw new Error('skill-download-origin-rejected')
       }
-      if (isStatus(error, 409)) {
-        return { moved: true }
+      const fetcher: typeof fetch = async (target, init) => {
+        if (String(target) !== url.href) throw new Error('skill-download-url-rejected')
+        return this.signed(async (key, baseUrl) => {
+          if (apiUrl !== baseUrl || key !== authToken) throw new Error(BOT_SHARE_ERRORS.reconnect)
+          const response = await (this.options.fetcher ?? fetch)(url, {
+            ...init,
+            headers: { Authorization: 'Bearer ' + key },
+            redirect: 'error'
+          })
+          if (response.headers.get('content-type')?.split(';')[0] !== 'application/gzip')
+            return response
+          const headers = new Headers(response.headers)
+          headers.set('content-type', SKILL_PACKAGE_CONTENT_TYPE)
+          return new Response(response.body, { status: response.status, headers })
+        })
       }
-      throw error
-    }
+      return { grant: { ...result.grant, url: url.href }, version, apiUrl, fetcher }
+    })
   }
+}
+
+function checkedLink<T extends { url: string; id: string }>(share: T, apiUrl: string): T {
+  const url = new URL(share.url, apiUrl)
+  if (
+    url.origin !== apiUrl ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !['/v1/bots/share/' + share.id, '/bots/share/' + share.id].includes(url.pathname)
+  ) {
+    throw new Error('bot-cloud-url-invalid')
+  }
+  return { ...share, url: url.href }
 }

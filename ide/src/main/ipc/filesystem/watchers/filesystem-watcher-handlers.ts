@@ -1,4 +1,5 @@
 import { ipcMain } from 'electron'
+import { onLiveFileWrite } from '../../../roan/live/live-file-writes'
 import { watcherLifecycleState } from './filesystem-watcher-lifecycle-state'
 import type * as FilesystemWatcherLocalSubscription from './filesystem-watcher-local-subscription'
 import type { WatchWorktreeResult } from '../../../../shared/file-watch/watch-worktree-result'
@@ -7,6 +8,7 @@ import type { FsChangedPayload } from '../../../../shared/file-watch/filesystem-
 let localSubscriptionModule: typeof FilesystemWatcherLocalSubscription | null = null
 
 export function registerFilesystemWatcherHandlers(): void {
+  onLiveFileWrite((write) => localSubscriptionModule?.deliverLiveFileWrite(write))
   ipcMain.handle(
     'fs:watchWorktree',
     async (

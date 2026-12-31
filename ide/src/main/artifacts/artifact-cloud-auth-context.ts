@@ -1,10 +1,3 @@
-import { createHash } from 'node:crypto'
-import { ensureActiveRoanProfile } from '../roan-profiles/profile-index-store'
-import type { ActiveRoanProfileState } from '../roan-profiles/profile-index-store'
-import {
-  readCloudSession,
-  takeCloudSessionTicket
-} from '../roan-profiles/cloud-session/profile-cloud-session-owner'
 import {
   type ArtifactShareScope,
   captureArtifactShareLifecycle,
@@ -12,146 +5,59 @@ import {
 } from './artifact-share-record-store'
 
 export type ArtifactRateLimitReplay = {
-  /** Takes the operation's one 429 wait-and-replay; false once any of its requests used it. */
   claim: () => boolean
-  /** Run before the delayed replay: the token must still belong to a signed-in, unchanged account. */
   assertCanReplay: () => void
-}
-
-/**
- * One 429 wait-and-replay for a whole artifact operation. Create it before the 401
- * session refresh, which re-runs the operation; a re-run must not earn another wait.
- */
-export type ArtifactRateLimitAllowance = { claim: () => boolean }
-
-export function createArtifactRateLimitAllowance(): ArtifactRateLimitAllowance {
-  let claimed = false
-  return {
-    claim: () => {
-      if (claimed) {
-        return false
-      }
-      claimed = true
-      return true
-    }
-  }
 }
 
 export type ArtifactAuthContext = {
   profileId: string
   scope: ArtifactShareScope
+  intentScope: ArtifactShareScope
   assertCurrent: () => void
-  /** `assertCurrent` plus the session fence a sign-out sets before it awaits remote logout:
-   *  what must hold right before a request goes out after an awaited local write. */
   assertCanSend: () => void
   rateLimitReplay: ArtifactRateLimitReplay
 }
 
-function tokenFingerprint(token: string): string {
-  return createHash('sha256').update(token).digest('hex')
-}
-
-function authContext(
-  active: ActiveRoanProfileState,
-  scope: ArtifactShareScope,
-  userDataPath: string,
-  allowance: ArtifactRateLimitAllowance,
-  expectedCloud?: { userId: string; profileId: string; organizationId: string }
+export function artifactAuthContext(
+  session: {
+    profileId: string
+    owner: string
+    replayOwner: string
+    apiUrl: string
+    assertCurrent(): void
+  },
+  userDataPath: string
 ): ArtifactAuthContext {
-  const lifecycleGeneration = captureArtifactShareLifecycle(active.profile.id, userDataPath)
-  // Sign-in and sign-out advance this before any network wait; token rotation does not.
-  const sessionGeneration = takeCloudSessionTicket(active.profile.id, userDataPath).generation
+  const { profileId, owner, apiUrl } = session
+  const generation = captureArtifactShareLifecycle(profileId, userDataPath)
   const assertCurrent = (): void => {
-    const current = ensureActiveRoanProfile(userDataPath)
-    const cloudCurrent =
-      !expectedCloud ||
-      (current.profile.cloud?.userId === expectedCloud.userId &&
-        current.profile.cloud.cloudProfileId === expectedCloud.profileId &&
-        (current.profile.cloud.activeOrgId ?? '') === expectedCloud.organizationId)
-    if (
-      current.profile.id !== active.profile.id ||
-      !cloudCurrent ||
-      !isArtifactShareLifecycleCurrent(active.profile.id, userDataPath, lifecycleGeneration)
-    ) {
-      throw new Error('The signed-in ROAN IDE account changed while the artifact request was running.')
+    session.assertCurrent()
+    if (!isArtifactShareLifecycleCurrent(profileId, userDataPath, generation)) {
+      throw new Error('Artifact records changed')
     }
   }
-  // Sign-out fences the session generation before awaiting remote logout, and a revoked
-  // session signs out without unlinking, so neither is visible to assertCurrent yet.
-  const sessionEnded = (): boolean =>
-    Boolean(expectedCloud) &&
-    (takeCloudSessionTicket(active.profile.id, userDataPath).generation !== sessionGeneration ||
-      readCloudSession(active.profile.id, userDataPath).status !== 'found')
+  let claimed = false
+  const scope = {
+    cloudUserId: owner,
+    cloudProfileId: profileId,
+    cloudOrganizationId: '',
+    apiOrigin: apiUrl
+  }
   return {
-    profileId: active.profile.id,
+    profileId,
     scope,
+    intentScope: { ...scope, cloudUserId: session.replayOwner },
     assertCurrent,
-    assertCanSend: () => {
-      assertCurrent()
-      if (sessionEnded()) {
-        throw new Error(
-          'The signed-in ROAN IDE account changed while the artifact request was running.'
-        )
-      }
-    },
+    assertCanSend: assertCurrent,
     rateLimitReplay: {
-      claim: allowance.claim,
-      assertCanReplay: () => {
-        assertCurrent()
-        if (sessionEnded()) {
-          throw new Error(
-            'Signed out of ROAN IDE while waiting to retry the artifact request. Sign in and try again.'
-          )
+      claim: () => {
+        if (claimed) {
+          return false
         }
-      }
+        claimed = true
+        return true
+      },
+      assertCanReplay: assertCurrent
     }
   }
-}
-
-export function storedSessionAuthContext(
-  active: ActiveRoanProfileState,
-  apiOrigin: string,
-  userDataPath: string,
-  allowance: ArtifactRateLimitAllowance
-): ArtifactAuthContext {
-  if (!active.profile.cloud) {
-    throw new Error('The active ROAN IDE profile is not linked to a cloud account.')
-  }
-  return authContext(
-    active,
-    {
-      cloudUserId: active.profile.cloud.userId,
-      cloudProfileId: active.profile.cloud.cloudProfileId,
-      cloudOrganizationId: active.profile.cloud.activeOrgId ?? '',
-      apiOrigin
-    },
-    userDataPath,
-    allowance,
-    {
-      userId: active.profile.cloud.userId,
-      profileId: active.profile.cloud.cloudProfileId,
-      organizationId: active.profile.cloud.activeOrgId ?? ''
-    }
-  )
-}
-
-export function explicitTokenAuthContext(
-  active: ActiveRoanProfileState,
-  apiOrigin: string,
-  token: string,
-  userDataPath: string,
-  allowance: ArtifactRateLimitAllowance
-): ArtifactAuthContext {
-  const fingerprint = tokenFingerprint(token)
-  return authContext(
-    active,
-    {
-      cloudUserId: `token:${fingerprint}`,
-      cloudProfileId: `token:${fingerprint}`,
-      cloudOrganizationId: `token:${fingerprint}`,
-      apiOrigin
-    },
-    userDataPath,
-    allowance
-  )
 }

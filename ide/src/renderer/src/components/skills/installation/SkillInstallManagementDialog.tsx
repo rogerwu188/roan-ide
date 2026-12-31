@@ -1,3 +1,5 @@
+import { runSharingAction } from '@/components/roan/sharing-auth'
+import { useRoanUi } from '@/components/roan/roan-ui-state'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from '@/components/ui/dialog'
 import { useAppStore } from '@/store/index'
@@ -28,6 +30,7 @@ export function SkillInstallManagementDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }): React.JSX.Element {
+  const { loginOpen } = useRoanUi()
   const t = useTranslate()
   const copy = skillInstallManagementCopy(t)
   const runtimeEnvironments = useAppStoreKey('runtimeEnvironments')
@@ -109,7 +112,7 @@ export function SkillInstallManagementDialog({
     setBundleResult(null)
     setConfirmRemove(false)
     try {
-      const operation = await window.api.skills.getPackage(group.packageId)
+      const operation = await runSharingAction(() => window.api.skills.getPackage(group.packageId))
       if (generation !== detailGeneration.current) {
         return
       }
@@ -118,7 +121,7 @@ export function SkillInstallManagementDialog({
           operation.status === 'reconnect-required'
             ? t(
                 'auto.components.skills.install.reconnectForVersionHistory',
-                'Reconnect your ROAN IDE account to load version history.'
+                'Sign in to ROAN OS to load version history.'
               )
             : operation.message
         )
@@ -180,29 +183,31 @@ export function SkillInstallManagementDialog({
           )
           return
         }
-        const operation = await window.api.skills.installBundlePackageVersion({
-          packageId: selected.packageId,
-          versionId,
-          operationId,
-          ...(environmentId === 'local' ? {} : { environmentId }),
-          selectedSkillIds: selectedSkills.map((skill) => skill.id),
-          ...(selectedInstall.providers ? { providers: selectedInstall.providers } : {}),
-          destination: selected.destination,
-          ...(discardLocal
-            ? {
-                conflictDecisions: selectedSkills.map((skill) => ({
-                  skillId: skill.id,
-                  resolution: 'replace-and-discard-local' as const
-                }))
-              }
-            : {})
-        })
+        const operation = await runSharingAction(() =>
+          window.api.skills.installBundlePackageVersion({
+            packageId: selected.packageId,
+            versionId,
+            operationId,
+            ...(environmentId === 'local' ? {} : { environmentId }),
+            selectedSkillIds: selectedSkills.map((skill) => skill.id),
+            ...(selectedInstall.providers ? { providers: selectedInstall.providers } : {}),
+            destination: selected.destination,
+            ...(discardLocal
+              ? {
+                  conflictDecisions: selectedSkills.map((skill) => ({
+                    skillId: skill.id,
+                    resolution: 'replace-and-discard-local' as const
+                  }))
+                }
+              : {})
+          })
+        )
         if (operation.status !== 'ok') {
           setError(
             operation.status === 'reconnect-required'
               ? t(
                   'auto.components.skills.install.reconnectBeforeVersionChange',
-                  'Reconnect your ROAN IDE account before changing versions.'
+                  'Sign in to ROAN OS to change versions.'
                 )
               : operation.message
           )
@@ -217,21 +222,23 @@ export function SkillInstallManagementDialog({
         }
         return
       }
-      const operation = await window.api.skills.installPackageVersion({
-        packageId: selected.packageId,
-        versionId,
-        operationId,
-        ...(environmentId === 'local' ? {} : { environmentId }),
-        destination: selected.destination,
-        ...(selectedInstall.providers ? { providers: selectedInstall.providers } : {}),
-        ...(discardLocal ? { conflictResolution: 'replace-and-discard-local' } : {})
-      })
+      const operation = await runSharingAction(() =>
+        window.api.skills.installPackageVersion({
+          packageId: selected.packageId,
+          versionId,
+          operationId,
+          ...(environmentId === 'local' ? {} : { environmentId }),
+          destination: selected.destination,
+          ...(selectedInstall.providers ? { providers: selectedInstall.providers } : {}),
+          ...(discardLocal ? { conflictResolution: 'replace-and-discard-local' } : {})
+        })
+      )
       if (operation.status !== 'ok') {
         setError(
           operation.status === 'reconnect-required'
             ? t(
                 'auto.components.skills.install.reconnectBeforeVersionChange',
-                'Reconnect your ROAN IDE account before changing versions.'
+                'Sign in to ROAN OS to change versions.'
               )
             : operation.message
         )
@@ -316,7 +323,10 @@ export function SkillInstallManagementDialog({
     } catch (cause) {
       console.warn('[skills] managed removal failed:', cause)
       setError(
-        t('auto.components.skills.install.removeFailed', 'ROAN IDE could not safely remove this skill.')
+        t(
+          'auto.components.skills.install.removeFailed',
+          'ROAN IDE could not safely remove this skill.'
+        )
       )
     } finally {
       setBusy(false)
@@ -335,7 +345,7 @@ export function SkillInstallManagementDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && !busy && close()}>
+    <Dialog open={open && !loginOpen} onOpenChange={(next) => !next && !busy && close()}>
       <SkillInstallManagementDialogContent
         bundleResult={bundleResult}
         busy={busy}

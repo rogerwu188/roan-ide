@@ -1,3 +1,7 @@
+import {
+  isEmptyWorktreeChat,
+  forgetEmptyWorktreeChat
+} from './structured-agent-session-read-owner-registry'
 import { STRUCTURED_AGENT_SESSION_CLIENT_COALESCE_MS } from '../../../../../../../shared/agent-session/view/live-read/structured-agent-session-coalescer'
 import { markDocumentHeldDrawn } from './document-viewer-visibility'
 import type { AgentProviderSessionMetadata } from '../../../../../../../shared/agent-session/lifecycle/agent-session-resume'
@@ -171,6 +175,31 @@ export function createReadOwnerStaging({
     armStageTimer(CATCHUP_STAGE_CAP_MS)
   }
   const apply: typeof store.apply = (action) => {
+    // A host can have no history record yet for a tab that has never sent a message.
+    if (isEmptyWorktreeChat(sessionId)) {
+      const snapshot = store.getWorkingSnapshot()
+      const { state } = snapshot
+      if (
+        state.hasOlder ||
+        state.latestTurn ||
+        state.working ||
+        state.submissions.length ||
+        state.queuedMessages?.length ||
+        state.items.some((item) => item.body.kind !== 'status')
+      ) {
+        forgetEmptyWorktreeChat(sessionId)
+      } else if (
+        action.type === 'error' &&
+        action.refusal?.code === 'agent_session_identity_required' &&
+        action.refusal.details?.reason === 'recordMissing'
+      ) {
+        store.setSnapshot({
+          ...snapshot,
+          state: { ...state, status: 'ready', error: undefined, readRefusal: undefined }
+        })
+        return
+      }
+    }
     store.apply(action)
     if (store.isStaging() && !stageCurrentSeen && store.getWorkingSnapshot().current) {
       stageCurrentSeen = true
@@ -185,5 +214,9 @@ export function createReadOwnerStaging({
       }
     }
   }
-  return { beginStaging, releaseStaging, apply }
+  const beginSend = (): void => {
+    forgetEmptyWorktreeChat(sessionId)
+    releaseStaging(true)
+  }
+  return { beginStaging, releaseStaging, beginSend, apply }
 }

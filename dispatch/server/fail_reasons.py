@@ -100,6 +100,9 @@ TABLE = {
     "PUSH_LEASE_LOST": ("推送前任务已被收回", "请核对任务分支后提交后续任务"),
     "LOCAL_CHANGES_INVALID": ("本地改动无法应用", "请重新上传本地改动后提交任务"),
     "LOCAL_SNAPSHOT_INVALID": ("本地项目文件无效", "请重新上传后提交任务"),
+    "WORKSPACE_INVALID": ("本地项目文件无效", "请重新上传后提交任务"),
+    "WORKSPACE_PREREQUISITE": ("本地项目缺少历史提交", "请让 bundle 自带全部历史后重新提交"),
+    "WORKSPACE_EXPIRED": ("本地项目文件已过保留期", "请重新上传后提交任务"),
     **{code: ("终端的 Git 版本过低", "请升级 Git，或更换机器后重新提交")
        for code in ("SPARSE_UNSUPPORTED", "REPO_FILTER_UNSUPPORTED", "UNSUPPORTED_CHECKOUT")},
     **{code: ("终端沙箱不可用", MACHINE) for code in (

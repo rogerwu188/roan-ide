@@ -1,3 +1,5 @@
+import { getRoanAccountSettingsSearchEntries } from '@/components/settings/accounts/roan/roan-account-settings-search'
+import { getMobileSettingsPaneSearchEntries } from '@/components/settings/mobile/mobile-settings-search'
 import { LinearIcon } from '@/components/icons/LinearIcon'
 import { getAccountsPaneSearchEntries } from '@/components/settings/accounts/accounts-search'
 import { getAgentsPaneSearchEntries } from '@/components/settings/agents/agents-search'
@@ -18,6 +20,8 @@ import {
   Blocks,
   Bot,
   BrushCleaning,
+  CircleUserRound,
+  Smartphone,
   Mic,
   MousePointerClick,
   Network,
@@ -154,6 +158,21 @@ export function buildSetupSettingsSections(
 ): SettingsNavSection[] {
   const showDesktopOnlySettings = !isWebClient
   return [
+    ...(showDesktopOnlySettings
+      ? [
+          {
+            id: 'roan-account',
+            title: t('auto.components.settings.roanAccount.title', 'ROAN IDE Account'),
+            description: t(
+              'sitePages.description',
+              'Manage your account, organization, members and usage on ROAN OS.'
+            ),
+            icon: CircleUserRound,
+            searchEntries: getRoanAccountSettingsSearchEntries(),
+            group: 'setup'
+          }
+        ]
+      : []),
     {
       id: 'setup-guide',
       title: t('auto.hooks.useSettingsNavigationMetadata.ded9e9032f', 'Onboarding checklist'),
@@ -221,5 +240,17 @@ export function buildSetupSettingsSections(
       searchEntries: getIntegrationsPaneSearchEntries(),
       group: 'setup'
     },
+    ...(showDesktopOnlySettings
+      ? [
+          {
+            id: 'mobile',
+            title: t('auto.components.settings.Settings.c40dadaac8', 'Mobile'),
+            description: t('phoneChat.title', 'Continue on your phone'),
+            icon: Smartphone,
+            searchEntries: getMobileSettingsPaneSearchEntries(),
+            group: 'setup'
+          }
+        ]
+      : [])
   ]
 }

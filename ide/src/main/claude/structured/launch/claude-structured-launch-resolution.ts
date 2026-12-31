@@ -1,3 +1,4 @@
+import { poolAcquisition } from '../../../roan/live/live-source'
 import { claudeBotSessionOptions } from './claude-bot-session-options'
 import { withSessionMcpToolsEnv } from '../../../mcp-servers/session-mcp-tools'
 import {
@@ -55,10 +56,7 @@ import type {
   ClaudeStructuredSdkOptions
 } from './claude-structured-launch-types'
 
-export type {
-  ClaudeStructuredLaunch,
-  ClaudeStructuredSdkOptions
-} from './claude-structured-launch-types'
+export type { ClaudeStructuredLaunch, ClaudeStructuredSdkOptions }
 
 export const CLAUDE_SESSION_STATE_EVENTS_ENV = 'CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS'
 
@@ -118,7 +116,8 @@ export function claudeStructuredLaunchPart(
 ): StructuredAgentLaunchPartResolver<ClaudeStructuredLaunch> {
   return async (basis, identity) => {
     const { record } = basis
-    const keptAccountHome = keptClaudeAgentAccountHome(record)
+    const access = poolAcquisition('claude')
+    const keptAccountHome = access ? null : keptClaudeAgentAccountHome(record)
     const accountHome = keptAccountHome ?? requireLegacyAgentSessionAccountHome(record.accountHome)
     const router = getClaudeProfileRouter()
     const active = activeProviderContext(record)
@@ -142,6 +141,19 @@ export function claudeStructuredLaunchPart(
           )
     const continuesChain = head?.nativeId === providerSessionId
     const cwd = await basis.launchDirectory()
+    if (access) {
+      const { poolLaunch } = await import('./claude-pool-launch')
+      return poolLaunch(
+        basis,
+        access,
+        cwd,
+        accountHome.path,
+        providerSessionId,
+        head,
+        fork,
+        CLAUDE_STRUCTURED_BASE_OPTIONS
+      )
+    }
     const envDeps: ClaudeEnvDeps & Pick<ClaudeStructuredLaunchPartDeps, 'resolveAuthPolicy'> = {
       ...(deps.resolveCommand ? { resolveCommand: deps.resolveCommand } : {}),
       resolveEnv: () => basis.launchEnv(),

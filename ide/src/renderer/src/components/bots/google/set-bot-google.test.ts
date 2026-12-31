@@ -24,7 +24,7 @@ vi.mock('@/runtime/rpc/calls/runtime-rpc-call', () => ({
     return method === 'google.status'
       ? {
           client: null,
-          accounts: [{ email: 'Me@Work.com' }, { email: 'me@gmail.com' }],
+          accounts: [{ email: 'Me@Work.com' }, { email: 'me@mail.example.com' }],
           bots: []
         }
       : {}
@@ -40,12 +40,12 @@ beforeEach(() => {
 
 describe('setBotGoogle', () => {
   it('sends an older host plain on when every account there is chosen', async () => {
-    await setBotGoogle(bot('old'), true, { accounts: ['me@work.com', 'me@gmail.com'] })
+    await setBotGoogle(bot('old'), true, { accounts: ['me@work.com', 'me@mail.example.com'] })
     expect(sets()).toEqual([{ botId: 'scout', on: true, allAccounts: true }])
   })
 
   it('refuses a subset on an older host, sending it nothing', async () => {
-    const saving = setBotGoogle(bot('old'), true, { accounts: ['me@gmail.com'] })
+    const saving = setBotGoogle(bot('old'), true, { accounts: ['me@mail.example.com'] })
     const error = await saving.catch((caught: unknown) => caught)
     expect(botErrorMessage(error)).toMatch(/^Update ROAN IDE on .+ to choose accounts\.$/)
     expect(sets()).toEqual([])
@@ -53,22 +53,22 @@ describe('setBotGoogle', () => {
 
   it('refuses an older host when an account the owner saw unticked signed out before Save', async () => {
     const saving = setBotGoogle(bot('old'), true, {
-      accounts: ['me@work.com', 'me@gmail.com'],
-      shownAccounts: ['me@work.com', 'me@gmail.com', 'me@home.com']
+      accounts: ['me@work.com', 'me@mail.example.com'],
+      shownAccounts: ['me@work.com', 'me@mail.example.com', 'me@home.com']
     })
     await expect(saving).rejects.toThrow('to choose accounts')
     expect(sets()).toEqual([])
   })
 
   it('sends the list to a host that keeps it', async () => {
-    const basedOn = { on: true, accounts: ['me@work.com', 'me@gmail.com'] }
+    const basedOn = { on: true, accounts: ['me@work.com', 'me@mail.example.com'] }
     await setBotGoogle(bot('new'), true, {
-      accounts: ['me@gmail.com'],
+      accounts: ['me@mail.example.com'],
       confirmedAskers: [],
       basedOn
     })
     expect(sets()).toEqual([
-      { botId: 'scout', on: true, accounts: ['me@gmail.com'], confirmedAskers: [], basedOn }
+      { botId: 'scout', on: true, accounts: ['me@mail.example.com'], confirmedAskers: [], basedOn }
     ])
   })
 })

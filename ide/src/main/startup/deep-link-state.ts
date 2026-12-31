@@ -1,3 +1,4 @@
+import { serviceSite } from '../roan/roan-service-site'
 import {
   formatBotAccessRequestDeepLink,
   formatBotDeepLink,
@@ -35,12 +36,17 @@ function deepLinkOf(value: string): DeepLink | null {
   if (connector) {
     return { kind: 'connector-link', link: connector }
   }
-  const botShareId = botShareIdFromArguments([value])
+  const site = serviceSite().baseUrl
+  const botShareId = botShareIdFromArguments([value], site)
   if (botShareId) {
     return { kind: 'bot-share', shareId: botShareId }
   }
-  const shareId = skillShareIdFromArguments([value])
-  return shareId ? { kind: 'skill-share', shareId } : null
+  const shareId = skillShareIdFromArguments([value], site)
+  if (!shareId) {
+    return null
+  }
+  // An HTTPS launch names a particular server. An ID-only roan: launch uses the login site.
+  return { kind: 'skill-share', shareId: value.startsWith('https:') ? value : shareId }
 }
 
 /** Holds the latest link of each kind until the renderer pulls it. */
@@ -133,7 +139,9 @@ export class DeepLinkState {
     const accessRequest = this.consumeAccessRequest()
     const botShareId = this.consumeBotShare()
     return [
-      ...(shareId ? [`roan://skills/share/${shareId}`] : []),
+      ...(shareId
+        ? [shareId.startsWith('https:') ? shareId : `roan://skills/share/${shareId}`]
+        : []),
       ...(bot ? [formatBotDeepLink(bot)] : []),
       ...connectorLinks.map(formatConnectorLinkDeepLink),
       ...(accessRequest ? [formatBotAccessRequestDeepLink(accessRequest)] : []),

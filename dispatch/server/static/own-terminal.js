@@ -191,12 +191,12 @@ const ownTerminal = (() => {
       mineTitle.textContent = t("pool");
       mineBody.replaceChildren(line(el("h2", {}, t("mine")), hint(capacity(d))),
         ...(rows.length ? rows.map(status) : [hint(t(d.pending ? "pending" : "missing"))]),
-        line(el("a", {href:"#connect"}, t(d.host ? "login" : "connect"))));
+        line(el("a", {href:"#connect"}, t(isCloudHost(d.host) ? "mine" : d.host ? "login" : "connect"))));
     }
     const full = d.limit != null && d.used >= d.limit;
     const self = rows.find(m => m.host === d.host);
     if (self || full || d.pending) command = null;
-    const action = self ? button(t("login"), e => openAiAccount({host:d.host, lockHost:true, source:"workbench", opener:e.currentTarget}))
+    const action = self ? !isCloudHost(d.host) && button(t("login"), e => openAiAccount({host:d.host, lockHost:true, source:"workbench", opener:e.currentTarget}))
       : !full && !d.pending && !command && button(t("connect"), () => write("/enroll"), true);
     connect.replaceChildren(line(el("h2", {}, t("mine")), hint(capacity(d)), action),
       ...rows.map(status), el("p", {}, d.mode === "preparing" ? t("stillShared") : t("privacy")));

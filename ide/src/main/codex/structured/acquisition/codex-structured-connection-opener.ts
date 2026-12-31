@@ -45,13 +45,25 @@ export async function prepareCodexConnection(
   attempt: { readonly cancelled: boolean }
 ) {
   const launch = withLaunchModel(resolved, input.options)
-  const open = codexConnectionOpener(deps, input.identity.sessionId, launch, {
-    attempt,
-    signal: input.signal
-  })
+  const open = launch.live
+    ? spawnCodexAppServerConnection
+    : codexConnectionOpener(deps, input.identity.sessionId, launch, {
+        attempt,
+        signal: input.signal
+      })
   const connect = async (handlers: Parameters<CodexConnectionOpen>[1]) => {
     const connection = await open(
       {
+        ...(launch.live
+          ? {
+              live: {
+                ...launch.live,
+                instructions: launch.developerInstructions,
+                model: launch.model,
+                effort: input.options?.effort ?? launch.live.effort
+              }
+            }
+          : {}),
         command: launch.command,
         args: launch.args,
         cwd: launch.cwd,

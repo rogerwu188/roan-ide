@@ -1,3 +1,4 @@
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
 import { translate } from '@/i18n/i18n'
 import { structuredAgentLabel } from '@/lib/agent-session/launch/structured-agent-session-launch-label'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
@@ -59,8 +60,15 @@ export function useNativeChatInstallSlot(
   const ownLogin = useStructuredAgentSessionOwnLogin(props.sessionId, props.target)
   const installAgent = harnessSwitch?.pendingSwitch?.agent ?? props.agent
   const agentLabel = structuredAgentLabel(installAgent)
-  const observation = useManagedRuntimeInstall(props.target, installAgent, props.isVisible)
-  const slot = nativeChatInstallSlotState(observation, layout)
+  const { status } = useRoanAuth()
+  const pool = Boolean(
+    window.api?.roan &&
+    props.target.kind === 'local' &&
+    (installAgent === 'claude' || installAgent === 'codex') &&
+    !status?.localExecutionEnabled
+  )
+  const observation = useManagedRuntimeInstall(props.target, installAgent, props.isVisible && !pool)
+  const slot = pool ? NONE : nativeChatInstallSlotState(observation, layout)
   // The chat's own Antigravity keeps its auth chip and recovery rows while another agent is picked.
   const antigravity =
     (props.agent === 'antigravity' || installAgent === 'antigravity') && props.isVisible

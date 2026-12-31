@@ -19,7 +19,11 @@ from server import base_refs, merge_execution, merge_landed, project_repositorie
 
 INTERVAL = 1800
 LOOK_S = 180                # in between: only the repositories whose main has moved
-RETURNED_S = 30 * 86400     # how long a returned request is still looked at
+RETURNED_S = 30 * 86400     # how long a returned request is still looked at whenever main moves. Older: full passes
+# The pool gave it back, or the lead answered the message that asked for it: the same content in main settles it too.
+# Any other returned request was turned down by a person. Then only the commit itself in main proves that it went in.
+ANSWERED = """(m.resolved_by='算力池' OR EXISTS(SELECT 1 FROM merge_inbox_links l WHERE l.line_id=m.line_id
+              AND l.requested_commit=m.commit_sha AND l.resolved_task=m.task_id AND l.outcome_state='returned'))"""
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 
 
@@ -74,15 +78,13 @@ def reconcile(s, moved=False):
     last = count = 0
     tips = {} if moved else None
     while not s.shutting_down():
-        rows = s.db.all("""SELECT m.rowid AS cursor,m.* FROM merge_requests m JOIN projects p ON p.name=m.project
+        rows = s.db.all(f"""SELECT m.rowid AS cursor,m.state='returned' AND NOT (m.resolved_at>=? AND {ANSWERED})
+                           AS ancestor_only,m.* FROM merge_requests m JOIN projects p ON p.name=m.project
                            WHERE m.rowid>? AND p.archived_at IS NULL AND m.repo IS NOT NULL AND (m.state='pending'
                            OR m.state='void' AND m.expired_at>=?
-                           OR m.state='returned' AND m.resolved_by='算力池' AND m.main_tried_at IS NULL
-                           OR m.state='returned' AND m.resolved_at>=? AND (m.resolved_by='算力池'
-                             OR EXISTS(SELECT 1 FROM merge_inbox_links l
-                             WHERE l.line_id=m.line_id AND l.requested_commit=m.commit_sha
-                             AND l.resolved_task=m.task_id AND l.outcome_state='returned')))
-                           ORDER BY m.rowid LIMIT 64""", last, s.now(-RETURNED_S), s.now(-RETURNED_S))
+                           OR m.state='returned' AND (? OR m.main_tried_at IS NULL OR m.resolved_at>=?))
+                           ORDER BY m.rowid LIMIT 64""", s.now(-RETURNED_S), last, s.now(-RETURNED_S), not moved,
+                        s.now(-RETURNED_S))
         if not rows:
             break
         last = rows[-1]["cursor"]
@@ -132,7 +134,16 @@ def ask(s, project, repo, main, rows, moved):
 
 
 def _record(s, old, main, commit, how, at=None):
-    """Close it as merged, unless it changed since it was read."""
+    """Close it as merged, unless it changed since it was read. One request that cannot be closed is reported and
+    does not keep the others waiting."""
+    try:
+        return _close(s, old, main, commit, how, at)
+    except Exception as exc:
+        print(f"merge reconciliation: {old['task_id']}: {type(exc).__name__}: {exc}", flush=True)
+        return False
+
+
+def _close(s, old, main, commit, how, at):
     project, repo = old["project"], old["repo"]
     with s.db.conn.transaction():
         current = s.db.one("""SELECT * FROM merge_requests WHERE state=? AND line_id=?
@@ -146,10 +157,11 @@ def _record(s, old, main, commit, how, at=None):
 
 
 def from_release(s):
-    """Requests whose commit is in the running release, and so in main. Closed before a worker takes them."""
-    rows = s.db.all("""SELECT m.* FROM merge_requests m INDEXED BY merge_requests_pending
-                       JOIN merge_policy p ON p.project=m.project AND COALESCE(p.release_check_url,'')!=''
-                       WHERE m.state='pending' AND m.repo IS NOT NULL""")
+    """Requests whose commit is in the running release, and so in main. Closed before a worker takes them. Returned
+    ones are corrected."""
+    rows = s.db.all("""SELECT m.* FROM merge_policy p JOIN merge_requests m ON m.project=p.project
+                       WHERE COALESCE(p.release_check_url,'')!='' AND m.state IN ('pending','returned')
+                       AND m.repo IS NOT NULL""")
     parents = releases.history(s.selected_release_root()) if rows else {}
     online = s.current_release_info()["commit"] if parents else None
     if online not in parents:

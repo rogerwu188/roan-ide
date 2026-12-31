@@ -166,7 +166,7 @@ def test_disk_receipt_owners_and_recovery(runtime, monkeypatch):
             assert ok["task_id"] == low["task_id"]
         # the unhandled 告急 tickets are closed with 「已恢复」 instead of a second ticket each
         assert not [t for t in notices() if "恢复" in t["title"]]
-        assert {t["target"] for t in notices() if t["status"] == "succeeded" and "已恢复" in t["result"]} ==\
+        assert {t["target"] for t in notices() if t["status"] == "succeeded" and "已恢复" in t["result"]} == \
             {"Operations", "desk", "direct"}
     finally:
         reopened.conn.close()

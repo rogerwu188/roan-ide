@@ -1,11 +1,29 @@
-const SHARE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
-const PRODUCTION_HOSTS = new Set(['app.ide.roan.example.com', 'share.ide.roan.example.com', 'agents.roan.example.com'])
+import { ROAN_DEFAULT_SCHEDULER_URL, schedulerOrigin } from '../../roan/scheduler-url'
 
-/** A link's share id: a bare id, `roan://<kind>/share/<id>`, or an ROAN IDE share page's https URL. */
-function parseShareId(value: string, kind: 'skills' | 'bots'): string | null {
+const SHARE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
+
+export function trustedSharingSite(candidate: string, activeSite: string): string | null {
+  const origin = schedulerOrigin(candidate)
+  if (!origin) {
+    return null
+  }
+  return origin === schedulerOrigin(activeSite) ? origin : null
+}
+
+export type SkillShareLink = { id: string; origin: string }
+
+function parseShareLink(
+  value: string,
+  kind: 'skills' | 'bots',
+  activeSite: string
+): SkillShareLink | null {
   const trimmed = value.trim()
+  const current = schedulerOrigin(activeSite)
+  if (!current) {
+    return null
+  }
   if (SHARE_ID_PATTERN.test(trimmed)) {
-    return trimmed
+    return { id: trimmed, origin: current }
   }
   let url: URL
   try {
@@ -13,37 +31,54 @@ function parseShareId(value: string, kind: 'skills' | 'bots'): string | null {
   } catch {
     return null
   }
-  const path = new RegExp(`^/?${kind}/share/([A-Za-z0-9_-]{1,128})/?$`)
-  if (url.protocol === 'roan:') {
-    return `${url.host}${url.pathname}`.match(path)?.[1] ?? null
-  }
-  const developmentHost = url.hostname === 'localhost' || url.hostname === '127.0.0.1'
-  if (url.protocol !== 'https:' && !(developmentHost && url.protocol === 'http:')) {
+  if (url.username || url.password || url.hash || url.search || trimmed.includes('\\')) {
     return null
   }
-  if (!PRODUCTION_HOSTS.has(url.hostname) && !developmentHost) {
+  const deep = url.protocol === 'roan:'
+  if (deep && url.host !== kind) {
     return null
   }
-  return url.pathname.match(path)?.[1] ?? null
+  const origin = deep ? current : trustedSharingSite(url.origin, current)
+  if (!origin || (!deep && url.protocol !== 'https:' && url.protocol !== 'http:')) {
+    return null
+  }
+  const path = deep ? url.pathname : url.pathname.slice(kind.length + 1)
+  if (!deep && !url.pathname.startsWith(`/${kind}/`)) {
+    return null
+  }
+  const id = path.match(/^\/share\/([A-Za-z0-9_-]{1,128})\/?$/)?.[1]
+  return id ? { id, origin } : null
 }
 
-export const parseSkillShareId = (value: string): string | null => parseShareId(value, 'skills')
+export const parseSkillShareLink = (value: string, activeSite = ROAN_DEFAULT_SCHEDULER_URL) =>
+  parseShareLink(value, 'skills', activeSite)
+export const parseSkillShareId = (value: string, activeSite = ROAN_DEFAULT_SCHEDULER_URL) =>
+  parseSkillShareLink(value, activeSite)?.id ?? null
+export const parseBotShareId = (value: string, activeSite = ROAN_DEFAULT_SCHEDULER_URL) =>
+  parseShareLink(value, 'bots', activeSite)?.id ?? null
 
-export const parseBotShareId = (value: string): string | null => parseShareId(value, 'bots')
-
-/** The share id of a launch argument that is a link, never a bare id. */
-function shareIdFromArguments(argv: readonly string[], kind: 'skills' | 'bots'): string | null {
+function shareIdFromArguments(
+  argv: readonly string[],
+  kind: 'skills' | 'bots',
+  activeSite: string
+): string | null {
   for (const value of argv) {
-    const id = parseShareId(value, kind)
-    if (id && (value.includes(`/${kind}/share/`) || value.startsWith('roan:'))) {
-      return id
+    if (!value.startsWith('roan:') && !value.startsWith('https:')) {
+      continue
+    }
+    const link = parseShareLink(value, kind, activeSite)
+    if (link) {
+      return link.id
     }
   }
   return null
 }
 
-export const skillShareIdFromArguments = (argv: readonly string[]): string | null =>
-  shareIdFromArguments(argv, 'skills')
-
-export const botShareIdFromArguments = (argv: readonly string[]): string | null =>
-  shareIdFromArguments(argv, 'bots')
+export const skillShareIdFromArguments = (
+  argv: readonly string[],
+  activeSite = ROAN_DEFAULT_SCHEDULER_URL
+) => shareIdFromArguments(argv, 'skills', activeSite)
+export const botShareIdFromArguments = (
+  argv: readonly string[],
+  activeSite = ROAN_DEFAULT_SCHEDULER_URL
+) => shareIdFromArguments(argv, 'bots', activeSite)

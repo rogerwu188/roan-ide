@@ -1,3 +1,4 @@
+import { roanSitePage } from '@/components/roan/roan-auth-state'
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { CircleHelp } from 'lucide-react'
@@ -12,7 +13,6 @@ import {
   isOldRoandManualUpdate
 } from './RemoteServerUpdateStatus'
 
-const MANUAL_UPDATE_STEPS_URL = 'https://agents.roan.example.com/v1/ide/downloads'
 // Lets the pointer cross the gap from the icon into the help without closing it.
 const HOVER_CLOSE_DELAY_MS = 150
 
@@ -156,7 +156,7 @@ export function RemoteServerManualUpdateLabel({
                 <Button asChild variant="link-underlined" size="inlineInherit">
                   <a
                     ref={stepsLinkRef}
-                    href={MANUAL_UPDATE_STEPS_URL}
+                    href={roanSitePage()}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={openAppHttpLinkFromAnchor}

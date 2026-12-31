@@ -20,7 +20,7 @@ def enable(c, projects=()):
 
 def setup_project(s, c, *, enabled=True):
     r = c.post("/v1/projects", headers=ADMIN, json=dict(name="demo", default_repo="owner/repo",
-                                                       default_base_ref="ar-release", default_push=True))
+                                                       default_base_ref="release", default_push=True))
     assert r.status_code == 201, r.text
     if enabled:
         enable(c)

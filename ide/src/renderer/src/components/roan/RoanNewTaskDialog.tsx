@@ -1,9 +1,8 @@
-import { serverText } from './server-text'
+import { useSubmitNewTask } from './use-submit-new-task'
 import { useTranslate } from '@/i18n/use-translate'
-import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { RoanTaskPrompt } from './RoanTaskPrompt'
 import { DispatchToolsOption, useDispatchTools } from './RoanDispatchTools'
-import { toast } from 'sonner'
 import { canRunRoanNative } from '../../../../shared/roan/execution-policy'
 import { ExecutionSummary } from './ExecutionSummary'
 import { useOptionalShortcutLabel } from '@/lib/keyboard/useShortcutLabel'
@@ -11,17 +10,12 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { ChatDraft } from './project-chat'
-import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
-import type { RoanSubmitResult } from '../../../../shared/roan/types'
 import {
   taskModelText,
   findModelOption,
   initialModel,
-  modelErrorText,
   modelGroups,
   modelMatchesAdapter,
-  modelSubmitFields,
-  submitNotes,
   type RoanModelGroup
 } from '../../../../shared/roan/task-model'
 import { RoanModelPicker } from './RoanModelPicker'
@@ -34,11 +28,9 @@ import {
 import { LinkedRepositorySelect, ProjectRepositorySetup } from './ProjectRepository'
 import { RoanProjectPicker } from './RoanProjectSelect'
 import {
-  applyRoanProjectOptions,
   getRoanProjectState,
   projectOptionValue,
   refreshRoanProjects,
-  selectRoanProject,
   useRoanProjects
 } from './roan-project-state'
 import { getRoanAuthState, useRoanAuth } from './roan-auth-state'
@@ -67,9 +59,6 @@ export function RoanNewTaskDialog(): React.JSX.Element | null {
   const [title, setTitle] = useState(newTask.seed?.title ?? '')
   const [prompt, setPrompt] = useState(newTask.seed?.prompt ?? '')
   const [continueFrom] = useState(newTask.seed?.continueFrom)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [projectNotice, setProjectNotice] = useState<string | null>(null)
   const [repoNotice, setRepoNotice] = useState<string | null>(null)
   const [dialogEl, setDialogEl] = useState<HTMLDivElement | null>(null)
   const { status } = useRoanAuth()
@@ -99,13 +88,11 @@ export function RoanNewTaskDialog(): React.JSX.Element | null {
     [project, owner, continueFrom]
   )
   const files = useSyncExternalStore(draft.subscribe, draft.snapshot)
-  const pending = files.items.some((item) => !item.id)
   const canAttach = Boolean(project && owner && !projectsLoading && !creatingProject)
   const currentDraft = (): boolean =>
     getRoanUiState().newTask === newTask &&
     getRoanAuthState().status?.reviewOwner === owner &&
     (sourceProject ?? getRoanProjectState().current) === project
-  const request = React.useRef<{ scope: string; id: string } | null>(null)
   const [modelChoices, setModelChoices] = useState<RoanModelGroup[]>([])
   const [model, setModel] = useState('')
   const [effort, setEffort] = useState<string | undefined>(undefined)
@@ -134,127 +121,27 @@ export function RoanNewTaskDialog(): React.JSX.Element | null {
     }
   }, [continueFrom])
 
-  const submit = useCallback(async () => {
-    const trimmed = prompt.trim()
-    if (!trimmed) {
-      setError(t('roan.enterATaskDescription', 'Enter a task description'))
-      return
-    }
-    if (!project) {
-      setProjectNotice(t('roan.selectAProject', 'Select a project'))
-      return
-    }
-    if (busy || creatingProject || projectsLoading || files.busy || pending || needsRepo) {
-      return
-    }
-    if (modelMismatch) {
-      setError(taskModelText(t).mismatch)
-      return
-    }
-    setBusy(true)
-    setError(null)
-    setProjectNotice(null)
-    try {
-      const scope = JSON.stringify([project, allowDispatchTools === true])
-      if (request.current?.scope !== scope) {
-        request.current = { scope, id: createNonSecureContextUuid() }
-      }
-      const res: RoanSubmitResult = await window.api.roan.submitTask({
-        expectedOwner: status?.reviewOwner,
-        prompt: trimmed,
-        title: title.trim() || undefined,
-        repo: repo.trim() || undefined,
-        push: repo.trim() ? push : undefined,
-        baseRef: repo.trim() ? baseRef.trim() || undefined : undefined,
-        project: project || undefined,
-        continueFrom,
-        ...(allowDispatchTools !== undefined ? { allowDispatchTools } : {}),
-        ...(files.items.length
-          ? { attachments: files.items.flatMap((item) => (item.id ? [item.id] : [])) }
-          : {}),
-        idempotencyKey: request.current.id,
-        ...modelSubmitFields(modelOption, effort)
-      })
-      if (getRoanUiState().newTask !== newTask) {
-        return
-      }
-      if (res.ok && res.task) {
-        if (project) {
-          selectRoanProject(project)
-        }
-        toast.success(
-          t('roan.taskSentToTheROANComputePool', 'Task sent to the ROAN compute pool'),
-          {
-            description: res.task.title || undefined
-          }
-        )
-        for (const note of submitNotes(res.task, serverText)) {
-          toast.info(note)
-        }
-        void window.api.roan
-          .updateSettings({ lastModel: modelOption?.value })
-          .catch(() => undefined)
-        roanUi.closeNewTask()
-        roanUi.openPanel('tasks')
-        roanUi.selectTask(res.task.id)
-      } else if (!sourceProject && res.errorCode === 'CLIENT_PROJECT_UNSET') {
-        if (Array.isArray(res.projects) && res.projects.length > 0) {
-          applyRoanProjectOptions(res.projects)
-          setProjectNotice(t('roan.selectAProject', 'Select a project'))
-        } else {
-          await refreshRoanProjects()
-          setProjectNotice(
-            getRoanProjectState().projects.length > 0
-              ? t('roan.selectAProject', 'Select a project')
-              : null
-          )
-        }
-      } else {
-        setError(
-          modelErrorText(res.errorCode, undefined, t) ||
-            res.errorMsg ||
-            res.errorCode ||
-            t('roan.couldntSendTask', 'Couldn’t send task')
-        )
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
-    }
-    setBusy(false)
-  }, [
-    status?.reviewOwner,
-    allowDispatchTools,
-    newTask,
-    sourceProject,
-    prompt,
-    title,
-    repo,
-    push,
-    baseRef,
-    project,
-    projectsLoading,
-    files,
-    pending,
-    creatingProject,
-    needsRepo,
-    continueFrom,
-    busy,
-    modelOption,
-    modelMismatch,
-    effort,
-    t
-  ])
-
-  const cantSend =
-    busy ||
-    Boolean(files.busy) ||
-    pending ||
-    !prompt.trim() ||
-    creatingProject ||
-    projectsLoading ||
-    !project ||
-    needsRepo ||
-    modelMismatch
+  const { submit, busy, error, setError, projectNotice, setProjectNotice, cantSend } =
+    useSubmitNewTask({
+      owner,
+      allowDispatchTools,
+      newTask,
+      sourceProject,
+      prompt,
+      title,
+      repo,
+      push,
+      baseRef,
+      project,
+      projectsLoading,
+      files,
+      creatingProject,
+      needsRepo,
+      continueFrom,
+      modelOption,
+      modelMismatch,
+      effort
+    })
 
   if (!newTask.open) {
     return null

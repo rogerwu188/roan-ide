@@ -1,3 +1,4 @@
+import { hasAgentAccess, requestAgentAccess } from '@/components/roan/roan-agent-access'
 import { withheldHostRecoveryMessage } from '@/lib/agent-session/launch/failure/agent-launch-failure'
 import { confirmDirectWorkItemSetup, prepareDirectWorkItemSetup } from './direct-work-item-setup'
 import type { DirectWorkItemLaunchResult } from './direct-work-item-setup'
@@ -45,6 +46,9 @@ export async function launchWorkItemDirect(
   let failureAgent = agentOverride
   const reportFailure = directWorkItemFailureReporter(args.onFailureNotified, () => failureAgent)
   try {
+    if (!args.signal?.aborted && !hasAgentAccess() && !(await requestAgentAccess())) {
+      return 'cancelled'
+    }
     if (args.signal?.aborted) {
       return 'cancelled'
     }

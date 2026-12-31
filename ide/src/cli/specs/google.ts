@@ -102,7 +102,7 @@ export const GOOGLE_COMMAND_SPECS: CommandSpec[] = [
     ],
     examples: [
       'roan google bot Scout --on',
-      'roan google bot Scout --accounts me@work.com,me@gmail.com',
+      'roan google bot Scout --accounts me@work.com,me@mail.example.com',
       'roan google bot Scout --off'
     ]
   }

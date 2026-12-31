@@ -12,7 +12,7 @@ import { connectorAccount, connectorAccountCloudCall } from './connector-token-m
 import { botAccessHost } from '../bots/bot-access-host'
 import { botAccessSeenFile, createBotAccessRequestWatch } from '../bots/bot-access-request-watch'
 import { notifyBotCouldNotFinish, runtimeBotOwnerNotice } from '../bots/bot-could-not-finish'
-import { WebhookHostService } from '../webhooks/webhook-host-service'
+import { WebhookHostService, type WebhookHostServiceDeps } from '../webhooks/webhook-host-service'
 import { installComposioUpkeep } from '../runtime/rpc/methods/bots-composio-upkeep'
 import { getRoanCloudAuthConfig } from '../roan-profiles/cloud-auth/profile-cloud-auth-config'
 import type { RoanRuntimeService } from '../runtime/roan-runtime'
@@ -37,6 +37,8 @@ export type ConnectorHostOptions = {
   kind: ConnectorRuntimeKind
   /** Quitting or relaunching: nothing new starts. */
   isFenced: () => boolean
+  /** Desktop only: the login site's hooks need its keychain, which a Node host cannot load. */
+  loadSiteHooks?: () => Promise<typeof import('../webhooks/site-hook-host')>
 }
 
 export type ConnectorHost = {
@@ -56,7 +58,8 @@ export function installConnectorHost({
   store,
   userDataPath,
   kind,
-  isFenced
+  isFenced,
+  loadSiteHooks
 }: ConnectorHostOptions): ConnectorHost {
   const account = () => connectorAccount(userDataPath)
   // The connector's own account sends a share's invite email too, so every host kind emails it.
@@ -81,7 +84,7 @@ export function installConnectorHost({
     // Bot homes live under this host's ~/.roan/bots; a remote path is never written as a local one.
     return folder && !folder.connectionId ? folder.folderPath : null
   }
-  const webhooks = new WebhookHostService({
+  const webhookDeps: WebhookHostServiceDeps = {
     userDataPath,
     account,
     cloud: () => runtime.getConnectorCloud(),
@@ -109,7 +112,8 @@ export function installConnectorHost({
       notifyBotCouldNotFinish(runtimeBotOwnerNotice(runtime), bot, automation, notice),
     runForEvent: (automationId, event, gate) =>
       runtime.runAutomationForEvent(automationId, event, gate)
-  })
+  }
+  const webhooks = new WebhookHostService(webhookDeps)
   const avatars = new BotAvatarSync({
     bots: runtime.bots,
     cloud: () => runtime.getConnectorCloud()
@@ -130,6 +134,19 @@ export function installConnectorHost({
   const stops: (() => void)[] = []
   // Only a host with ROAN IDE Cloud makes webhooks, as it alone hosts the connector.
   const connector = runtime.getConnectorCloud()
+  if (!connector && kind === 'desktop' && loadSiteHooks) {
+    let disposed = false
+    let stop: (() => void) | undefined
+    void loadSiteHooks()
+      .then(({ installSiteHooks }) => {
+        if (!disposed && !isFenced()) stop = installSiteHooks(runtime, webhookDeps, isFenced)
+      })
+      .catch(() => undefined)
+    stops.push(() => {
+      disposed = true
+      stop?.()
+    })
+  }
   if (connector) {
     runtime.setWebhooks(webhooks)
     const composio = installComposioUpkeep(runtime, webhooks)

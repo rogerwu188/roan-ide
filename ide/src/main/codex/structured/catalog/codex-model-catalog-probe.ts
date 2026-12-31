@@ -1,3 +1,5 @@
+import { usesPool } from '../../../roan/live/live-source'
+import { liveModelProbe } from '../../../roan/live/live-catalog'
 import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import {
@@ -81,6 +83,7 @@ export function createCodexModelCatalogProbe(
     launchDirectory = cwd
   ) => {
     assertStructuredAgentResolutionCurrent(operation)
+    if (usesPool('codex')) return liveModelProbe('codex')
     const accountHomePath = requireLegacyAgentSessionAccountHome(accountHome).path
     const overlay = overlayEnvironmentVariables({}, deps.resolveEnv?.(), process.platform)
     const readEnvironment =

@@ -1,18 +1,18 @@
-"""an earlier change (2026-12-22): a mailbox copy keeps the last retention.DAYS of pm-inbox history only, nothing lost first.
+"""an earlier change (2026-12-22): a mailbox copy keeps the last retention.DAYS of project-inbox history only, nothing lost first.
 
 A mailbox copy is a Git working copy at most two levels below the home directory, owned by the worker's user, whose
-checked-out branch is pm-inbox. Once a day each copy:
+checked-out branch is project-inbox. Once a day each copy:
 
 1. In use: uncommitted changes (staged, unstaged or untracked files), a git operation in progress, a local commit
    or checkout in the last hour, or a process working in it -> left alone this round, said in the receipt; one in
    use on every round for 3 days is listed on its own.
-2. Already shallow (made here, or cloned so): `git fetch --shallow-since=<then> origin pm-inbox` moves the cut.
+2. Already shallow (made here, or cloned so): `git fetch --shallow-since=<then> origin project-inbox` moves the cut.
 3. Full history: first saved, then rebuilt.
-   - Saved: every local branch with commits on no remote (pm-inbox's own local commits included) and every stash
+   - Saved: every local branch with commits on no remote (project-inbox's own local commits included) and every stash
      entry is pushed to salvage/<host>-<directory>/<branch> (stash: .../stash/<n>) on origin. Only new branches,
      never forced; an existing branch of that name with another commit is left alone (the name gets -<sha10>).
      Each one is read back (ls-remote) and must name the same commit.
-   - Rebuilt: a shallow clone of pm-inbox (the last retention.DAYS; a remote without a commit since then: its newest
+   - Rebuilt: a shallow clone of project-inbox (the last retention.DAYS; a remote without a commit since then: its newest
      commit) is made next to the copy, with the copy's user.name / user.email and its own hooks (not *.sample;
      no gc.auto=0 or any other setting) and its ignored files. With no process in the old copy, the old one is
      renamed aside and the new one takes its name; then `git fetch` and `git push --dry-run` must pass in it, and
@@ -34,7 +34,7 @@ from pathlib import Path
 from common import retention
 from worker import pace, storage
 
-BRANCH = "pm-inbox"
+BRANCH = "project-inbox"
 EVERY_S = 23 * 3600            # once a day (a sweep a little early still counts)
 RECENT_S = 3600                # a local commit or checkout this recent: someone is using the copy
 BUSY_LIST_S = 3 * 86400        # in use on every look for this long: listed on its own
@@ -83,7 +83,7 @@ def _bytes(path: Path) -> int:
 
 
 def copies(home: Path, exclude=()) -> list[Path]:
-    """Working copies of ours whose checked-out branch is pm-inbox (bare repositories have no checkout)."""
+    """Working copies of ours whose checked-out branch is project-inbox (bare repositories have no checkout)."""
     out = []
     for gitdir in storage.home_repos(home, exclude):
         if gitdir.name != ".git":
@@ -220,7 +220,7 @@ def verify(repo: Path) -> None:
 
 
 def rebuild(repo: Path, url: str, days: float, snapshot=None) -> int:
-    """The copy becomes a shallow clone of pm-inbox; -> bytes freed. Any failure: the old copy as it was."""
+    """The copy becomes a shallow clone of project-inbox; -> bytes freed. Any failure: the old copy as it was."""
     with pace.steady():
         return _rebuild(repo, url, days, snapshot)
 

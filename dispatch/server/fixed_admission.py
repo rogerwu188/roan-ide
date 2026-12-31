@@ -8,7 +8,9 @@ BUILD_MIN_MIB = 2048
 DISK_REPORT_TTL_S = 180  # Same physical heartbeat window as worker_disk_view.
 
 TEXT = {
+    "sandbox_unavailable": "没有沙箱可用的终端。请联系管理员修复终端的命令隔离并重新检查，恢复后任务会自动开始。",
     "prep_disk_full": "本任务在此机器准备时磁盘空间不足",
+    "merge_disk_low": "磁盘剩余不足 5 GB，暂停接收自动合并任务",
     "both_excluded": "构建工位受工作盘限制，该终端不接收其他机器故障后改派的编程任务",
     "build_excluded": "工作盘可用空间不足 2 GiB，暂停接收构建和编译任务",
     "build_disk_pending": "该终端等待工作盘心跳，暂缓接收构建和编译任务",

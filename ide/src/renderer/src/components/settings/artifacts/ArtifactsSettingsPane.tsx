@@ -1,13 +1,12 @@
+import { useRoanAuth, roanAuthIsConnected } from '@/components/roan/roan-auth-state'
+import { signInForSharing } from '@/components/roan/sharing-auth'
 import { ArrowRight, Files } from 'lucide-react'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import { Button } from '@/components/ui/button'
 import { SettingsSwitchRow } from '../form-controls/SettingsFormControls'
 import { SettingsGroup } from '../section-layout/SettingsGroup'
-import { useRoanProfileAuthStatusRefresh } from '@/components/roan-profiles/use-roan-profile-auth-status-refresh'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useTranslate } from '@/i18n/use-translate'
-import { RoanSignInButton, RoanSignInWaitNotice } from '../../roan-profiles/RoanSignInProgress'
 import { useRoanTeamFeatureBlocked } from '@/lib/roan-team-policy'
 import { ROAN_CLOUD_TEAM_POLICY_FLAGS } from '../../../../../shared/roan-profiles/roan-cloud-team-policy'
 import type { SettingsHostScope } from '../host-scope/settings-host-scope'
@@ -46,8 +45,8 @@ export function ArtifactsSettingsPane({
 }): React.JSX.Element {
   const t = useTranslate()
   const openArtifactsPage = appStoreActions.openArtifactsPage
-  const authStatus = useAppStoreKey('roanProfileAuthStatus')
-  const signedIn = authStatus?.state === 'connected'
+  const { status: authStatus } = useRoanAuth()
+  const signedIn = roanAuthIsConnected(authStatus)
   const isWebClient = isWebClientLocation()
   const localTeamBlocked = useRoanTeamFeatureBlocked(ROAN_CLOUD_TEAM_POLICY_FLAGS.artifactSharing)
   const environmentId = runtimeTargetEnvironmentId(hostScope.target)
@@ -66,8 +65,6 @@ export function ArtifactsSettingsPane({
   const sharingEnabled = !teamBlocked && sharing?.enabled === true
   const canChangeSharing = !isWebClient && hostScope.available && sharing?.blockedByTeam === false
   const showEnableInstructions = !sharingEnabled && (canChangeSharing || isWebClient)
-
-  useRoanProfileAuthStatusRefresh()
 
   function publishingDescription(): string {
     if (teamBlocked) {
@@ -98,7 +95,7 @@ export function ArtifactsSettingsPane({
     }
     return t(
       'auto.components.settings.artifacts.allowPublishingDescription',
-      'Publish HTML and Markdown files as links anyone with the URL can open. Existing links remain until you delete them from Artifacts.'
+      'Artifacts are private when first published. Anyone with a public link can view the file until you disable the link.'
     )
   }
 
@@ -128,7 +125,7 @@ export function ArtifactsSettingsPane({
       title: t('auto.components.settings.artifacts.shareStepTitle', 'Choose a file to share'),
       description: t(
         'auto.components.settings.artifacts.shareStepDescription',
-        'Open an HTML or Markdown file and select Share as artifact, or ask an agent to share it.'
+        'Open an HTML or Markdown file and select Publish artifact, or ask an agent to share it.'
       )
     },
     {
@@ -136,7 +133,7 @@ export function ArtifactsSettingsPane({
       title: t('auto.components.settings.artifacts.linkStepTitle', 'Copy the public link'),
       description: t(
         'auto.components.settings.artifacts.linkStepDescription',
-        'After publishing, copy the link and send it to your team.'
+        'After publishing, select Generate link, then copy it to share the file.'
       )
     },
     {
@@ -191,16 +188,15 @@ export function ArtifactsSettingsPane({
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {t(
                   'auto.components.settings.artifacts.signInDescription',
-                  'Use your ROAN IDE account to upload artifacts and manage their public links.'
+                  'Sign in to ROAN OS to publish artifacts and manage public links.'
                 )}
               </p>
             </div>
-            <RoanSignInButton size="sm" disabled={authStatus?.configured !== true}>
-              {authStatus?.state === 'reconnect-required'
+            <Button size="sm" onClick={() => void signInForSharing()}>
+              {authStatus?.configured === true
                 ? t('auto.components.settings.artifacts.signInAgain', 'Sign in again')
-                : t('auto.components.settings.artifacts.signIn', 'Sign in to ROAN IDE')}
-            </RoanSignInButton>
-            <RoanSignInWaitNotice className="basis-full" />
+                : t('auto.components.settings.artifacts.signIn', 'Sign in to ROAN OS')}
+            </Button>
           </section>
         ) : null}
       </SettingsGroup>

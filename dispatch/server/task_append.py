@@ -560,6 +560,8 @@ def _digest(body):
                                                 "web_user", "created_by", "idempotency_key", "local_snapshot"})
     if not body.allow_dispatch_tools:
         data.pop("allow_dispatch_tools")
+    if body.workspace is None:
+        data.pop("workspace")
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
@@ -612,6 +614,8 @@ def route(s, body, parent, user):
     if (s.task_project(t) != s.task_project(parent) or not visible(s, parent, user)
             or not visible(s, t, user)):
         return None, "前序任务的提交人或项目不同。"
+    if body.workspace is not None:
+        return None, "附带了新的本地项目，按续单执行"
     pin = s.resolve_pin(body.pin_worker or body.worker_id)
     if pin:
         s.require_pool(pin, user)

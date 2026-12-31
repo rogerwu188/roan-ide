@@ -38,7 +38,7 @@ export function renderRoanAccountSettingsSection(
             )
           : t(
               'components.settings.roanAccount.server.sectionDescription',
-              'The ROAN IDE account {{host}} runs as, for its bots’ Slack, GitHub, Linear and webhooks.',
+              'The ROAN IDE account {{host}} uses for GitHub, Linear and webhooks.',
               { host: serverName }
             )
       }

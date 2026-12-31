@@ -50,6 +50,7 @@ function sameSelection(preview: SkillBundleInstallPreview, selected: ReadonlySet
 
 export function SkillBundleInstallFlow(props: {
   shareId: string
+  origin: string
   version: BundleVersion
   onClose(): void
   onBusyChange(busy: boolean): void
@@ -165,6 +166,7 @@ export function SkillBundleInstallFlow(props: {
       installProgress.begin(operationId)
       const operation = await window.api.skills.installBundleShare({
         shareId: props.shareId,
+        origin: props.origin,
         versionId: props.version.versionId,
         operationId,
         ...(environmentId === 'local' ? {} : { environmentId }),

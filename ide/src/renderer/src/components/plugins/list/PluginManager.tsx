@@ -42,7 +42,7 @@ import {
   type PluginListFilter
 } from './plugin-list-filter'
 import { OrcaPluginDetails } from '../page/OrcaPluginDetails'
-import { OFFICIAL_MARKETPLACE_GIT_SOURCE } from '../../../../../shared/plugins/catalog/plugin-marketplace'
+import { browseOnlyListing } from '../../../../../shared/plugins/catalog/plugin-marketplace'
 import { PluginDetailPage } from '../page/PluginDetailPage'
 import { useRoanVersion, type PluginPageNavigation } from '../state/use-plugin-page-navigation'
 import type { PluginLogsState } from '../state/use-plugin-logs'
@@ -292,11 +292,7 @@ export function PluginManager({
       </>
     )
   }
-  if (
-    openedEntry &&
-    !openedEntry.installed &&
-    openedEntry.listing?.marketplaceUrl === OFFICIAL_MARKETPLACE_GIT_SOURCE.url
-  ) {
+  if (openedEntry && !openedEntry.installed && browseOnlyListing(openedEntry.listing)) {
     return <OrcaPluginDetails key={openedEntry.pluginKey} entry={openedEntry} onBack={back} />
   }
   if (openedEntry) {

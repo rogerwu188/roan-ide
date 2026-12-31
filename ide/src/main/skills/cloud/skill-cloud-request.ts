@@ -15,6 +15,9 @@ export async function skillCloudRequest<T>(input: {
   timeoutMs?: number
 }): Promise<T> {
   const apiUrl = resolveArtifactCloudApiUrl(input.apiUrl)
+  if (input.authToken && apiUrl !== resolveArtifactCloudApiUrl()) {
+    throw new Error('skill-cloud-token-origin-mismatch')
+  }
   const url = new URL(input.path, `${apiUrl}/`)
   if (url.origin !== apiUrl || !url.pathname.startsWith('/v1/')) {
     throw new Error('skill-cloud-request-path-invalid')

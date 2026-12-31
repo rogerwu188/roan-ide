@@ -1,3 +1,5 @@
+import { usesPool } from '../../roan/live/live-source'
+import { liveModelProbe } from '../../roan/live/live-catalog'
 import { claudeModelCatalogInputStamp } from './claude-model-catalog-inputs'
 import { withRoanClaudeChatEntrypoint } from '../../../shared/agent-launch/startup/claude-chat-entrypoint'
 import { waitForPromiseWithSignal } from '../../../shared/concurrency/abort-signal-reason'
@@ -146,6 +148,9 @@ export function createClaudeModelCatalogProbe(
     launchDirectory = cwd
   ) => {
     assertStructuredAgentResolutionCurrent(operation)
+    if (usesPool('claude')) {
+      return liveModelProbe('claude')
+    }
     const configuredArgs = claudeStructuredLaunchArgs(
       cwd ? ((await deps.resolveLaunchArgs?.()) ?? []) : []
     )

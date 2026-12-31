@@ -112,13 +112,6 @@ function NoConnectors({ bot, onAdd }: { bot: Bot; onAdd: (() => void) | null }):
           <BotAppBrandLogo key={connector.id} app={connector} />
         ))}
       </div>
-      <p className="max-w-64 text-xs leading-5 text-muted-foreground">
-        {t(
-          'bots.connectors.emptyNote',
-          'Let people reach {{name}} in Slack, GitHub and Linear, and let it work in your Google and other apps.',
-          { name: bot.name }
-        )}
-      </p>
       {onAdd ? (
         <Button size="sm" onClick={onAdd}>
           <Plus />

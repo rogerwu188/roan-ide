@@ -1,3 +1,4 @@
+import { roanSitePage } from '@/components/roan/roan-auth-state'
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -8,11 +9,9 @@ import { Button } from '@/components/ui/button'
 import type { ThemeLook } from './onboarding-theme-looks'
 import { ThemeLookCardPreview } from './ThemeLookPreview'
 
-export const THEME_PLUGINS_URL = 'https://agents.roan.example.com/v1/ide/downloads'
-
 export function openThemePluginDirectory(): void {
   // Why the system browser: onboarding has no workspace browser to host the directory.
-  void window.api.shell.openUrl(THEME_PLUGINS_URL)
+  void window.api.shell.openUrl(roanSitePage())
 }
 
 type ScrollEdges = { start: boolean; end: boolean }

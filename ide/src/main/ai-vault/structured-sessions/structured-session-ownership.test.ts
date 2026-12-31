@@ -1,4 +1,6 @@
-import { afterEach, expect, it } from 'vitest'
+import * as orca from '../../roan/live/orca-journals'
+import { buildRoanJournalSessionPath } from '../../../shared/ai-vault/session-display/roan-journal-session-path'
+import { afterEach, expect, it, vi } from 'vitest'
 import { setStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   assertLegacyAiVaultResumeCommandAllowed,
@@ -105,4 +107,37 @@ it('lists a chat that holds a rewound-away conversation once, as its head', () =
   ])
   // Show more still sees a full scan.
   expect(result.hiddenRowCount).toBe(1)
+})
+
+it('lists a resumed Orca journal once and keeps unrelated native sessions separate', () => {
+  const path = buildRoanJournalSessionPath('/home/Orca/db', 'earlier')
+  const lookup = vi
+    .spyOn(orca, 'orcaJournalLookup')
+    .mockReturnValue((file) =>
+      file === path ? { dbPath: '/home/Orca/db', roanSessionId: 'earlier' } : null
+    )
+  try {
+    const id = 'orca-devin-' + PROVIDER_SESSION
+    installOwnership({ providerSessionId: id })
+    const rows = [
+      historySession({ agent: 'devin', sessionId: PROVIDER_SESSION, filePath: path }),
+      historySession({ agent: 'codex', sessionId: id, filePath: '/home/chats/' + id }),
+      historySession({
+        agent: 'devin',
+        sessionId: PROVIDER_SESSION,
+        filePath: '/home/devin/native.jsonl'
+      })
+    ]
+    const result = projectStructuredAiVaultSessions(
+      { ...listResult(), sessions: rows },
+      OPENS_EVERY_STRUCTURED_CHAT
+    )
+    expect(result.sessions.map((row) => row.filePath)).toEqual([
+      '/home/chats/' + id,
+      '/home/devin/native.jsonl'
+    ])
+    expect(result.sessions[1]?.structuredSession).toBeUndefined()
+  } finally {
+    lookup.mockRestore()
+  }
 })

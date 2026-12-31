@@ -5,7 +5,6 @@ import { translate } from '@/i18n/i18n'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useEffectiveMacOptionAsAlt } from '@/lib/keyboard-layout/use-effective-mac-option-as-alt'
 import { composeActiveTerminalTheme } from '@/components/terminal-pane/appearance/terminal-appearance'
-import { TerminalAccountNotice } from '@/components/terminal-pane/TerminalAccountNotice'
 import {
   resolveAppearanceMinimumContrastRatio,
   resolveEffectiveTerminalAppearance,
@@ -382,13 +381,10 @@ export function PlainSshTerminalView({
     settings.terminalBackgroundOpacity < 1
   const background = translucent ? undefined : themeBackground
   return (
-    <div className="flex size-full min-h-0 flex-col">
-      <div
-        ref={containerRef}
-        className="min-h-0 flex-1 overflow-hidden px-2 py-1"
-        style={background ? { backgroundColor: background } : undefined}
-      />
-      <TerminalAccountNotice />
-    </div>
+    <div
+      ref={containerRef}
+      className="size-full min-h-0 overflow-hidden px-2 py-1"
+      style={background ? { backgroundColor: background } : undefined}
+    />
   )
 }

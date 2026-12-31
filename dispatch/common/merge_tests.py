@@ -1,4 +1,7 @@
 """The tests of a merge candidate: what the executor is told, and what its own test output proves."""
+import re
+
+from common import check_text, machine
 
 SHOWN = 150
 BLOCKED, UNTESTED = "测试命令被拦截", "没有收到测试结果"
@@ -7,6 +10,11 @@ UNCOMPARED = "没过的测试没有和主分支对照"
 PARTIAL = (UNFINISHED, UNCOMPARED)      # the runs so far are good, some are missing
 CHANGED = "测试时改动了代码"
 NAMED = 5
+ERRORS, ERROR_MAX = 20, 300     # what is sent along about failed tests
+PHASES = {"setup": "初始化阶段", "collect": "收集阶段", "teardown": "清理阶段"}     # i18n-skip
+SYSTEMS = {"macos": "macOS", "linux": "Linux", "windows": "Windows"}
+_TYPE = re.compile(r"[A-Za-z_][A-Za-z_.]{0,100}(?:Error|Exception|Exit|Timeout|Expired|Failed|Warning|Interrupt)(?=: |$)")
+_JUDGED = ("AssertionError", "Failed")      # the test itself decided, wherever that happened
 SLOW_S = 8 * 60
 # For the AI that merges: how a file too long for one command is tested, and what to write about it.
 SEGMENTS = (   # i18n-skip
@@ -112,7 +120,13 @@ def judge(evidence, tests, known, compare=True, previous=None):
     fresh = failed - before
     open_ = sorted(fresh - fine - set(known.get("passed") or ())) if compare else []
     unclear = sorted({n.split("::")[0] for n in open_})
+    new = sorted(set(prior.get("new", [])) | (fresh - set(open_)))
+    facts = {n: {**x, "os": x.get("os") or machine.os_id()} for n, x in evidence.details().items()}
+    told = [{"test": n, **facts[n]} for n in [*new, *open_] if n in facts]
+    told += [x for x in prior.get("errors") or () if x.get("test") in {*new, *open_} - set(facts)]
+    setup = {n for n in facts if broken_setup(facts[n])} | {n for n in prior.get("setup") or () if n not in facts}
     problem = None
+    sound = {n for r in runs if r["clean"] for n in r["names"]} & {n for names in prior.get("lacking", {}).values() for n in names}
     if report["blocked"]:
         problem = BLOCKED
     elif not seen["complete"] or evidence.cut():
@@ -127,13 +141,86 @@ def judge(evidence, tests, known, compare=True, previous=None):
     return {"complete": not problem, "problem": problem,
             "passed": prior.get("passed", 0) + sum(1 for r in runs if (r["whole"] or r["names"]) and r["passed"]),
             "failed": prior.get("failed", 0) + seen["runs"],
-            "new": sorted(set(prior.get("new", [])) | (fresh - set(open_))), "open": open_,
+            "new": new, "open": open_, "errors": cleaned(told), "setup": sorted(setup & {*new, *open_}),
+            "systems": sorted({facts[n]["os"] for n in setup & {*new, *open_} if n in facts} | set(prior.get("systems") or ())),
             "existing": sorted(set(prior.get("existing", [])) | (failed & before)),
             "missing": missing + [f for f in unclear if f not in missing],
             "lacking": lacking, "unlisted": unlisted, "undone": missing,
+            "sound": sorted(sound),
             "ran": sorted(n for n in ran if n.partition("::")[0] in unlisted),
             "main_failed": sorted(on_main), "main_passed": sorted(fine),
             "not_run": sorted(set(prior.get("not_run", [])) | set(report.get("not_run", [])))}
+
+
+def _name(text):
+    """A test's own name stays readable, its parameter may hold anything."""
+    head, bracket, rest = str(text)[:400].partition("[")
+    return head + bracket + (check_text.clean(rest, 200) or "") if bracket else head
+
+
+def cleaned(errors):
+    """[{test, error, phase, os, python, machine}] without keys, tokens and home directories, at most ERRORS. Used where
+    they leave the machine and again on whatever arrives: an older or a broken worker must not get in the way."""
+    out, seen = [], set()
+    for x in errors if isinstance(errors, list) else ():
+        if not isinstance(x, dict) or not isinstance(x.get("test"), str) or not x["test"] or x["test"] in seen:
+            continue
+        seen.add(x["test"])
+        text = x.get("error") if isinstance(x.get("error"), str) else ""
+        kind = _TYPE.match(text)
+        head = kind[0] if kind else ""
+        fact = {"test": _name(x["test"]), "error": (head + (": " if head and text[len(head) + 2:].strip() else "") + (
+            check_text.clean(text[len(head) + 2 if head else 0:], ERROR_MAX - len(head) - 2) or ""))[:ERROR_MAX]}
+        for key, limit in (("phase", 20), ("os", 20), ("python", 20), ("machine", 60)):
+            if isinstance(x.get(key), str) and x[key]:
+                fact[key] = " ".join(x[key].split())[:limit]
+        out.append(fact)
+        if len(out) == ERRORS:
+            break
+    return out
+
+
+def error_lines(errors):   # i18n-skip: technical detail with the raw error
+    """One line for each failed test: its error, and where that was. For the repair order and the record."""
+    out = []
+    for x in cleaned(errors):
+        python = x.get("python", "")
+        where = [x.get("machine"), SYSTEMS.get(x.get("os"), x.get("os")),
+                 python and (python if python.lower().startswith("python") else "Python " + python), PHASES.get(x.get("phase"))]
+        where = "，".join(w for w in where if w)
+        out.append(f"{x['test']}：{x['error'] or '没有收到报错原文'}" + (f"（{where}）" if where else ""))
+    return out
+
+
+def broken_setup(fact):
+    """The test never got to its own checks, and no assertion said so."""
+    return fact.get("phase") in ("setup", "collect") and bool(fact.get("error")) and not fact["error"].startswith(_JUDGED)
+
+
+def unready(done):
+    """The one system on which every failed test of these complete results broke before its own checks. None: a test
+    really failed, something is still missing, or it was not one system."""
+    new = [part for _, part in done if part["new"]]
+    systems = {x for part in new for x in part.get("systems") or ()}
+    if (new and all(part["complete"] for _, part in done) and all(set(part["new"]) <= set(part.get("setup") or ()) for part in new)
+            and len(systems) == 1 and all(part.get("systems") for part in new)):
+        return systems.pop()
+
+
+def once_more(names, system):
+    """What judge() and prompt() take as the earlier result, so that another system runs just these. A file that could
+    not be read is run as a whole."""
+    files = sorted({n.partition("::")[0] for n in names})
+    whole = {n for n in names if "::" not in n}
+    lacking = {f: sorted(n for n in names if n.partition("::")[0] == f) for f in files if f not in whole}
+    return {"problem": f"下面这些在 {SYSTEMS.get(system, system)} 上还没开始检查就报错，换这台机器再跑一次",   # i18n-skip
+            "lacking": lacking, "undone": files, "missing": files, "unlisted": [], "open": [], "new": []}
+
+
+def works(part, names):
+    """Whether every one of these passed in that second run. A skipped one did not."""
+    return bool(part and part.get("complete") and not part.get("new") and not part.get("failed") and part.get("passed")
+                and {n for n in names if "::" in n and n.partition("::")[0] not in names} <= set(part.get("sound") or ()))
 
 
 def lack(name, tests, unlisted):

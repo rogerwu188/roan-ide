@@ -53,7 +53,7 @@ MODELS = {"/openai/v1/models", "/anthropic/v1/models", "/anthropic/v1/v1/models"
 SUBMIT = re.compile(
     r"/(?:(?:openai/v1|v1/openai)/(?:chat/completions|responses)"
     r"|(?:anthropic/v1|v1/anthropic)(?:/v1)?/messages(?:/batches)?"
-    r"|v1/assist|v1/me/local-snapshot/turns|v1/automations/[^/]+/run"
+    r"|v1/live|v1/assist|v1/me/local-snapshot/turns|v1/automations/[^/]+/run"
     r"|v1/(?:mobile/)?tasks(?:/[^/]+/(?:messages|append|rerun-previous|redirect|switch-type))?|v1/media/(?:image|video|speech))")
 TABLE = """
 CREATE TABLE IF NOT EXISTS entry_access(

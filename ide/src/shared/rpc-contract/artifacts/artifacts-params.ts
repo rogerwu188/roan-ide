@@ -38,7 +38,17 @@ export const WriteRequest = lazyZodSchema(() =>
           message: 'Artifact content exceeds the 10 MiB limit.'
         }),
       contentType: z.enum(['text/html', 'text/markdown']),
-      fileName: z.string().min(1).max(512),
+      fileName: z
+        .string()
+        .min(1)
+        .max(255)
+        .refine(
+          (name) =>
+            name !== '.' &&
+            name !== '..' &&
+            !/[\\/]/.test(name) &&
+            artifactContentByteLength(name) <= 255
+        ),
       title: z.string().max(512).optional(),
       ...CloudOptions
     })
@@ -49,4 +59,16 @@ export const WriteRequest = lazyZodSchema(() =>
 
 export const ArtifactsDeleteParams = lazyZodSchema(() =>
   z.object({ id: z.string().min(1), ...CloudOptions })
+)
+
+const artifactId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/)
+export const ReadArtifactParams = lazyZodSchema(() => z.object({ id: artifactId }))
+export const PatchArtifactParams = lazyZodSchema(() =>
+  z
+    .object({
+      id: artifactId,
+      title: z.string().trim().min(1).max(512).optional(),
+      public: z.boolean().optional()
+    })
+    .refine((input) => input.title !== undefined || input.public !== undefined)
 )

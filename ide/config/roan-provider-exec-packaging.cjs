@@ -405,8 +405,8 @@ function artifactArch(context) {
 }
 
 /**
- * 在不改动原配置任何字段语义的前提下追加 helper 打包与校验；已有钩子（函数或模块路径）先执行。
- * deps 只给测试注入（构建、平台、外部命令）。
+ * 在不改动原配置任何字段语义的前提下追加 helper 打包与校验；原版 afterPack 会改写签名，须先比对构建摘要。
+ * 原版 beforePack 已按目标架构构建，不重复编译。
  */
 function withRoanProviderExec(config, deps = {}) {
   const root = deps.root ?? IDE_ROOT
@@ -435,13 +435,12 @@ function withRoanProviderExec(config, deps = {}) {
         return
       }
       const arch = normalizeArch(context.arch)
-      ensure('darwin', context.arch, root)
+      if (!deps.upstreamBuildsProviderExec) ensure('darwin', context.arch, root)
       builtDigests.set(arch, verifyHelperFile(builtHelperPath(arch, root), { arch, label: 'build output' }))
     },
     afterPack: async (context) => {
-      await original.afterPack?.(context)
       if (context.electronPlatformName !== 'darwin') {
-        return
+        return original.afterPack?.(context)
       }
       const arch = normalizeArch(context.arch)
       const appPath = macAppPath(context)
@@ -456,6 +455,7 @@ function withRoanProviderExec(config, deps = {}) {
         fail(`${helper} differs from the ${arch} build output`)
       }
       console.log(`${LOG} ${arch}: ${helper} ok (${digest.slice(0, 12)})`)
+      await original.afterPack?.(context)
     },
     afterSign: async (context) => {
       await original.afterSign?.(context)

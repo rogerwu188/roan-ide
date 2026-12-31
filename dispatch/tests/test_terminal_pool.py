@@ -33,6 +33,8 @@ HOOK = """
         [node.textContent, node.matches(".bad,.warn") || !!node.querySelector(".bad,.warn")]);
     },
     loadChannels() {return poolChannels.load(true);},
+    fault: poolFault,
+    logins: () => [AI_CLI.claude_code.login, AI_CLI.codex.login],
     status(w, m) {
       const worker = {id:"one",host:"one",heartbeat_age_s:0,...w};
       workersFetchedAt = performance.now();

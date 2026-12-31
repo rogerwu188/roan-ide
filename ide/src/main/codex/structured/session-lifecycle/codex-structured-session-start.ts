@@ -1,3 +1,4 @@
+import { liveAutoSandbox } from '../../../roan/live/codex-permissions'
 import { DEFAULT_CODEX_REQUEST_TIMEOUT_MS } from '../../app-server/codex-app-server-connection'
 import { restateKeptCodexBackgroundWork } from '../threads/codex-kept-turn-ordinals'
 import type { KeptCodexSnapshot } from '../threads/codex-kept-snapshot'
@@ -40,7 +41,7 @@ import {
   reportedCodexThreadOptions
 } from '../catalog/codex-structured-service-tier'
 import { readCodexConfiguredLaunchDefaults } from '../launch/codex-configured-launch-defaults'
-import * as codexFreshness from '../launch/codex-launched-cli-freshness'
+import { captureCodexLaunchedCli } from '../launch/codex-launched-cli-freshness'
 import {
   assertCodexConnectionOpen,
   codexSessionLifecycle,
@@ -204,7 +205,9 @@ export async function openCodexStructuredSession(
       openedCodexServiceTier(opened, () =>
         readCodexConfiguredLaunchDefaults(connection, deps.requestTimeoutMs, launch.cwd)
       ),
-      codexFreshness.captureCodexLaunchedCli(launch, init, sessionId, connection.relay, freshness)
+      launch.live
+        ? undefined
+        : captureCodexLaunchedCli(launch, init, sessionId, connection.relay, freshness)
     ])
   )
   current()
@@ -221,6 +224,7 @@ export async function openCodexStructuredSession(
     threadId: opened.threadId,
     historyMode: opened.historyMode,
     permissions: {
+      ...(launch.live ? { localAutoSandbox: liveAutoSandbox() } : {}),
       acquiredMode: input.permissionMode ?? 'ask',
       ...(opened.sandbox ? { acquiredSandbox: opened.sandbox } : {}),
       launchSandboxIntact: true,

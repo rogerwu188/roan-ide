@@ -1,5 +1,6 @@
 // Add apps' Composio parts: the curated section under All (a first look, Show more, then Browse all),
 // the full catalog behind Browse all (read with the owner's key), and the With Composio search group.
+import { roanConnectorVisible } from '../../../../../shared/bots/roan-connector-visibility'
 import React from 'react'
 import type { BotRef } from '@/lib/bot-hosts'
 import { ArrowRight, LoaderCircle } from 'lucide-react'
@@ -33,16 +34,21 @@ export type ComposioActions = {
 }
 
 const curatedPicks = (apps: readonly ComposioCuratedApp[], t: ReturnType<typeof useTranslate>) =>
-  apps.map((app): ComposioPick => ({
-    slug: app.slug,
-    name: app.name,
-    line: composioCuratedAppLine(app, t)
-  }))
+  apps
+    .filter((app) => roanConnectorVisible(app.slug))
+    .map((app): ComposioPick => ({
+      slug: app.slug,
+      name: app.name,
+      line: composioCuratedAppLine(app, t)
+    }))
 
 /** The bot's sign-in per app, its working one first. */
 export function composioSignedIn(view: ComposioBotView): Map<string, string | null> {
   const signedIn = new Map<string, string | null>()
   for (const entry of view.connections?.connections ?? []) {
+    if (!roanConnectorVisible(entry.app)) {
+      continue
+    }
     if (entry.status !== 'pending' && (!signedIn.has(entry.app) || entry.status === 'active')) {
       signedIn.set(entry.app, entry.label)
     }
@@ -197,8 +203,8 @@ export function ComposioCatalogList({
       </div>
     )
   }
-  const apps = listing.page.apps.map(fromCatalog(t))
-  if (apps.length === 0) {
+  const apps = listing.page.apps.filter((app) => roanConnectorVisible(app.slug)).map(fromCatalog(t))
+  if (apps.length === 0 && !listing.page.nextCursor) {
     return <>{empty}</>
   }
   return (
@@ -292,7 +298,10 @@ function ComposioSearchWithCatalog({
 }): React.JSX.Element | null {
   const t = useTranslate()
   const { listing } = useComposioApps(bot, query.trim(), 0)
-  const found = listing.status === 'ready' ? listing.page.apps.map(fromCatalog(t)) : []
+  const found =
+    listing.status === 'ready'
+      ? listing.page.apps.filter((app) => roanConnectorVisible(app.slug)).map(fromCatalog(t))
+      : []
   const seen = new Set(curated.map((app) => app.slug))
   const apps = [...curated, ...found.filter((app) => !seen.has(app.slug))]
   if (apps.length > 0) {

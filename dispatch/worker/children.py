@@ -4,9 +4,11 @@ own (ssh's shared connection) keeps the pipes open after everything else has gon
 import os
 import signal
 import subprocess
+import time
 from contextlib import contextmanager
 
 END_S = 5
+STOP_S = 2
 
 
 def _gone(p):
@@ -23,6 +25,19 @@ def close(p):
                 pipe.close()
             except OSError:         # what stdin still held
                 pass
+
+
+def stop(p):
+    """End the group of a running child(), but let Git remove its lock files first: SIGKILL leaves a ref's .lock behind,
+    and every later write of that ref fails. The caller reaps it and closes the pipes."""
+    until = time.monotonic() + STOP_S
+    try:
+        os.killpg(p.pid, signal.SIGTERM)
+        while p.poll() is None and time.monotonic() < until:
+            time.sleep(0.02)
+        os.killpg(p.pid, signal.SIGKILL)            # what ignored that, and helpers that outlive Git
+    except (ProcessLookupError, PermissionError):   # gone already (macOS says EPERM for a zombie's group)
+        pass
 
 
 def end(p):

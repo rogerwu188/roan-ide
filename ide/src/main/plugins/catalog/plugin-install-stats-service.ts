@@ -1,4 +1,3 @@
-import { serviceUrl } from '../../../shared/roan/service-origin'
 import { readFile, stat, mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
@@ -6,11 +5,9 @@ import {
   type PluginInstallStats
 } from '../../../shared/plugins/catalog/plugin-install-stats'
 import { writePluginFileAtomically } from '../installation/plugin-atomic-file-write'
-import { fetchBoundedJson } from './plugin-bounded-json-fetch'
+import { readSiteDocument } from '../../roan/site-document'
 
-export const PLUGIN_INSTALL_STATS_URL = serviceUrl('/plugins/stats.json')
 const PLUGIN_INSTALL_STATS_MAX_BYTES = 2 * 1024 * 1024
-const PLUGIN_INSTALL_STATS_FETCH_TIMEOUT_MS = 30_000
 // Why 6h: the file is rebuilt daily; counts are display-only, so staleness costs nothing.
 export const PLUGIN_INSTALL_STATS_REFRESH_MS = 6 * 60 * 60 * 1000
 export const PLUGIN_INSTALL_STATS_RETRY_MS = 15 * 60 * 1000
@@ -89,9 +86,8 @@ export class PluginInstallStatsService {
         () => {
           this.nextFetchAt = this.now() + PLUGIN_INSTALL_STATS_REFRESH_MS
         },
-        (error: unknown) => {
+        () => {
           this.nextFetchAt = this.now() + PLUGIN_INSTALL_STATS_RETRY_MS
-          console.warn('[plugins] failed to refresh plugin install counts:', error)
         }
       )
       .finally(() => {
@@ -153,17 +149,12 @@ function isOlderSnapshot(fetched: PluginInstallStats, current: PluginInstallStat
 }
 
 export async function fetchPluginInstallStats(
-  fetcher: typeof fetch = fetch,
-  url = PLUGIN_INSTALL_STATS_URL
+  fetcher: typeof fetch = fetch
 ): Promise<PluginInstallStats> {
-  if (url === PLUGIN_INSTALL_STATS_URL) {
-    // ROAN: 不请求 Orca 的插件安装统计接口（ide.roan.example.com 不存在）。
-    return { generatedAt: null, installs: {} }
-  }
-  const json = await fetchBoundedJson(fetcher, url, {
-    label: 'plugin install-stats',
-    maxBytes: PLUGIN_INSTALL_STATS_MAX_BYTES,
-    timeoutMs: PLUGIN_INSTALL_STATS_FETCH_TIMEOUT_MS
-  })
+  const { json } = await readSiteDocument(
+    '/v1/plugins/stats.json',
+    PLUGIN_INSTALL_STATS_MAX_BYTES,
+    fetcher
+  )
   return parsePluginInstallStats(json)
 }

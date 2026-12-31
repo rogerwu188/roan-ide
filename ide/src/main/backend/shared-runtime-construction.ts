@@ -13,7 +13,7 @@ import {
   AgentStatusObservedPaneIdentities,
   type AgentStatusObservedPaneIdentityCapture
 } from '../runtime/terminal/identity/agent-status-observed-pane-identity'
-import { skillPackageDownloadOrigins } from '../skills/runtime-transfer/skill-client-mediated-transfer'
+import { skillPackageDownloadOrigins } from '../artifacts/artifact-cloud-config'
 import type {
   RuntimeAccountsHostPort,
   RuntimeDesktopHostPorts,
@@ -179,7 +179,10 @@ export function configureSharedBotShareClient(
       (await import('../bots/sharing/bot-share-client')).BotShareClient.forProfile(userDataPath),
     {
       temporaryRoot: join(userDataPath, 'bot-share-downloads'),
-      allowedOrigins: skillPackageDownloadOrigins(!isPackaged),
+      // The runtime survives account changes. Check the site again when a grant is used.
+      get allowedOrigins() {
+        return skillPackageDownloadOrigins()
+      },
       requireHttps: isPackaged
     }
   )

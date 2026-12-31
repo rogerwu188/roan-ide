@@ -1,3 +1,5 @@
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
+import { ROAN_DEFAULT_SCHEDULER_URL } from '../../../../../shared/roan/scheduler-url'
 // @protected-copy: skill install trust review.
 import type { ReactNode } from 'react'
 import { AlertTriangle, Check } from 'lucide-react'
@@ -27,6 +29,7 @@ export function SkillShareLinkInputForm({
   onSubmit: () => void
 }): React.JSX.Element {
   const t = useTranslate()
+  const site = useRoanAuth().status?.baseUrl ?? ROAN_DEFAULT_SCHEDULER_URL
   return (
     <form
       className="space-y-2"
@@ -44,7 +47,8 @@ export function SkillShareLinkInputForm({
         onChange={(event) => onLinkChange(event.target.value)}
         placeholder={t(
           'auto.components.skills.SkillInstallReviewContent.66cff7a804',
-          'https://app.ide.roan.example.com/skills/share/…'
+          '{{site}}/skills/share/…',
+          { site }
         )}
         className="font-mono text-xs"
         autoFocus
@@ -52,7 +56,7 @@ export function SkillShareLinkInputForm({
       <p className="text-xs text-muted-foreground">
         {t(
           'auto.components.skills.install.linkHint',
-          'Opening a link never installs anything — you review it first.'
+          'Review the skill before installing. Opening the link alone does not install it.'
         )}
       </p>
     </form>

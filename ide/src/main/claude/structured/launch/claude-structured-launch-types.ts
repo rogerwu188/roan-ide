@@ -27,6 +27,7 @@ export type ClaudeStructuredSdkOptions = Pick<
   >
 
 export type ClaudeStructuredLaunch = {
+  live?: import('../../../roan/live/claude-live').ClaudeLiveLaunch
   /** Always ROAN IDE's resolved user CLI: the SDK's bundled binaries are excluded from the install. */
   pathToClaudeCodeExecutable: string
   prefixArgs?: readonly string[]

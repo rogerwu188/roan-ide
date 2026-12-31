@@ -10,7 +10,7 @@ Measured with Claude Code 2.1.341 and codex-cli 0.174.0 (Ubuntu 22.04), against 
 So the check really starts one command the way Claude Code does, and an install that could only turn "outside" into
 "refused" (user namespaces are not allowed here) is never made: the tools stay out until a person allows them.
 
-It only tells: no order is held back and no system security setting is changed.
+The server uses the report for protected jobs. This check changes no system security settings.
 """
 import json
 import os

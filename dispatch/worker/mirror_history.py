@@ -3,13 +3,12 @@ import asyncio
 import filecmp
 import os
 import re
-import signal
 import stat
 import threading
 import time
 from contextlib import contextmanager
 
-from worker import prep, prep_cache
+from worker import children, prep, prep_cache
 
 BACKFILL_SECONDS = 300    # one cache, download and check included
 YIELD_SECONDS = 1         # how soon a running download notices an order
@@ -149,10 +148,9 @@ class _Idle(prep.Ctx):
             if not self.yielded and (self.left() <= 0 or not self.idle()):
                 self.yielded = True
             if self.yielded and (child := self.child) is not None and child.poll() is None:
-                try:
-                    os.killpg(child.pid, signal.SIGKILL)    # its own group; the thread in _communicate reaps it
-                except (ProcessLookupError, PermissionError):
-                    pass
+                # mirror_fresh writes refs in the shared mirror under this watch: Git must remove its locks, or the
+                # very order it gives way to cannot write the same ref.
+                children.stop(child)
 
 
 @contextmanager

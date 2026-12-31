@@ -1,3 +1,4 @@
+import { roanSitePage } from '@/components/roan/roan-auth-state'
 import { useEffect, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { useMountedRef } from '@/hooks/useMountedRef'
@@ -6,7 +7,6 @@ import type { TelemetryConsentState } from '../../../../../shared/telemetry/tele
 import { Label } from '../../ui/label'
 import { Switch } from '../../ui/switch'
 import {
-  PRIVACY_URL,
   getConsentState,
   setOptIn as telemetrySetOptIn
 } from '../../../diagnostics/telemetry/telemetry'
@@ -114,7 +114,7 @@ export function PrivacyPane({ settings }: PrivacyPaneProps): React.JSX.Element {
             <button
               type="button"
               className="underline underline-offset-2 hover:text-foreground"
-              onClick={(event) => openAppHttpLink(PRIVACY_URL, { event })}
+              onClick={(event) => openAppHttpLink(roanSitePage(), { event })}
             >
               {t('auto.components.settings.PrivacyPane.77410e0566', 'Privacy policy')}
             </button>

@@ -80,7 +80,12 @@ export class WebhookCallRuns {
    * Takes a call delivered for a hook's rule. Ours once it's in the ledger, so the delivery is
    * acknowledged then and a resend is a no-op. False refuses a call from an older hook generation.
    */
-  receive(delivery: TriggerDelivery, event: AutomationRunEvent): boolean {
+  receive(
+    delivery: Pick<TriggerDelivery, 'triggerId' | 'automationId'> & {
+      event: Pick<TriggerDelivery['event'], 'webhook'>
+    },
+    event: AutomationRunEvent
+  ): boolean {
     const fields = delivery.event.webhook
     const hookId = hookIdOfRule(delivery.triggerId)
     if (!fields || !hookId) {

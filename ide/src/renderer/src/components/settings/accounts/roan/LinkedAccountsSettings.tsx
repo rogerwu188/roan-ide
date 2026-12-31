@@ -1,3 +1,4 @@
+import { offersIntegration } from '@/lib/roan-integrations'
 // Linked accounts for a host's ROAN IDE account: this computer's, or a paired server's (`hostName`).
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -7,7 +8,6 @@ import { useTranslate } from '@/i18n/use-translate'
 import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
 import { connectorTripErrorMessage } from '@/components/bots/connector-trip-copy'
 import { connectorLinksCalls } from '@/lib/bot-connector-host-calls'
-import { refreshBotDiscord, useBotDiscord } from '@/lib/bot-discord-state'
 import { refreshBotGitHub } from '@/lib/bot-github-state'
 import { refreshBotLinear } from '@/lib/bot-linear-state'
 import {
@@ -16,8 +16,6 @@ import {
   useConnectorConnect
 } from '@/lib/connector-connect-state'
 import { refreshConnectorLinks, useConnectorLinks } from '@/lib/connector-links-state'
-import { BOT_DISCORD_OFF } from '../../../../../../shared/connector-bot-discord-contract'
-import { BOT_SLACK_SIGN_IN_OFF } from '../../../../../../shared/connector-bot-slack-contract'
 import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
@@ -35,9 +33,13 @@ function linksErrorMessage(code: string, hostName: string | null): string {
   switch (code) {
     case 'signed_out':
       return hostName
-        ? translate('settings.linkedAccounts.signedOutOnHost', 'Sign {{host}} in to ROAN IDE again.', {
-            host: hostName
-          })
+        ? translate(
+            'settings.linkedAccounts.signedOutOnHost',
+            'Sign {{host}} in to ROAN IDE again.',
+            {
+              host: hostName
+            }
+          )
         : translate('settings.linkedAccounts.signedOut', 'Sign in to ROAN IDE again.')
     case 'cloud_unreachable':
       return translate(
@@ -56,9 +58,6 @@ function refreshSource(hostId: ExecutionHostId, source: ConnectorLinkSource): Pr
   }
   if (source === 'github') {
     return refreshBotGitHub(hostId)
-  }
-  if (source === 'discord') {
-    return refreshBotDiscord(hostId)
   }
   return Promise.resolve()
 }
@@ -79,8 +78,7 @@ function useTrip(
   return {
     waiting: false,
     error: connectorTripErrorMessage(source, view.error, hostName),
-    // A cloud from before Sign in with Slack or with Discord off: no Link to offer.
-    canLink: view.error !== BOT_SLACK_SIGN_IN_OFF && view.error !== BOT_DISCORD_OFF
+    canLink: true
   }
 }
 
@@ -97,16 +95,11 @@ function LinkedAccountsSection({
 }: LinkedAccountsProps): React.JSX.Element | null {
   const t = useTranslate()
   const view = useConnectorLinks(hostId)
-  const discordView = useBotDiscord(hostId)
-  // Linking alone grants no install or turn-on; show whenever cloud Discord is active (one gate to flip if restricted to allowlist).
-  const discordLinkAllowed = discordView.status === 'ready'
-  const rawDiscordTrip = useTrip(hostId, 'discord', hostName)
   const trips = {
-    slack: useTrip(hostId, 'slack', hostName),
+    slack: null,
+    discord: null,
     github: useTrip(hostId, 'github', hostName),
-    linear: useTrip(hostId, 'linear', hostName),
-    discord:
-      rawDiscordTrip && !discordLinkAllowed ? { ...rawDiscordTrip, canLink: false } : rawDiscordTrip
+    linear: useTrip(hostId, 'linear', hostName)
   } satisfies Record<ConnectorLinkSource, LinkedAccountsTrip>
 
   if (view.status === 'off' || view.status === 'loading') {
@@ -151,15 +144,12 @@ function LinkedAccountsSection({
     await Promise.all([refreshConnectorLinks(hostId), refreshSource(hostId, entry.source)])
   }
 
-  const showDiscord = discordLinkAllowed || view.links.some((entry) => entry.source === 'discord')
-  const sources = showDiscord
-    ? CONNECTOR_LINK_SOURCES
-    : CONNECTOR_LINK_SOURCES.filter((source) => source !== 'discord')
+  const sources = CONNECTOR_LINK_SOURCES.filter(offersIntegration)
 
   return (
     <LinkedAccountsList
       sources={sources}
-      links={view.links}
+      links={view.links.filter(({ source }) => offersIntegration(source))}
       trips={trips}
       onLink={link}
       onCancel={cancel}

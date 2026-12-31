@@ -1,9 +1,6 @@
 import type { ProviderProcessSpawner } from '../../provider-process/provider-process-spawn'
 import { spawnProcess } from '@roan/process-host'
-import { spawnManagedProviderProcess } from '../../provider-process/managed-provider-process'
 import { awaitProviderChildSpawn } from '../../provider-process/provider-child'
-import { createClaudeChildTreeReaper } from '../../claude/child-process/claude-agent-sdk-exit-proof'
-import type { ProviderProcessLaunch } from '../../provider-process/provider-process-launch'
 import {
   buildCodexAppServerExitError,
   codexAppServerExitFacts
@@ -19,23 +16,14 @@ import { createCodexAppServerRecordDispatcher } from './codex-app-server-record-
 import { createCodexRecordReader } from './codex-agent-message-delta-merging'
 import { withProviderRequestTimeout } from '../../provider-process/provider-request-timeout'
 import { withLostProviderOutcome } from '../../provider-process/provider-process-exit-status'
-import {
-  directProviderSpawnAdmission,
-  spawnWithProviderAdmission
-} from '../../provider-relay/provider-relay-route'
 import type {
   CodexAppServerConnection,
   CodexAppServerConnectionHandlers,
   CodexAppServerExit
 } from './codex-app-server-connection-types'
-import {
-  keptInitializeResult,
-  openRelayedCodexAppServer,
-  type CodexAppServerRelayAs
-} from './codex-app-server-relay'
-
-// Structured chat needs a persistent transport for approvals and streamed turns.
-export type CodexAppServerLaunch = ProviderProcessLaunch
+import type { CodexAppServerRelayAs } from './codex-app-server-relay'
+import { launchCodexTransport, type CodexAppServerLaunch } from './codex-app-server-launch'
+export type { CodexAppServerLaunch } from './codex-app-server-launch'
 
 export const DEFAULT_CODEX_REQUEST_TIMEOUT_MS = 30_000
 
@@ -47,30 +35,12 @@ async function connectCodexAppServer(
   initialize: boolean,
   relayAs?: CodexAppServerRelayAs
 ): Promise<CodexAppServerConnection> {
-  // Answers to this app's own requests pass a reattach's hold; everything else waits for the chat.
-  let requestFloor = Number.POSITIVE_INFINITY
-  const relayed = relayAs
-    ? await openRelayedCodexAppServer(launch, relayAs, () => requestFloor)
-    : null
-  const direct = () =>
-    spawnManagedProviderProcess(launch, {
-      spawnImpl,
-      site: 'codex-app-server-teardown'
-    })
-  const admit = directProviderSpawnAdmission()
-  const managed =
-    relayed?.managed ?? (admit ? await spawnWithProviderAdmission(admit, direct) : direct())
+  const { live, relayed, managed, tree, keptInitialize, requestFloor } = await launchCodexTransport(
+    launch,
+    spawnImpl,
+    relayAs
+  )
   const { child } = managed
-  // The daemon reaps a relayed agent's group itself.
-  const tree = relayed
-    ? undefined
-    : createClaudeChildTreeReaper(child, {
-        site: 'codex-app-server-child-close',
-        exited: () => managed.rootVerdict === 'exited',
-        supervised: managed.supervised
-      })
-  const keptInitialize = relayed?.reattached === true ? keptInitializeResult(relayed.child) : null
-  requestFloor = relayed?.child.attachResult?.maxClientRequestId ?? 0
 
   // A reattached agent already saw the last app's requests; new ids start above them.
   let nextRequestId = requestFloor + 1
@@ -85,7 +55,7 @@ async function connectCodexAppServer(
     buildCodexAppServerExitError(managed, cause, protocolFailure)
 
   const dispatcher = createCodexAppServerRecordDispatcher({
-    handlers,
+    handlers: live ? live.wrap(handlers, writeResponse) : handlers,
     writeResponse,
     previousAppRequestsThrough: requestFloor,
     onProtocolFailure: (error) => failTransport(error, 'protocol')
@@ -102,6 +72,7 @@ async function connectCodexAppServer(
     if (!terminalError) {
       endedBy = closing || managed.rootVerdict === 'exited' ? undefined : trigger
       const error = buildExitError(cause, trigger === 'protocol')
+      live?.dispose()
       terminalError = error
       handlers.onClose?.(error)
       if (trigger === 'protocol') {
@@ -183,6 +154,9 @@ async function connectCodexAppServer(
     if (keptInitialize !== null && method === 'initialize') {
       return Promise.resolve(keptInitialize)
     }
+    if (live) {
+      params = live.wireParams(method, params)
+    }
     const id = nextRequestId++
     const timeoutMs =
       options.timeoutMs === undefined ? DEFAULT_CODEX_REQUEST_TIMEOUT_MS : options.timeoutMs
@@ -202,7 +176,17 @@ async function connectCodexAppServer(
                 )
               )
             }, timeoutMs)
-      dispatcher.addPending(id, { method, resolve, reject, timer, onReply: options.onReply })
+      const settle =
+        live && (method === 'thread/start' || method === 'thread/resume')
+          ? (reply: unknown) => resolve(live.threadReply(reply))
+          : resolve
+      dispatcher.addPending(id, {
+        method,
+        resolve: settle,
+        reject,
+        timer,
+        onReply: options.onReply
+      })
       try {
         sendLine(params === undefined ? { method, id } : { method, id, params })
       } catch (error) {
@@ -232,8 +216,11 @@ async function connectCodexAppServer(
     }
     closing ||= managed.rootVerdict !== 'exited'
     closesInFlight += 1
-    return managed
-      .close(tree)
+    // Disposing live tools also requests a root-only close. Start the tree check first
+    // so both callers share the same exit proof, including any descendants.
+    const closed = managed.close(tree)
+    live?.dispose()
+    return closed
       .then((result) => {
         if (result.root === 'exited' && !exitReported) {
           exitReported = true
@@ -273,8 +260,10 @@ async function connectCodexAppServer(
     },
     request,
     notify,
-    respond: (id, result) => writeResponse({ id, result }),
-    respondWithError: (id, code, message) => writeResponse({ id, error: { code, message } }),
+    ...(live ? { setLocalToolPermission: live.setLocalToolPermission } : {}),
+    respond: (id, result) => live?.answer({ id, result }) || writeResponse({ id, result }),
+    respondWithError: (id, code, message) =>
+      live?.answer({ id }) || writeResponse({ id, error: { code, message } }),
     pauseReading: recordReader.pause,
     resumeReading: recordReader.resume,
     close,

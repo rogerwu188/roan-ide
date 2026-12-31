@@ -1,3 +1,4 @@
+import { ArtifactPrivatePreview } from './ArtifactPrivatePreview'
 import * as VisuallyHidden from 'radix-ui/visually-hidden'
 import type { ArtifactListItem } from '../../../../shared/artifacts/artifacts'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
@@ -54,7 +55,14 @@ export function ArtifactDetailDrawer({
               onClose={onClose}
               onDelete={onDelete}
             />
-            <ArtifactPreview shareUrl={item.shareUrl} />
+            {item.shareUrl ? (
+              <ArtifactPreview shareUrl={item.shareUrl} />
+            ) : (
+              <ArtifactPrivatePreview
+                key={item.artifact.slug + item.artifact.updatedAt}
+                id={item.artifact.slug}
+              />
+            )}
           </div>
         ) : null}
       </SheetContent>

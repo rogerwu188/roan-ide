@@ -1,3 +1,4 @@
+import { offersIntegration } from '@/lib/roan-integrations'
 import { Bot as BotIcon } from 'lucide-react'
 import { translate } from '@/i18n/i18n'
 import type { SettingsNavSection } from '@/components/settings/navigation/settings-navigation-types'
@@ -16,8 +17,8 @@ import { getWorkspaceCleanupSettingsSearchParts } from '../workspace-cleanup/wor
 export function buildBotsPageSettingsSections({
   isWebClient
 }: SettingsNavigationBuildOptions): SettingsNavSection[] {
-  // ROAN IDE：隐藏 Slack / Linear 机器人入口（保留代码，默认关闭）。
-  if (isWebClient || true) {
+  // Shown with bots off too: it holds the switch that turns them back on.
+  if (isWebClient) {
     return []
   }
   return [
@@ -75,7 +76,7 @@ export function buildBotSettingsSections({
           ...ACCOUNT_CONNECTORS.filter(
             (connector) =>
               connector.available &&
-              connector.id !== 'discord' &&
+              offersIntegration(connector.id) &&
               connector.id !== 'telegram' &&
               connector.id !== 'lark'
           ).map((connector) => connector.label),

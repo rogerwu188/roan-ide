@@ -67,8 +67,8 @@ export const skillsApi = {
     ipcRenderer.invoke('skills:cancelShare', preparationId),
   releaseShare: (preparationId: string): Promise<void> =>
     ipcRenderer.invoke('skills:releaseShare', preparationId),
-  resolveShare: (shareId: string): Promise<SkillShareResolvedOperation> =>
-    ipcRenderer.invoke('skills:resolveShare', shareId),
+  resolveShare: (shareId: string, origin?: string): Promise<SkillShareResolvedOperation> =>
+    ipcRenderer.invoke('skills:resolveShare', shareId, origin),
   installShare: (input: SkillShareInstallInput): Promise<SkillShareInstallOperation> =>
     ipcRenderer.invoke('skills:installShare', input),
   installBundleShare: (

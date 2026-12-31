@@ -244,7 +244,8 @@ def can_fork(s, user, parent):
     """Only project-visible, finished work. Never share native IDs, local directories or private sessions."""
     if (not active(s.db) or not user or user.get("via") not in ("session", "client")
             or parent["kind"] != "run" or parent["status"] not in s.TERMINAL
-            or parent.get("internal_job") or parent.get("local_snapshot") or parent.get("dispatch_parent")
+            or parent.get("internal_job") or parent.get("local_snapshot") or parent.get("workspace_spec")
+            or parent.get("dispatch_parent")
             or parent.get("allow_dispatch_tools") or s.continuation._local_directory(parent)
             or s.wb_turns.turn(s, parent) or not parent.get("submitter_member_id")):
         return False

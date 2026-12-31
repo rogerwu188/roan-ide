@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 
 from common import audit_log
-from server import login_links, mirror_storage, site_relay, site_identity as sites
+from server import login_links, mirror_storage, site_relay, site_identity as sites, upgrade_alert
 from server.ha_gate import uptime
 
 REASONS = {
@@ -33,6 +33,10 @@ def admission(db):
         if plan.paused:
             return "site_paused"
     elif getattr(plan, "remote", False):
+        # Hosted plans pause dispatch (block), not submission to the queue.
+        # Only the prepaid balance observer owns their outage deadline.
+        if mirror_storage.remote_hosted():
+            return "site_offline" if not plan.link or plan.link.retired or not plan.cached else None
         if not plan.link or plan.link.offline() or not plan.cached:
             return "site_offline"
         if plan.paused:
@@ -62,6 +66,23 @@ def terminals(db):
 def reallocate(db):
     if db.plan.site:
         db.conn.after_commit(lambda: db.plan.allocate(db))
+
+
+def heartbeat(app, link):
+    """Public aggregate only. Never forward HA text, local paths or machine identifiers."""
+    from server import releases, storage_health
+    ha = app.ha_status()
+    warnings = []
+    if ha and (ha["standby"] != "standby" or ha.get("warning")):
+        warnings.append("standby")
+    if storage_health.down(app):
+        warnings.append("storage")
+    if link.clock_error:
+        warnings.append("clock")
+    version = releases.clean(app.current_version()["version"])
+    commit = app.current_release_info()["short"]
+    return dict(online=sum(h["online"] for h in app.slot_hosts().values()), healthy=not app.shutting_down(),
+                alerts=warnings, commit=commit, **({"version": version} if version else {}))
 
 
 class Plan:
@@ -138,7 +159,7 @@ class Plan:
         with db.conn.transaction():
             if moved:
                 self.moved_connection(db, cached)
-            if self.remote and self.cached != reply:
+            if self.remote and not mirror_storage.remote_hosted() and self.cached != reply:
                 from server import cloud_space, cloud_control
                 quota = reply["cloud_tb"] * cloud_control.TB
                 if quota or (self.cached and self.cached["cloud_tb"]):
@@ -185,6 +206,7 @@ class Plan:
             try:
                 reply = await asyncio.to_thread(site_relay._exchange, dict(op="site_plan"), 4096, 5)
                 self.apply(app.db, reply)
+                await asyncio.to_thread(upgrade_alert.report, app)
             except (OSError, ValueError, TypeError, KeyError):
                 self.connection(app.db, False)  # retain the last verified plan for up to a day
             await asyncio.sleep(60)
@@ -197,14 +219,17 @@ class Plan:
                 if sites.local_site(app.PRIMARY_HOST) != self.site:
                     raise ValueError("registration changed")
                 connected = self.connected
-                if self.remote:
+                if self.remote and not mirror_storage.remote_hosted():
                     # License allocation includes enrolled machines. Only live hosts count as online.
                     connected = app.db.one("SELECT COUNT(DISTINCT host) AS n FROM workers WHERE last_heartbeat_at>=?",
                                            app.now(-app.WORKER_ONLINE_SECONDS))["n"]
                 message = dict(op="site_plan", connected=connected)
+                if mirror_storage.remote_hosted():
+                    message["health"] = await asyncio.to_thread(heartbeat, app, self.link)
                 reply, reader, writer = await asyncio.wait_for(site_relay.fetch_models(message), 3)
                 self.apply(app.db, reply)
                 ready.set()
+                await asyncio.to_thread(upgrade_alert.report, app)
                 # Main closes this watch after a change. Inventory edits also trigger a fresh exchange.
                 tasks = [asyncio.create_task(reader.read(1)), asyncio.create_task(self.wake.wait())]
                 try:
@@ -232,7 +257,7 @@ def mount(app):
             raise HTTPException(503)
         # What the plan holds. Prices and terms are in the contract and on the main site, not here (2026-12-25).
         extra = {}
-        if plan.remote or plan.moved:
+        if (plan.remote and not mirror_storage.remote_hosted()) or plan.moved:
             extra.update(offline=bool(admission(app.db) == "site_offline"),
                          clock_warning=bool(plan.link and plan.link.clock_error))
         return {k: plan.cached[k] for k in ("site", "quantity", "paused", "cloud_tb")} | dict(

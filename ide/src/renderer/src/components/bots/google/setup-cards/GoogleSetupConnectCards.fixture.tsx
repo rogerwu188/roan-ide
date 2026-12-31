@@ -9,7 +9,7 @@ const run: GoogleSetupRun = {
   state: 'running',
   mode: 'do-it-for-me',
   kind: 'personal',
-  account: 'owner@gmail.com',
+  account: 'owner@mail.example.com',
   services: ['gmail', 'calendar'],
   steps: { client: { status: 'done', at: 2, by: 'bot' } },
   answers: {},

@@ -1,4 +1,3 @@
-import { serviceUrl } from '../../../shared/roan/service-origin'
 import { appendFeedbackImagesToFormData } from './feedback-image-attachments'
 import { mainSessionFetch } from '../../network/main-session-fetch'
 import type {
@@ -7,7 +6,12 @@ import type {
 } from '../../../shared/feedback/feedback-submit-contract'
 
 // Main-process HTTP avoids CORS preflights rejected by feedback when packaged renderers use file origins.
-export const FEEDBACK_API_URL = serviceUrl('/v1/feedback')
+export type FeedbackTarget = {
+  baseUrl: string
+  key: string
+  current: () => boolean
+  requestId: string
+}
 const FEEDBACK_REQUEST_TIMEOUT_MS = 10_000
 const DIAGNOSTIC_BUNDLE_CONTENT_TYPE = 'application/x-ndjson'
 
@@ -34,23 +38,40 @@ export type FeedbackSubmitBody = {
 }
 
 export async function postFeedback(
-  url: string,
+  target: FeedbackTarget,
   body: FeedbackSubmitBody,
   timeoutMs = FEEDBACK_REQUEST_TIMEOUT_MS,
   readResponse?: (response: Response) => Promise<void>
 ): Promise<Response> {
-  if (!url) throw new Error('Feedback service not configured')
   const controller = new AbortController()
   // Bound IPC even when the endpoint stays silent.
   const timeout = setTimeout(() => controller.abort(), timeoutMs)
   try {
+    if (!target.current()) throw new Error('Account changed')
+    const url = new URL('/v1/feedback', target.baseUrl)
+    const request = feedbackRequestBodyInit(body)
+    const headers = new Headers(request.headers)
+    headers.set('Authorization', 'Bearer ' + target.key)
+    headers.set('Idempotency-Key', target.requestId)
     const init: RequestInit = {
       method: 'POST',
-      ...feedbackRequestBodyInit(body),
+      redirect: 'error',
+      body: request.body,
+      headers,
       signal: controller.signal
     }
     // net.fetch cancels proxy login challenges; the shared client answers them from stored proxy credentials.
     const response = await mainSessionFetch(url, init)
+    if (!target.current()) throw new Error('Account changed')
+    if (response.ok) {
+      const receipt: unknown = await response
+        .clone()
+        .json()
+        .catch(() => null)
+      if (!receipt || typeof receipt !== 'object' || !('ok' in receipt) || receipt.ok !== true) {
+        return new Response(null, { status: 503 })
+      }
+    }
     if (readResponse) {
       await readResponse(response)
     }

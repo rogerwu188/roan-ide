@@ -166,7 +166,7 @@ def test_receipt_line(server):
     f = server.cleanup_finished({"removed": 3, "freed_bytes": 13 << 30, "kept": 2,
                                  "kept_reasons": {"continuable": 1, "not_finished": 1, "x" * 80: "bad"}})
     assert f["kept_reasons"] == {"continuable": 1, "not_finished": 1}
-    assert server.cleanup_finished_text(f) ==\
+    assert server.cleanup_finished_text(f) == \
         "已结束任务目录：删除 3 个，释放 13.00 GB；保留 2 个（24 小时内可续接 1、运行/排队/租约中 1）。"
     assert server.cleanup_finished({"removed": -1, "freed_bytes": 0, "kept": 0}) is None
 

@@ -5,7 +5,7 @@ import { GoogleAccountSettings } from './GoogleAccountSettings'
 const ready = (service: string) => ({ service, state: 'ready' })
 const services = [ready('gmail'), ready('calendar'), ready('drive'), ready('contacts')]
 const work = { email: 'dana@acme.com', status: 'connected', services, connectedAt: 1 }
-const personal = { email: 'dana.lee@gmail.com', status: 'connected', services, connectedAt: 2 }
+const personal = { email: 'dana.lee@mail.example.com', status: 'connected', services, connectedAt: 2 }
 const host = {
   client: { clientId: 'fixture.apps.googleusercontent.com', projectId: 'fixture' },
   accounts: [work, personal],

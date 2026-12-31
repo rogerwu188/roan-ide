@@ -1,6 +1,6 @@
 # ROAN
 
-**当前版本**　ROAN OS 0.5.197、ROAN IDE 0.1.24　·　[English](README.en.md)
+**当前版本**　ROAN OS 0.5.226、ROAN IDE 0.1.33　·　[English](README.en.md)
 
 **团队级 AI 编程任务调度系统：多人、多机、多个执行账号、一个队列，ROAN IDE 是它的桌面客户端。**
 
@@ -10,15 +10,15 @@
 
 [下载最新版 ROAN IDE（Mac 和 Windows）](https://agents.roan.life/v1/ide/downloads) · [Mac 首次打开说明](https://ide.roan.life/#mac-install)
 
-在下载页选择与你的电脑匹配的安装包。下表列出 ROAN IDE 0.1.24 的文件名。
+在下载页选择与你的电脑匹配的安装包。下表列出 ROAN IDE 0.1.33 的文件名。
 
 | 电脑 | 安装包 |
 | --- | --- |
-| Mac（Apple 芯片） | `ROAN-IDE-0.1.24-mac-arm64.dmg` |
-| Mac（Intel 芯片） | `ROAN-IDE-0.1.24-mac-x64.dmg` |
-| Windows（x64） | `ROAN-IDE-0.1.24-win-x64.exe` |
+| Mac（Apple 芯片） | `ROAN-IDE-0.1.33-mac-arm64.dmg` |
+| Mac（Intel 芯片） | `ROAN-IDE-0.1.33-mac-x64.dmg` |
+| Windows（x64） | `ROAN-IDE-0.1.33-win-x64.exe` |
 
-**ROAN IDE 0.1.24** · 官方 Mac 安装包使用 Developer ID 签名，已通过 Apple 公证。Windows 安装包没有内嵌数字签名。
+
 
 - **Mac** 打开 DMG，把 ROAN IDE 拖进「应用程序」，再从那里打开。若系统询问是否打开从互联网下载的应用，确认来源后点「打开」。若系统无法验证或提示文件损坏，请停止安装，从上方下载页重新下载。
 - **Windows** 运行 EXE，按安装向导选择安装位置。若系统提示发布者未知，请先核对下载来源。
@@ -28,7 +28,7 @@
 ## 源码公开与授权
 
 - [dispatch/](dispatch/) 包含调度中心、工位和自管站安装器。调度中心源码公开，适用 [PolyForm Noncommercial 1.0.0](dispatch/LICENSE)。商业使用需要授权，客户开通后随站点获得商用授权。详见[商用授权说明](dispatch/COMMERCIAL.md)。
-- [ide/](ide/) 是衍生自 [Orca](https://github.com/stablyai/orca) 的 ROAN IDE 0.1.24，适用 [MIT](ide/LICENSE)。保留[上游版权及修改说明](ide/NOTICE)。桌面端构建需要 Node.js 24 和 pnpm 12，见[构建指南](ide/README.md)。
+- [ide/](ide/) 是衍生自 [Orca](https://github.com/stablyai/orca) 的 ROAN IDE 0.1.33，适用 [MIT](ide/LICENSE)。保留[上游版权及修改说明](ide/NOTICE)。桌面端构建需要 Node.js 24 和 pnpm 12，见[构建指南](ide/README.md)。
 
 ## 从源码构建自管站安装包
 

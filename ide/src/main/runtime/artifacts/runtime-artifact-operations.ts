@@ -2,6 +2,8 @@ import type { ArtifactCloudService } from '../../artifacts/artifact-cloud-servic
 import type {
   ArtifactCloudOperation,
   ArtifactCloudOptions,
+  ArtifactDetails,
+  ArtifactPatch,
   ArtifactListItem,
   ArtifactListOptions,
   ArtifactListPage,
@@ -18,6 +20,14 @@ export abstract class RuntimeArtifactOperations extends LegacyWorkerTerminalSurf
 
   listArtifacts(options: ArtifactListOptions): Promise<ArtifactCloudOperation<ArtifactListPage>> {
     return this.artifacts.list(options)
+  }
+
+  readArtifact(id: string): Promise<ArtifactCloudOperation<ArtifactDetails>> {
+    return this.artifacts.read(id)
+  }
+
+  patchArtifact(input: ArtifactPatch): Promise<ArtifactCloudOperation<ArtifactListItem>> {
+    return this.artifacts.patch(input)
   }
 
   getPublishedArtifactLink(

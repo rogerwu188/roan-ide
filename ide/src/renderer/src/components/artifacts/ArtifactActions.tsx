@@ -1,3 +1,6 @@
+import { useContext } from 'react'
+import { Pencil, Link2, Link2Off } from 'lucide-react'
+import { ArtifactManagement } from './artifact-management'
 import { Copy, ExternalLink, Loader2, MoreHorizontal, Trash2 } from 'lucide-react'
 import type { ArtifactListItem } from '../../../../shared/artifacts/artifacts'
 import { Button } from '@/components/ui/button'
@@ -27,31 +30,42 @@ export function ArtifactActions({
   onDelete
 }: ArtifactActionsProps): React.JSX.Element {
   const t = useTranslate()
+  const management = useContext(ArtifactManagement)
+  const toggle = () => void management.change({ id: item.artifact.slug, public: !item.shareUrl })
   return (
     <div
       className="flex shrink-0 items-center gap-2"
       aria-label={t('auto.components.artifacts.actions', 'Artifact actions')}
     >
-      <Button size="sm" onClick={() => void copyArtifactLink(item.shareUrl)}>
-        <Copy />
-        {t('auto.components.artifacts.copyLink', 'Copy link')}
-      </Button>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground hover:text-foreground"
-            onClick={() => openArtifactInBrowser(item.shareUrl)}
-            aria-label={t('auto.components.artifacts.openInBrowser', 'Open in browser')}
-          >
-            <ExternalLink />
+      {item.shareUrl ? (
+        <>
+          <Button size="sm" onClick={() => void copyArtifactLink(item.shareUrl)}>
+            <Copy />
+            {t('auto.components.artifacts.copyLink', 'Copy link')}
           </Button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom" sideOffset={6}>
-          {t('auto.components.artifacts.openInBrowser', 'Open in browser')}
-        </TooltipContent>
-      </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground hover:text-foreground"
+                onClick={() => openArtifactInBrowser(item.shareUrl)}
+                aria-label={t('auto.components.artifacts.openInBrowser', 'Open in browser')}
+              >
+                <ExternalLink />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" sideOffset={6}>
+              {t('auto.components.artifacts.openInBrowser', 'Open in browser')}
+            </TooltipContent>
+          </Tooltip>
+        </>
+      ) : (
+        <Button size="sm" disabled={management.busy || !management.canShare} onClick={toggle}>
+          <Link2 />
+          {t('auto.components.artifacts.ArtifactPublishButton.sharePublicLink', 'Generate link')}
+        </Button>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -70,6 +84,16 @@ export function ArtifactActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuItem disabled={management.busy} onSelect={() => management.rename(item)}>
+            <Pencil />
+            {t('roan.renameArtifact', 'Rename artifact')}
+          </DropdownMenuItem>
+          {item.shareUrl && (
+            <DropdownMenuItem disabled={management.busy} onSelect={toggle}>
+              <Link2Off />
+              {t('roan.stopArtifactSharing', 'Disable public link')}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             variant="destructive"
             disabled={deleteDisabled}

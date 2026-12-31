@@ -1,3 +1,5 @@
+import { hasAgentAccess, requestAgentAccess } from '@/components/roan/roan-agent-access'
+import { snapshotAgentTabLaunchArgs } from './launch-agent-in-new-tab-args'
 import type { AgentStartupPlan } from '../../../../../../shared/agent-launch/startup/tui-agent-startup'
 import { useAppStore } from '@/store/index'
 import { agentTabLaunchStore } from '@/lib/agent-session/launch/new-tab/launch-agent-execution-context'
@@ -122,6 +124,14 @@ export function launchOnceHostAnswered(
       agentSessionLaunchPlan: route.replan()
     })
   )
+  return deferredAgentTabLaunch(opened, args, onFailure)
+}
+
+export function deferredAgentTabLaunch(
+  opened: Promise<AgentTabLaunchOutcome>,
+  args: LaunchAgentInNewTabArgs,
+  onFailure?: () => void
+): LaunchAgentInNewTabResult {
   const structuredSettlement = opened
     .then(settleAgentTabLaunch)
     .catch((error: unknown): StructuredAgentLaunchSettlement => {
@@ -148,4 +158,51 @@ export function launchOnceHostAnswered(
         }
       : {})
   }
+}
+
+export function launchAfterSignIn(
+  args: LaunchAgentInNewTabArgs,
+  notifyFailure: boolean,
+  notify: () => void,
+  resume: (launch: LaunchAgentInNewTabArgs, notifyFailure: boolean) => AgentTabLaunchOutcome
+): AgentTabLaunchOutcome {
+  if (args.pendingActivationSpawn) {
+    args.focusIntent?.cancel()
+    return null
+  }
+  const launch = snapshotAgentTabLaunchArgs(args)
+  const opened = requestAgentAccess().then((allowed) => {
+    if (!allowed || !hasAgentAccess()) {
+      launch.focusIntent?.cancel()
+      return null
+    }
+    return resume(launch, notifyFailure)
+  })
+  return deferredAgentTabLaunch(
+    opened,
+    launch,
+    notifyFailure && !args.presentsRefusal ? notify : undefined
+  )
+}
+
+export function terminalFallback(
+  args: LaunchAgentInNewTabArgs,
+  notifyFailure: boolean,
+  launch: (args: LaunchAgentInNewTabArgs, notifyFailure: boolean) => AgentTabLaunchOutcome
+) {
+  // The host's "no" opens this same launch as a terminal, with the caller's arguments.
+  return (terminalPlan: AgentSessionLaunchPlan, terminalActivate?: false) =>
+    launch(
+      {
+        ...args,
+        beforeSurfaceOpen: undefined,
+        // A terminal opened behind the visible chat leaves its refusal to that chat's notice.
+        ...(terminalActivate === false
+          ? { prompt: undefined, activate: false, presentsRefusal: true as const }
+          : {}),
+        requestId: undefined,
+        agentSessionLaunchPlan: terminalPlan
+      },
+      notifyFailure
+    )
 }

@@ -1,3 +1,4 @@
+import { roanUi } from '@/components/roan/roan-ui-state'
 import { canShowRightSidebarForView } from '@/components/right-sidebar/visibility/right-sidebar-visibility'
 import { tryFocusActiveBrowserAddressBar } from '@/components/browser-pane/assemble-chrome/address-bar/focus-active-browser-address-bar'
 import { runBuiltInOrReplacement } from '@/lib/plugins/commands/plugin-command-replacements'
@@ -65,11 +66,35 @@ export function registerSettingsAndSidebarIpcBridge(unsubs: (() => void)[]): voi
   unsubs.push(window.api.ui.onOpenSettings(openSettingsFromShortcut))
   registerMobilePairingIpcBridge(unsubs)
 
-  const unsubscribeOpenSkillShare = window.api.ui.onOpenSkillShare?.((shareId) => {
-    useAppStore.getState().openSkillShare(shareId)
-  })
-  if (unsubscribeOpenSkillShare) {
-    unsubs.push(unsubscribeOpenSkillShare)
+  // Restoring the last workspace can overwrite activeView. Leave the link queued in
+  // main until startup has settled, including a login that remounts the workspace.
+  if (isMainWindow()) {
+    const openPendingSkill = (): void => {
+      if (!useAppStore.getState().terminalStartupRestorationReady) {
+        return
+      }
+      void window.api.ui
+        .consumePendingSkillShare?.()
+        .then((pending) => {
+          if (pending) {
+            roanUi.closePanel()
+            useAppStore.getState().openSkillShare(pending)
+          }
+        })
+        .catch(() => {})
+    }
+    unsubs.push(window.api.ui.onOpenSkillShare?.(openPendingSkill) ?? (() => {}))
+    if (useAppStore.getState().terminalStartupRestorationReady) {
+      openPendingSkill()
+    } else {
+      const off = useAppStore.subscribe((state) => {
+        if (state.terminalStartupRestorationReady) {
+          off()
+          openPendingSkill()
+        }
+      })
+      unsubs.push(off)
+    }
   }
 
   // Why: a tray "Settings…" click can fire before this attaches; consume any queued intent (?. guards stale preload).
@@ -81,17 +106,6 @@ export function registerSettingsAndSidebarIpcBridge(unsubs: (() => void)[]): voi
       }
     })
     .catch(() => {})
-
-  const pendingSkillShare = window.api.ui.consumePendingSkillShare?.()
-  if (pendingSkillShare && typeof pendingSkillShare.then === 'function') {
-    void pendingSkillShare
-      .then((shareId) => {
-        if (shareId) {
-          useAppStore.getState().openSkillShare(shareId)
-        }
-      })
-      .catch(() => {})
-  }
 
   unsubs.push(window.api.ui.onOpenPluginInstallLink?.(openPluginInstallLink) ?? (() => {}))
   const pendingPluginLink = window.api.ui.consumePendingPluginInstallLink?.()

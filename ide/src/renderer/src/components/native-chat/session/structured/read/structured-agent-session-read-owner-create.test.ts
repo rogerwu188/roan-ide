@@ -6,7 +6,10 @@ import type { AppState } from '@/store/types'
 import { MAX_RETAINED_OWN_ITEMS } from '../../../../../../../shared/agent-session/view/structured-agent-session-item-retention'
 import { NATIVE_CHAT_INITIAL_LIMIT } from '../../../viewport/history/native-chat-pagination'
 import { getStructuredAgentSessionReadOwner } from './structured-agent-session-read-owner'
-import { resetStructuredAgentSessionReadOwnersForTests } from './structured-agent-session-read-owner-registry'
+import {
+  rememberEmptyWorktreeChat,
+  resetStructuredAgentSessionReadOwnersForTests
+} from './structured-agent-session-read-owner-registry'
 import type { startStructuredAgentSessionReadTransport } from './structured-agent-session-read-transport'
 
 type TransportOptions = Parameters<typeof startStructuredAgentSessionReadTransport>[0]
@@ -89,6 +92,32 @@ describe('structured read owner parked history retention', () => {
   afterEach(() => {
     transportMock.current = null
     resetStructuredAgentSessionReadOwnersForTests()
+  })
+
+  it('reopens an unsent worktree chat as empty without masking lost history after a send', () => {
+    const id = 'worktree-chat'
+    const missing = {
+      code: 'agent_session_identity_required',
+      details: { reason: 'recordMissing' }
+    } as const
+    rememberEmptyWorktreeChat(id)
+    const first = getStructuredAgentSessionReadOwner(id, TARGET)
+    const leave = first.activate(EFFECTS)
+    leave()
+    const reopened = getStructuredAgentSessionReadOwner(id, TARGET)
+    const close = reopened.activate(EFFECTS)
+    transportMock.current?.applyError('missing', missing)
+    expect(reopened.getSnapshot().state).toMatchObject({
+      status: 'ready',
+      items: [],
+      submissions: []
+    })
+    const send = reopened.trackSend('first')
+    send.issue()
+    send.settle(false)
+    transportMock.current?.applyError('missing', missing)
+    expect(reopened.getSnapshot().state).toMatchObject({ status: 'error', readRefusal: missing })
+    close()
   })
 
   it('keeps loaded rows across release and kept-owner reuse when parked, and unparks on retainHistory or trimHistory', () => {

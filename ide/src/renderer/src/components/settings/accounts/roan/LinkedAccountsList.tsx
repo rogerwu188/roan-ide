@@ -1,3 +1,4 @@
+import { offersIntegration } from '@/lib/roan-integrations'
 // Settings › ROAN IDE Account › Linked accounts: the Slack, GitHub and Linear people linked to the account,
 // several per service. Presentational; LinkedAccountsSettings feeds it the host's state.
 import { useState, type ComponentType } from 'react'
@@ -242,7 +243,7 @@ function LinkAccountMenu({
 }
 
 export function LinkedAccountsList({
-  sources = CONNECTOR_LINK_SOURCES,
+  sources: candidates = CONNECTOR_LINK_SOURCES,
   links,
   trips,
   onLink,
@@ -257,6 +258,7 @@ export function LinkedAccountsList({
   onUnlink: (link: ConnectorLink) => void
 }): React.JSX.Element {
   const t = useTranslate()
+  const sources = candidates.filter(offersIntegration)
   return (
     <section className="space-y-2">
       <SettingsSubsectionHeader

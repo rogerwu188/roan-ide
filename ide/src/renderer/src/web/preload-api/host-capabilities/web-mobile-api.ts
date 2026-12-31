@@ -84,6 +84,7 @@ const revokeDevice: MobileApi['revokeDevice'] = async ({ deviceId }) => {
 export function createWebMobileApi(): Partial<PreloadApi> {
   return {
     mobile: {
+      phoneChats: async () => [],
       listNetworkInterfaces: () => Promise.resolve({ interfaces: [] }),
       getPairingQR,
       getWindowsFirewallStatus: () => Promise.resolve({ supported: false }),

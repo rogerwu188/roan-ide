@@ -588,12 +588,13 @@ def replaced(old: dict, t: dict, ts: str) -> None:
     close_tickets(dict(old, state="superseded", note=zh, note_en=en, merged_commit=None, notice_id=None), ts)
 
 
-def notify_return(row: dict, ts: str, note: str) -> None:
+def notify_return(row: dict, ts: str, note: str, failed: Optional[list] = None) -> None:
     t = s.db.one("SELECT * FROM tasks WHERE id=?", row["task_id"])
     if t:
         s.receipts.write(s.db, t, ts, "merge_returned",
                          {"status": "merge_returned", "merge_state": "returned", "reason": note,
                           "branch": row["branch"], "commit_sha": row["commit_sha"],
+                          **({"failed_tests": failed} if failed else {}),
                           "hint": "请根据退回原因，使用 continue_from 接续原任务修改"})
 
 
@@ -601,7 +602,8 @@ def close_tickets(row: dict, ts: str, *, followup: bool = False, corrected: bool
     if row["state"] not in ("merged", "returned", "superseded") and not row.get("expired_at"):
         if row["notice_id"]:
             withdraw_notice(row["notice_id"], ts)
-        return
+        if not corrected:
+            return
     state = "published" if row["published"] else "expired" if row.get("expired_at") else row["state"]
     release = s.merge_auto.release_of(row["line_id"], row["merged_commit"])
     label = "已合并 · 已发布" if row["published"] else WAITING[0] if row["awaiting_release"] else {
@@ -650,6 +652,8 @@ def linked_status(links: list) -> tuple[str, str]:
     pending = [r for r in links if not r["outcome"]]
     if pending:
         return transfer_status(any(r["claimed"] for r in pending))
+    if links and all(r["outcome_state"] == "void" for r in links):
+        return "不再需要合并", "No longer needed"
     back = [r for r in links if r["outcome_state"] == "returned"]
     if back:
         return ("已退回：" + "、".join(r["outcome_note"] or "" for r in back),
@@ -785,6 +789,7 @@ def inbox_display(tasks: list) -> None:
         if now:   # one message can ask for several deliveries
             zh, en = "、".join(w[0] for w in now), ", ".join(w[1] for w in now)
         t.update(status_text=zh, status_text_en=en, inbox_delivery=route)
+    s.letters.show(tickets)
 
 
 # ---- views --------------------------------------------------------------------------------------------------
@@ -811,12 +816,19 @@ def view(row: dict, lead: Optional[str] = None, requests: Optional[dict] = None,
             "in_progress": bool(now) and not (own and own[1]), "automatic": bool(own), "awaiting_release": bool(row["awaiting_release"]), "new_commits": bool(row["new_commits"]),
             "note": row["note"], "note_en": row.get("note_en"), "merged_commit": row["merged_commit"], "published": bool(row["published"]),
             "notice_id": row["notice_id"] or None,
+            **({"failed_tests": rounds[-1]["tests"]} if (rounds := fix.failed_tests(row)) else {}),
             "resolved_at": row["resolved_at"], "resolved_by": row["resolved_by"]}
 
 
 def task_merge(task_id: str) -> Optional[dict]:
     """What a dispatcher sees on their order (get_task_status / get_task_result / task list)."""
-    return merge_for([task_id]).get(task_id)
+    m = merge_for([task_id]).get(task_id)
+    if m:
+        row = s.db.one("""SELECT m.failed_tests FROM merge_request_tasks x JOIN merge_requests m ON m.line_id=x.line_id
+                          WHERE x.task_id=?""", task_id)
+        if rounds := fix.failed_tests(row):     # not in lists: up to 20 errors for each round
+            m["failed_tests"] = rounds
+    return m
 
 
 def merge_for(ids: list) -> dict:
@@ -894,7 +906,8 @@ def op_list(user: Optional[dict], project: Optional[str], state: Optional[str] =
             args.append(user["client_id"])
     with site_reset.display(s.db):
         rows = s.db.all(f"""SELECT m.*, {again.OVERDUE} overdue FROM merge_requests m WHERE {' AND '.join(where)}
-                            ORDER BY {'' if mine else 'overdue DESC, '}finished_at, line_id LIMIT ?""",
+                            ORDER BY {'' if mine else 'overdue DESC, '}{'resolved_at DESC, ' if state == 'returned' else ''}
+                            finished_at, line_id LIMIT ?""",
                         again.cutoff(), *args, limit)
         count = s.db.one(f"SELECT count(*) n FROM merge_requests WHERE {' AND '.join(where)}", *args)["n"]
         lead = lead_email(name)
@@ -972,10 +985,14 @@ def _resolve(user, task_id, state, note, merged_commit, expected_commit, publish
     project = row["project"]
     require_lead(user, project)
     connector = is_connector(user, project)
-    if row["approval_action"] and state != "pending" and not (state == "void" and row["state"] == "returned") and not (
+    # A returned request is over. Filling in what became of it only corrects the record, whoever decided on it before.
+    backfill = row["state"] == "returned" and state in ("merged", "void")
+    if row["approval_action"] and state != "pending" and not backfill and not (
             published and row["awaiting_release"] and row["approval_action"] == "publish"):
         s.merge_approval.handled(row)
-    if not can_lead(user, project) and (not row["forwarded_at"] or row["notice_client_id"] != user["client_id"]
+    # The supervisor's session may say the same again, and report the release of what it filled in.
+    known = state in ("merged", "void") and row["state"] == state and row["merged_commit"] == (merged_commit or None)
+    if not can_lead(user, project) and not backfill and not known and (not row["forwarded_at"] or row["notice_client_id"] != user["client_id"]
                                        or state == "void"):
         raise HTTPException(403, {"error_code": "MERGE_LEAD_REQUIRED"})
     if state not in STATES:
@@ -1000,11 +1017,14 @@ def _resolve(user, task_id, state, note, merged_commit, expected_commit, publish
     merged_commit = (merged_commit or "").strip() or None
     if merged_commit and (state != "merged" or not SHA.fullmatch(merged_commit)):
         raise HTTPException(400, {"error_code": "BAD_COMMIT", "error_msg": "merged_commit 只用于 merged，且须为提交号"})
-    if task_id != row["task_id"] and (state == "pending" or expected_commit or connector or row["forwarded_at"]):
+    if task_id != row["task_id"] and (state == "pending" or expected_commit or connector or row["forwarded_at"]
+                                      or backfill and state == "merged"):
         raise HTTPException(409, {"error_code": "SUPERSEDED", "error_msg": "旧交付已被取代"})
+    if backfill and expected_commit and expected_commit.lower() != row["commit_sha"].lower():
+        raise HTTPException(409, {"error_code": "STALE_MERGE", "error_msg": COMMIT_CHANGED})
     if merged_commit:
         check_release_time(row, merged_commit)
-    report = state == "merged" and (published or (connector and row["forwarded_at"]))
+    report = state == "merged" and (published or connector and (row["forwarded_at"] or backfill))
     if report and not expected_commit:
         raise HTTPException(400, {"error_code": "SOURCE_COMMIT_REQUIRED"})
     if (state == "merged" and row["state"] == "pending" and (expected_commit or row["forwarded_at"])
@@ -1012,11 +1032,13 @@ def _resolve(user, task_id, state, note, merged_commit, expected_commit, publish
         state, note, merged_commit, published = "returned", COMMIT_CHANGED, None, False
     if published and (state != "merged" or not s.db.one(
             """SELECT 1 FROM merge_inbox_links WHERE line_id=? AND release_requested=1 AND requested_commit=?
-               AND (outcome IS NULL OR (resolved_task=? AND outcome_state IN ('merged','published')))""", row["line_id"], row["commit_sha"], row["task_id"])):
+               AND (outcome IS NULL OR (resolved_task=? AND (outcome_state IN ('merged','published')
+                                                             OR ? AND outcome_state='returned')))""",
+            row["line_id"], row["commit_sha"], row["task_id"], backfill)):
         raise HTTPException(409, {"error_code": "RELEASE_NOT_REQUESTED", "error_msg": "仅明确要求发布的请求可回填发布结果"})
     # Keep legacy out-of-band publication reports for projects without a saved policy.
     watched = bool(s.merge_auto.url_for(row))
-    if (published and not row["awaiting_release"] and not jobs.policy(project)["release_steps"] and not watched
+    if (published and not row["awaiting_release"] and not backfill and not jobs.policy(project)["release_steps"] and not watched
             and s.db.one("SELECT 1 FROM merge_policy WHERE project=?", project)):
         raise HTTPException(409, {"error_code": "RELEASE_NOT_CONFIGURED", "error_msg": jobs.NO_STEPS})
     if state == "merged" and not jobs.policy(project)["release_steps"] and not published and not watched:
@@ -1039,16 +1061,39 @@ def _resolve(user, task_id, state, note, merged_commit, expected_commit, publish
     # A delayed publication can extend a confirmed merge, never replace the original source or merge.
     followup = (published and not row["published"] and row["state"] == "merged"
                 and merged_commit == row["merged_commit"] and source_matches(row, expected_commit))
-    # Voiding a returned request withdraws it: a later delivery is then not merged automatically.
-    withdraw = row["state"] == "returned" and state == "void"
+    if backfill:
+        return fill_in(row, state, note, merged_commit, published, by, ts)
     if ((row["forwarded_at"] or published or row["published"]) and row["state"] != "pending"
-            and not followup and not withdraw):
+            and not followup):
         raise HTTPException(409, {"error_code": "ALREADY_RESOLVED"})
-    if row["state"] != "pending" and jobs.job(row) and not withdraw and not (followup and row["awaiting_release"]):
+    if row["state"] != "pending" and jobs.job(row) and not (followup and row["awaiting_release"]):
         raise HTTPException(409, {"error_code": "ALREADY_RESOLVED"})
-    if not withdraw and not fixing and not (followup and row["awaiting_release"]):
+    if not fixing and not (followup and row["awaiting_release"]):
         jobs.cancel_waiting(row, ts)
     return settle(row, state, note, merged_commit, published, by, ts, followup=followup)
+
+
+def fill_in(row, state, note, merged_commit, published, by, ts):
+    """What became of a returned request, as the lead or the supervisor reports it. A record only: nothing is merged
+    or released. No longer needed withdraws it, so that a later delivery is not merged automatically."""
+    job = jobs.job(row)
+    if job and not job["claimed"]:
+        jobs.cancel_waiting(row, ts)
+    elif job and job["failure"]:
+        s.db.run("UPDATE merge_jobs SET failure=NULL WHERE job_id=?", job["job_id"])
+    waiting = state == "merged" and not published and bool(s.db.one(
+        """SELECT 1 FROM merge_inbox_links WHERE line_id=? AND release_requested=1 AND requested_commit=?
+           AND (outcome IS NULL OR resolved_task=? AND outcome_state='returned')""",
+        row["line_id"], row["commit_sha"], row["task_id"]))
+    s.db.event(row["task_id"], "merge_backfilled",
+               {"by": by, "at": ts, "from": "returned", "to": state, "commit_sha": row["commit_sha"],
+                "merged_commit": merged_commit, "published": published, "note": note, "returned_note": row["note"]})
+    # The earlier approval ended with the return. Its reason stays readable as that of the previous attempt.
+    s.db.run("UPDATE merge_requests SET approval_action=NULL,previous_reason=note WHERE line_id=?", row["line_id"])
+    done = settle(row, state, note, merged_commit, published, by, ts, waiting=waiting, corrected=True)
+    if waiting and merged_commit:
+        s.merge_landed.check(row, merged_commit)
+    return done
 
 
 def settle(row, state, note, merged_commit, published, by, ts, *, followup=False, cause=None, note_en=None,
@@ -1073,7 +1118,8 @@ def settle(row, state, note, merged_commit, published, by, ts, *, followup=False
         if j and j["release_ticket"]:
             finish_ticket(j["release_ticket"], "已发布 · " + merged_commit, ts)
     if state == "returned" and not (row["state"] == "returned" and row["note"] == note):
-        notify_return(row, ts, note)
+        rounds = fix.failed_tests(s.db.one("SELECT failed_tests FROM merge_requests WHERE line_id=?", row["line_id"]))
+        notify_return(row, ts, note, rounds[-1]["tests"] if rounds and cause == "tests" else None)
     new = s.db.one("SELECT * FROM merge_requests WHERE line_id=?", row["line_id"])
     close_tickets(new, ts, followup=followup, corrected=corrected)
     if returned and by == "算力池":

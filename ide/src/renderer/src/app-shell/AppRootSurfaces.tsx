@@ -45,8 +45,6 @@ import { useLocalAgentCliUpdateCheck } from '../components/agent-cli-update/use-
 import * as surfaceSettings from './root-surfaces/app-root-surface-settings'
 import type { FloatingWorkspacePanelState } from '../components/floating-terminal/workspace/use-floating-workspace-panel'
 import type { OnboardingGate } from './startup/use-onboarding-and-feature-tips'
-import { useRoanUi } from '@/components/roan/roan-ui-state'
-import { isWebClientLocation } from './platform/web-client-location'
 
 import {
   AddProjectFromFolderDialog,
@@ -90,8 +88,6 @@ export const AppRootSurfaces = memo(function AppRootSurfaces({
 }): React.JSX.Element {
   const t = useTranslate()
   const languageReady = useLanguageReadiness((state) => state.ready)
-  // ROAN 主流程：工作台打开时不让上游首次引导/遥测提示盖住主界面（关闭工作台后照常显示）。
-  const roanWorkbenchOpen = useRoanUi().panelOpen && !isWebClientLocation()
   const { mountedLazyModalIds, shouldMountAddRepoDialog } = useLazyModalMounts()
   usePrefetchAvatarCapability()
   useLocalAgentCliUpdateCheck()
@@ -295,7 +291,7 @@ export const AppRootSurfaces = memo(function AppRootSurfaces({
       <PluginInstallTrustDialogHost />
       {/* Mount once per session; the internal gate selects pre-telemetry users (telemetry-plan.md §First-launch experience). */}
       <OverlayBoundary boundaryId="overlay.telemetry-first-launch" resetKey={telemetryOptedIn}>
-        {roanWorkbenchOpen ? null : <TelemetryFirstLaunchSurface />}
+        <TelemetryFirstLaunchSurface />
       </OverlayBoundary>
       <OverlayBoundary boundaryId="overlay.zoom" resetKey={activeView}>
         <ZoomOverlay />
@@ -343,7 +339,7 @@ export const AppRootSurfaces = memo(function AppRootSurfaces({
       >
         <CrashReportDialog />
       </ModalBoundary>
-      {onboardingGate.onboarding && onboardingGate.shouldRender && !roanWorkbenchOpen
+      {onboardingGate.onboarding && onboardingGate.shouldRender
         ? createPortal(
             <Suspense fallback={null}>
               <RecoverableRenderErrorBoundary

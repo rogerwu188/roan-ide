@@ -1,3 +1,4 @@
+import { roanPoolGenerator } from '../../roan/roan-native-guard'
 import type { ClaudeRuntimeAuthPreparation } from '../../claude-accounts/runtime-auth/runtime-auth-types'
 import { applyClaudeEnvPatch } from '../../claude-accounts/runtime-auth/environment'
 import { readShellStartupEnvVar } from '../../pty/shell-startup/shell-startup-env'
@@ -107,6 +108,15 @@ async function resolveHostBaseEnv(
     console.error('[commit-message] Failed to resolve the login-shell environment:', error)
     return undefined
   }
+}
+
+// Pool generation only needs the prompt. It must work without a local account or CLI.
+export function prepareSourceControlGenerationEnv(
+  ...args: Parameters<typeof prepareLocalCommitMessageAgentEnv>
+): ReturnType<typeof prepareLocalCommitMessageAgentEnv> {
+  return roanPoolGenerator()
+    ? Promise.resolve({ ok: true })
+    : prepareLocalCommitMessageAgentEnv(...args)
 }
 
 /** No target means a host-binary spawn; resolvers must not fall back to the WSL account policy. */

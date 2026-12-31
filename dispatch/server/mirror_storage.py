@@ -86,9 +86,22 @@ def moved_site():
             return info
 
 
+# Set once at database startup from the platform-installed copy of the registration.
+_hosted_env = None
+
+
+def remote_hosted():
+    return _hosted_env == config.ENV_FILE and not config.self_managed()
+
+
+def remote_accounting():
+    # A migrated customer site has a separate transport but the same public ledger.
+    return config.self_managed() or remote_hosted()
+
+
 def uses_site_link():
     """A moved site keeps its original billing channel even on a customer server."""
-    return config.self_managed() and not moved_site()
+    return remote_accounting() and not moved_site()
 
 
 def identity():

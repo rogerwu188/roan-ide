@@ -1,4 +1,8 @@
 import { ipcMain, powerMonitor, session } from 'electron'
+import { installLiveSource } from '../roan/live/live-source'
+import { activeExecution, executionGeneration } from '../roan/roan-execution-session'
+import { readRoanSettings } from '../roan/roan-settings'
+import { schedulerOrigin } from '../../shared/roan/scheduler-url'
 import { installRoanNativeGuard } from '../roan/roan-native-guard'
 import { setPtyHostBindings } from '../ipc/pty/pty-host-bindings'
 import { windowOfSender } from '../window/app-window-registry'
@@ -17,10 +21,25 @@ import {
 } from './electron-utility-worker-hosts'
 
 export function installElectronNativeServices(): void {
-  installRoanNativeGuard(async (channel) => {
-    const { requireRoanNativeExecution } = await import('../roan/roan-execution')
-    return requireRoanNativeExecution(channel)
+  installLiveSource({
+    selected: () => !activeExecution(),
+    catalogScope: () =>
+      JSON.stringify([schedulerOrigin(readRoanSettings().baseUrl), executionGeneration()]),
+    access: async () => (await import('../roan/live/live-client')).liveAccess()
   })
+  installRoanNativeGuard(
+    async (channel) => {
+      const { requireRoanNativeExecution } = await import('../roan/roan-execution')
+      return requireRoanNativeExecution(channel)
+    },
+    () =>
+      activeExecution()
+        ? undefined
+        : async (...args) => {
+            const { generatePoolText } = await import('../roan/roan-text-generation')
+            return generatePoolText(...args)
+          }
+  )
   // Bind PTY IPC/power at process scope: headless serve has no window yet and must not register no-op handlers.
   setPtyHostBindings({
     ipc: ipcMain,

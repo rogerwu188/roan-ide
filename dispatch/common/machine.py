@@ -9,14 +9,17 @@ Server side (clean_report, describe): the report is cut down to short plain text
 desktop / Linux host) picks its icon, and the title is 「编号# 读到的电脑名」 with 「型号 · 系统」 under it (an
 admin's note goes after them, it never replaces the name). A worker that reports nothing is named by its host.
 """
+import hashlib
 import os
 import platform
 import re
+import secrets
 import shutil
 import socket
 import subprocess
 from pathlib import Path
 from typing import Callable, Optional
+from urllib.parse import urlsplit
 
 CTRL = re.compile(r"[\x00-\x1f\x7f<>]")
 # what DMI says when the maker filled in nothing
@@ -88,6 +91,44 @@ def is_wsl(read: Callable = _read) -> bool:
     return "microsoft" in read("/proc/sys/kernel/osrelease").lower()
 
 
+def cloud_provider(read: Callable = _read) -> str:
+    """Positive local signals only. Never query a metadata service or infer cloud from a VM or hostname."""
+    if read("/sys/devices/virtual/dmi/id/sys_vendor").strip().lower() == "amazon ec2":
+        return "AWS"
+    return {"aws": "AWS", "azure": "Azure", "gce": "Google Cloud", "digitalocean": "DigitalOcean",
+            "aliyun": "阿里云"}.get(read("/run/cloud-init/cloud-id").strip().lower(), "")
+
+
+def enrollment_cloud_id(server: str, previous: str = "", read: Callable = _read) -> str:
+    """New Linux enrollments only. A cloned hostname and /etc/machine-id need not be unique.
+    Keep the site-specific digest in the worker env so boot never depends on cloud-init timing."""
+    provider = cloud_provider(read)
+    if not provider or is_wsl(read):
+        return ""
+    instance = read("/var/lib/cloud/data/instance-id").strip()
+    if provider == "AWS":
+        # Prefer the live board tag to image contents, ignoring generic cloud-init placeholders.
+        tag = read("/sys/devices/virtual/dmi/id/board_asset_tag").strip()
+        instance = next((v for v in (tag, instance) if re.fullmatch(r"i-(?:[0-9a-f]{8}|[0-9a-f]{17})", v)), "")
+    if instance and instance != "iid-datasource-none" and clean(instance):
+        key = f"worker:{urlsplit(server).hostname}:{provider}:{instance}"
+        return hashlib.sha256(key.encode()).hexdigest()[:32]
+    return previous if re.fullmatch("[0-9a-f]{32}", previous) else secrets.token_hex(16)
+
+
+def worker_host(hostname: str) -> str:
+    """Keep the original hostname on existing installations, including after an upgrade."""
+    ident = os.environ.get("AGENT_RUNTIME_CLOUD_ID")
+    if ident and not re.fullmatch("[0-9a-f]{32}", ident):
+        raise ValueError("Invalid cloud worker identity")
+    return "cloud-" + ident if ident else hostname
+
+
+def is_cloud_host(host: Optional[str]) -> bool:
+    """Match the enrollment identity, never a display label or a generic cloud-* hostname."""
+    return bool(host and host.startswith("cloud-") and re.fullmatch(r"cloud-[0-9a-f]{32}", host))
+
+
 def wsl_distro(run: Callable = _run) -> str:
     """A systemd user service may not inherit WSL_DISTRO_NAME. The UNC root also names the distribution."""
     if name := os.environ.get("WSL_DISTRO_NAME"):
@@ -131,6 +172,8 @@ def read_identity(system: Optional[str] = None, run: Callable = _run, read: Call
                 "model": clean(read("/sys/devices/virtual/dmi/id/product_name"), MODEL_MAX)}
         if is_wsl(read):
             info.update(os="wsl", wsl_distro=wsl_distro(run), wsl_user=run(["id", "-un"]))
+        elif provider := cloud_provider(read):
+            info["model"] = clean(" · ".join(filter(None, [provider + " 云主机", info["model"]])), MODEL_MAX)
         return info
     return {"os": clean(osn, 16), "name": clean(host), "model": None}
 

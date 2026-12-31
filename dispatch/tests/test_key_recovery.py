@@ -373,7 +373,7 @@ def test_no_material_created_by_startup_or_metadata_or_legacy_read(tmp_path, mon
 
 
 def test_missing_cryptography_library_is_a_safe_error_and_keeps_old_key_working(runtime, monkeypatch):
-    """Release-watch does not pip install: a missing AEAD library must not stop startup or break an existing key."""
+    """release-monitor does not pip install: a missing AEAD library must not stop startup or break an existing key."""
     s, c = runtime
     member, email = make_member(s, c)
     made = issue(c, member)

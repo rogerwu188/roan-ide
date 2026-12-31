@@ -1,6 +1,7 @@
 // Sharing a bot by link: build the candidate, publish it, move or stop the bot's one link.
 import type { Bot } from '../../../../shared/bot-types'
 import {
+  BotShareAudience,
   BotSharePartView,
   BotSharePublish,
   BotSharePrepare,
@@ -37,6 +38,16 @@ function botOf(runtime: RoanRuntimeService, botId: string): Bot {
 
 export const BOT_SHARE_METHODS = [
   defineMethod({
+    name: 'bots.share.audience',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: BotShareAudience,
+    handler: async ({ botId, project }, context) => {
+      const bot = authorizedBot(context, botId)
+      return (await context.runtime.botShares()).audience(bot, project)
+    }
+  }),
+  defineMethod({
     name: 'bots.share.prepare',
     permission: 'workspace',
     share: 'not-shared',
@@ -58,12 +69,12 @@ export const BOT_SHARE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: BotSharePublish,
-    handler: async ({ botId, candidateId, setupNote = '', link }, context) => {
+    handler: async ({ botId, candidateId, setupNote = '', link, destination }, context) => {
       const bot = authorizedBot(context, botId)
       const shares = await context.runtime.botShares()
       return link
         ? shares.update(bot, candidateId, setupNote, link)
-        : shares.publish(bot, candidateId, setupNote)
+        : shares.publish(bot, candidateId, setupNote, destination)
     }
   }),
   defineMethod({

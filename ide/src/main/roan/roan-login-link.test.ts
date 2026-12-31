@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   isRoanLoginDeepLinkUrl,
   isRoanSchemeUrl,
-  isTrustedLoginServer,
   normalizeLoginServer,
-  parseRoanLoginServer,
-  sameServerOrigin
+  parseRoanLoginServer
 } from './roan-login-link'
 
 const login = (server: string): string => `roan://login?server=${encodeURIComponent(server)}`
@@ -43,9 +41,13 @@ describe('roan://login link parsing', () => {
     expect(parseRoanLoginServer(login('https://Mirror.roan.example.com:8443'))).toBe(
       'https://mirror.roan.example.com:8443'
     )
-    expect(parseRoanLoginServer('roan://login?server=agents.roan.example.com')).toBe(
-      'https://agents.roan.example.com'
+    expect(parseRoanLoginServer('roan://login?server=agents.roan.example.com')).toBeNull()
+    expect(parseRoanLoginServer('roan://login?site=https%3A%2F%2Fcorp.example')).toBe(
+      'https://corp.example'
     )
+    expect(
+      parseRoanLoginServer('roan://login?server=https://a.example&site=https://b.example')
+    ).toBeNull()
   })
 
   it('returns no server when absent or not a plain https origin', () => {
@@ -65,50 +67,5 @@ describe('roan://login link parsing', () => {
       expect(parseRoanLoginServer(login(server))).toBeNull()
       expect(normalizeLoginServer(server)).toBeNull()
     }
-  })
-})
-
-describe('login server allow-list', () => {
-  it('does not trust an unconfigured domain', () => {
-    for (const server of [
-      'https://roan.example.com',
-      'https://agents.roan.example.com',
-      'https://mirror.cn.roan.example.com',
-      'https://agents.roan.example.com:8443'
-    ]) {
-      expect(isTrustedLoginServer(server, [])).toBe(false)
-    }
-  })
-
-  it('rejects look-alike and cleartext hosts', () => {
-    for (const server of [
-      'https://evilroan.example.com',
-      'https://roan.example.com.evil.example',
-      'https://agents.roan.example.comx',
-      'https://roan-life.example',
-      'http://agents.roan.example.com',
-      'https://example.com',
-      'not a url'
-    ]) {
-      expect(isTrustedLoginServer(server, [])).toBe(false)
-    }
-  })
-
-  it('trusts other hosts only when already saved in the IDE, over https', () => {
-    expect(isTrustedLoginServer('https://ar.corp.example', ['https://ar.corp.example'])).toBe(true)
-    expect(isTrustedLoginServer('https://ar.corp.example', ['https://ar.corp.example/'])).toBe(true)
-    expect(isTrustedLoginServer('https://ar.corp.example', ['https://other.example'])).toBe(false)
-    expect(isTrustedLoginServer('https://ar.corp.example:8443', ['https://ar.corp.example'])).toBe(
-      false
-    )
-    // A saved local debug server never makes a cleartext deep link acceptable.
-    expect(isTrustedLoginServer('http://127.0.0.1:8787', ['http://127.0.0.1:8787'])).toBe(false)
-    expect(isTrustedLoginServer('https://127.0.0.1:8787', ['http://127.0.0.1:8787'])).toBe(false)
-  })
-
-  it('compares servers by origin', () => {
-    expect(sameServerOrigin('https://agents.roan.example.com/', 'https://agents.roan.example.com')).toBe(true)
-    expect(sameServerOrigin('https://agents.roan.example.com:443', 'https://agents.roan.example.com')).toBe(true)
-    expect(sameServerOrigin('https://a.roan.example.com', 'https://b.roan.example.com')).toBe(false)
   })
 })

@@ -36,7 +36,7 @@ os.environ.update({
     'AGENT_RUNTIME_IDE_GITHUB_DOWNLOAD': 'https://github.com/example/roan/releases/download',
     'AGENT_RUNTIME_LEGACY_REPOS': 'example/roan',
     'AGENT_RUNTIME_STATION_REPO': 'example/roan',
-    'AGENT_RUNTIME_SEED_BASE_REF': 'ar-release',
+    'AGENT_RUNTIME_SEED_BASE_REF': 'release',
     'AGENT_RUNTIME_LEGACY_PROJECT_LABEL': 'Example Project',
     'AGENT_RUNTIME_LEGACY_SUBMITTER': 'Maintainer',
     'AGENT_RUNTIME_SHARED_MACHINES': '0=laptop.example.org,1=station.example.org',
@@ -217,5 +217,6 @@ def chinese_browser():
 def no_server_look(monkeypatch):
     """Opening or agreeing to a merge compares it with main over the network at once. Tests have none. The tests of
     that check (test_merge_look.py) turn it on for a repository on this disk."""
-    from server import merge_look
+    from server import letters, merge_look
     monkeypatch.setattr(merge_look, "server_side", False)
+    monkeypatch.setattr(letters, "server_side", False)

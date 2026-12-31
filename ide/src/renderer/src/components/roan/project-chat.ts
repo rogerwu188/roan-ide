@@ -17,11 +17,17 @@ import type {
   RoanSubmitResult,
   RoanTask,
   RoanTaskAddition,
+  RoanSubmitInput,
   RoanTaskDetail
 } from '../../../../shared/roan/types'
 import { MAX_CHAT_ATTACHMENT_BYTES, MAX_DRAFT_FILES } from '../../../../shared/roan/chat-limits'
 
-export type Scope = { expectedOwner: string; project: string }
+export type Scope = {
+  expectedOwner: string
+  project: string
+  /** Shown in a native chat tab, which keeps its own project whatever the workbench has selected. */
+  inTab?: true
+}
 export type SentMessage = RoanTaskDetail & { addition?: RoanTaskAddition }
 export type ChatApi = Pick<
   RoanApi,
@@ -327,6 +333,8 @@ export class ChatDraft {
   }
 
   snapshot = (): Snapshot => this.state
+  /** Files uploaded outside the draft join it with this ID. */
+  uploadDraftId = (): string | undefined => this.draftId
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
     return () => {
@@ -825,7 +833,10 @@ export class ChatDraft {
   async send(
     api: ChatApi,
     newKey: () => string,
-    options?: { repo?: string; baseRef?: string; allowDispatchTools?: boolean },
+    options?: Pick<
+      RoanSubmitInput,
+      'repo' | 'baseRef' | 'allowDispatchTools' | 'adapter' | 'workspace'
+    >,
     current?: () => boolean
   ): Promise<SentMessage | undefined> {
     const { text, history, items, busy, recovery } = this.state
@@ -867,7 +878,8 @@ export class ChatDraft {
               .filter(Boolean)
               .join('\n\n')
           : text
-      const key = this.parent ? undefined : JSON.stringify([options, labels])
+      const workspace = options?.workspace
+      const key = this.parent && !workspace ? undefined : JSON.stringify([options, labels])
       if (key !== this.optionsKey) {
         this.requestKey = undefined
       }
@@ -878,7 +890,10 @@ export class ChatDraft {
         expectedOwner,
         prompt,
         idempotencyKey: this.requestKey,
-        ...(this.parent ? { continueFrom: this.parent, appendIfActive: true } : options),
+        // A message that carries code starts its own turn, so it can't join a running one.
+        ...(this.parent
+          ? { continueFrom: this.parent, ...(workspace ? { workspace } : { appendIfActive: true }) }
+          : options),
         ...(items.length
           ? { attachments: items.flatMap((item) => (item.id ? [item.id] : [])) }
           : {})

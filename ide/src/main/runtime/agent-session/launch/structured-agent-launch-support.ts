@@ -1,3 +1,4 @@
+import { usesPool } from '../../../roan/live/live-source'
 import type { AgentSessionExecutionLocation } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import type { StructuredAgentId } from '../../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
@@ -57,6 +58,7 @@ export async function observeStructuredAgentLaunch(
   runtime: LaunchSettingsRuntime,
   refreshShellOnMiss: boolean
 ): Promise<AgentCliVersionCheck | null> {
+  if (usesPool(agent)) return null
   const check = structuredAgentRuntimeMetadata(agent)?.launchCheck
   if (!check) {
     return null

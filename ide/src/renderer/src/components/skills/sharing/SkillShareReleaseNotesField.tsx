@@ -1,3 +1,4 @@
+import { SKILL_RELEASE_NOTES_MAX_LENGTH } from '../../../../../shared/skills/sharing/skill-cloud-contract'
 import { ImeTextarea } from '@/lib/text-input/ime/ime-text-field'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import { Label } from '@/components/ui/label'
@@ -45,7 +46,7 @@ export function SkillShareReleaseNotesField({
               onSubmit()
             }
           }}
-          maxLength={10_000}
+          maxLength={SKILL_RELEASE_NOTES_MAX_LENGTH}
           placeholder={
             newVersion
               ? t(

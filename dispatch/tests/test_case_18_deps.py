@@ -1,6 +1,6 @@
 """a repository's test dependencies are installed by the worker, once, and shared.
 
-  .venv/bin/python tests/test_case_18_deps.py
+  python -m pytest tests/test_case_18_deps.py
 
 (A) worker/deps.py: which files are read; the environment is built from them (pytest always), named by their
     content, reused by the next task and by another checkout of the same files, rebuilt when a file changes;
@@ -17,37 +17,33 @@ import os
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import zipfile
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
-TMP = Path(tempfile.mkdtemp(prefix="ar-std18-"))
-WHEELS = TMP / "wheels"
-os.environ.update({"AGENT_RUNTIME_DB": str(TMP / "test.db"), "AGENT_RUNTIME_WORK_ROOT": str(TMP / "work"),
-                   "AGENT_RUNTIME_PIP_ARGS": f"--no-index --find-links {WHEELS}",
-                   "GIT_CONFIG_GLOBAL": str(TMP / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"})
-(TMP / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@example.invalid\n")
-for k in ("AGENT_RUNTIME_TASK_DEPS", "AGENT_RUNTIME_ENVS_KEEP", "VIRTUAL_ENV"):
-    os.environ.pop(k, None)
-sys.path.insert(0, str(ROOT))
+
+if __name__ == "__main__":
+    # Let pytest isolate HOME and the worker configuration before importing the worker.
+    sys.path.insert(0, str(ROOT))
+    raise SystemExit(pytest.main([__file__]))
 
 from adapters import claude_code  # noqa: E402
 from worker import deps, prep  # noqa: E402
 
 
-def wheel(name: str, version: str, files: dict, scripts: str = "") -> None:
+def wheel(wheels: Path, name: str, version: str, files: dict, scripts: str = "") -> None:
     """A wheel by hand: a zip with the package and its dist-info."""
-    WHEELS.mkdir(exist_ok=True)
     info = f"{name}-{version}.dist-info"
     files = dict(files) | {f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
                            f"{info}/WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n"}
     if scripts:
         files[f"{info}/entry_points.txt"] = scripts
     record = ""
-    with zipfile.ZipFile(WHEELS / f"{name}-{version}-py3-none-any.whl", "w") as z:
+    with zipfile.ZipFile(wheels / f"{name}-{version}-py3-none-any.whl", "w") as z:
         for path, text in files.items():
             data = text.encode()
             z.writestr(path, data)
@@ -56,13 +52,26 @@ def wheel(name: str, version: str, files: dict, scripts: str = "") -> None:
         z.writestr(f"{info}/RECORD", record + f"{info}/RECORD,,\n")
 
 
-wheel("pytest", "9.9.9", {"pytest/__init__.py": "", "pytest/__main__.py":
-                          "import demo_dep\ndef main():\n    print('stub pytest ran, demo_dep', demo_dep.V)\n"
-                          "if __name__ == '__main__':\n    main()\n"},
-      "[console_scripts]\npytest = pytest.__main__:main\n")
-wheel("demo_dep", "1.0", {"demo_dep.py": "V = '1.0'\n"})
-wheel("demo_dep", "2.0", {"demo_dep.py": "V = '2.0'\n"})
-wheel("other_dep", "3.1", {"other_dep.py": "V = '3.1'\n"})
+@pytest.fixture
+def offline(tmp_path, monkeypatch):
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    wheel(wheels, "pytest", "9.9.9", {"pytest/__init__.py": "", "pytest/__main__.py":
+                                     "import demo_dep\ndef main():\n    print('stub pytest ran, demo_dep', demo_dep.V)\n"
+                                     "if __name__ == '__main__':\n    main()\n"},
+          "[console_scripts]\npytest = pytest.__main__:main\n")
+    wheel(wheels, "demo_dep", "1.0", {"demo_dep.py": "V = '1.0'\n"})
+    wheel(wheels, "demo_dep", "2.0", {"demo_dep.py": "V = '2.0'\n"})
+    wheel(wheels, "other_dep", "3.1", {"other_dep.py": "V = '3.1'\n"})
+
+    gitconfig = tmp_path / "gitconfig"
+    gitconfig.write_text("[user]\n\tname = t\n\temail = t@example.invalid\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("AGENT_RUNTIME_PIP_ARGS", f"--no-index --find-links {wheels}")
+    for k in ("AGENT_RUNTIME_TASK_DEPS", "AGENT_RUNTIME_ENVS_KEEP", "VIRTUAL_ENV"):
+        monkeypatch.delenv(k, raising=False)
+    return tmp_path
 
 
 def sh(*args, cwd=None) -> str:
@@ -93,10 +102,10 @@ def py(env: dict, code: str) -> str:
     return sh(env["bin"] + "/python", "-c", code)
 
 
-def part_a() -> None:
-    work = TMP / "work"
+def test_shared_environment(offline) -> None:
+    work = offline / "work"
     work.mkdir(exist_ok=True)
-    r1 = make_repo(TMP / "co1")
+    r1 = make_repo(offline / "co1")
     assert [str(f.relative_to(r1)) for f in deps.find_files(r1)] == \
         ["requirements-dev.txt", "engine/pyproject.toml", "engine/requirements.txt"]
     what = deps.plan(r1)
@@ -122,7 +131,7 @@ def part_a() -> None:
             # the next task, and another checkout with the same files: the same environment, nothing rebuilt
             t0 = time.time()
             e2 = deps.ensure(work, name, r1)
-            r2 = make_repo(TMP / f"co2-{mode}")
+            r2 = make_repo(offline / f"co2-{mode}")
             e3 = deps.ensure(work, name, r2)
             assert (e2["dir"], e2["built"], e3["dir"], e3["built"]) == (e1["dir"], False, e1["dir"], False), (e2, e3)
             assert time.time() - t0 < 3
@@ -138,7 +147,7 @@ def part_a() -> None:
                 deps.find_uv = real_find
 
     # one file names a package that does not exist: the rest still goes in, and the task is told
-    r3 = make_repo(TMP / "co3")
+    r3 = make_repo(offline / "co3")
     (r3 / "requirements-extra.txt").write_text("no-such-package-xyz==1\n")
     e = deps.ensure(work, "acme/bad", r3)
     assert e["ok"] and e["failed"] == ["requirements-extra.txt"] and e["detail"], e
@@ -167,7 +176,7 @@ def part_a() -> None:
     print("Python version: the worker's own unless a pyproject asks for a newer one (found on the machine, or fetched by uv)")
 
     # nothing to do
-    plain = TMP / "plain"
+    plain = offline / "plain"
     (plain / "src").mkdir(parents=True)
     (plain / "package.json").write_text("{}")
     assert deps.ensure(work, "acme/plain", plain) is None and deps.note(None) == "" and deps.task_env(None) == {}
@@ -176,7 +185,7 @@ def part_a() -> None:
     os.environ.pop("AGENT_RUNTIME_TASK_DEPS")
 
     # two tasks of one repository at the same moment: built once
-    r5 = make_repo(TMP / "co5", demo="2.0")
+    r5 = make_repo(offline / "co5", demo="2.0")
     (r5 / "requirements-dev.txt").write_text("pytest==9.9.9\nother_dep\n")
     got = []
     ts = [threading.Thread(target=lambda: got.append(deps.ensure(work, "acme/race", r5, prep.Ctx(300)))) for _ in range(2)]
@@ -185,17 +194,20 @@ def part_a() -> None:
     assert len(got) == 2 and got[0]["dir"] == got[1]["dir"] and sorted(g["built"] for g in got) == [False, True], got
     print("two tasks at once: one builds, the other waits and uses it")
 
-    # only the newest few stay
+    # Only environments last used more than a day ago are eligible for pruning.
+    old = time.time() - deps.IN_USE_S - 60
+    built = []
     for i in range(deps.KEEP + 2):
         (r5 / "requirements-dev.txt").write_text(f"pytest==9.9.9\n# v{i}\n")
-        deps.ensure(work, "acme/prune", r5)
-        time.sleep(0.05)
+        built.append(Path(deps.ensure(work, "acme/prune", r5)["dir"]))
+        os.utime(built[-1] / ".ready", (old + i, old + i))
     kept = [d for d in (work / ".envs").glob("acme-prune-*") if d.is_dir()]
     assert len(kept) == deps.KEEP, [d.name for d in kept]
+    assert set(kept) == set(built[-deps.KEEP:])
     print(f"old environments: the newest {deps.KEEP} of a repository are kept")
 
 
-def part_b() -> None:
+def test_claude_test_commands() -> None:
     s = claude_code.task_settings("/w/t_1")
     assert not any("/bin/pytest" in a for a in s["permissions"]["allow"])
     s = claude_code.task_settings("/w/t_1", "/w/.envs/acme-x/bin")
@@ -216,9 +228,9 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"'"$out"' |
 '''
 
 
-def part_c() -> None:
+def test_worker_reuses_environment(offline, small_sqlite) -> None:
     import httpx
-    src, origin = make_repo(TMP / "real-src"), TMP / "remote" / "acme" / "real.git"
+    src, origin = make_repo(offline / "real-src"), offline / "remote" / "acme" / "real.git"
     sh("git", "init", "-q", "-b", "main", str(src))
     (src / ".gitignore").write_text("node_modules/\n")
     sh("git", "add", "-A", cwd=src)
@@ -231,26 +243,36 @@ def part_c() -> None:
     s.close()
     base, key = f"http://127.0.0.1:{port}", "admin-key-for-std18-test"
     clean = {k: v for k, v in os.environ.items() if not k.startswith("AGENT_RUNTIME_")} | {"NO_PROXY": "127.0.0.1,localhost"}
-    srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.app:app", "--host", "127.0.0.1", "--port", str(port)],
+    (offline / "c.db").write_bytes(small_sqlite)
+    srv = subprocess.Popen([sys.executable, "-m", "uvicorn", "server.app:app", "--host", "127.0.0.1", "--port", str(port),
+                            "--timeout-graceful-shutdown", "2"],
                            cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           env=clean | {"AGENT_RUNTIME_ALLOW_ADMIN_KEY_TASKS": "1", "AGENT_RUNTIME_DB": str(TMP / "c.db"), "AGENT_RUNTIME_API_KEY": key,
-                                        "AGENT_RUNTIME_ENV_FILE": str(TMP / "none.env")})
-    fake = TMP / "fake-claude"
+                           env=clean | {"AGENT_RUNTIME_ALLOW_ADMIN_KEY_TASKS": "1", "AGENT_RUNTIME_DB": str(offline / "c.db"), "AGENT_RUNTIME_API_KEY": key,
+                                        "AGENT_RUNTIME_ENV_FILE": str(offline / "none.env")})
+    fake = offline / "fake-claude"
     fake.write_text(FAKE_CLAUDE)
     fake.chmod(0o755)
-    outdir = TMP / "fake-out"
+    outdir = offline / "fake-out"
     outdir.mkdir()
-    d = TMP / "w1"
+    d = offline / "w1"
     (d / "work").mkdir(parents=True)
+    (d / "tmp").mkdir()
+    (d / "shm").mkdir()
     admin = httpx.Client(base_url=base, headers={"Authorization": "Bearer " + key}, trust_env=False, timeout=10)
     w = None
     try:
-        for _ in range(80):
+        # A fresh database can take longer than 20 s to initialize on a busy machine.
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if srv.poll() is not None:
+                pytest.fail(f"test server exited during startup (code {srv.returncode})")
             try:
-                admin.get("/healthz", timeout=1)
+                admin.get("/healthz", timeout=1).raise_for_status()
                 break
-            except Exception:
+            except httpx.TransportError:
                 time.sleep(0.25)
+        else:
+            pytest.fail("test server did not become ready within 120 s")
         admin.put("/v1/projects/default/repos", json={"repos": ["acme/real"]}).raise_for_status()
         host = os.uname().nodename
         code = admin.post("/v1/enroll", json={"num": 1}).json()["code"]
@@ -259,12 +281,15 @@ def part_c() -> None:
                              stderr=subprocess.STDOUT,
                              env=clean | {"AGENT_RUNTIME_ENV_FILE": str(d / "missing.env"), "AGENT_RUNTIME_SERVER_URL": base,
                                           "AGENT_RUNTIME_WORKER_TOKEN": tok, "AGENT_RUNTIME_WORKER_NAME": "w1",
+                                          "AGENT_RUNTIME_CLEAN_TMP_ROOT": str(d / "tmp"),
+                                          "AGENT_RUNTIME_CLEAN_SHM_ROOT": str(d / "shm"), "AGENT_RUNTIME_HOME_CACHE_CLEAN": "0",
+                                          "AGENT_RUNTIME_FETCH_MODELS": "0", "AGENT_RUNTIME_PROVISION": "0",
                                           "AGENT_RUNTIME_ADAPTERS": "claude_code", "AGENT_RUNTIME_CLAUDE_BIN": str(fake),
-                                          "AGENT_RUNTIME_GIT_BASE": (TMP / "remote").as_uri() + "/",
+                                          "AGENT_RUNTIME_GIT_BASE": (offline / "remote").as_uri() + "/",
                                           "AGENT_RUNTIME_REPOS": "", "AGENT_RUNTIME_SELFCHECK": "0",
                                           "AGENT_RUNTIME_WORK_ROOT": str(d / "work"), "HOME": str(d), "FAKE_OUT": str(outdir),
                                           "AGENT_RUNTIME_PIP_ARGS": os.environ["AGENT_RUNTIME_PIP_ARGS"],
-                                          "GIT_CONFIG_GLOBAL": str(TMP / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"})
+                                          "GIT_CONFIG_GLOBAL": str(offline / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"})
 
         def run(prompt: str) -> dict:
             t = admin.post("/v1/tasks", json={"prompt": prompt, "repo": "acme/real", "base_ref": "main"}).json()
@@ -284,8 +309,13 @@ def part_c() -> None:
         assert where.startswith(env_bin) and where.endswith("/bin/python"), where
         te = v["result"]["test_env"]
         assert te["ok"] and te["built"] and te["files"] == ["requirements-dev.txt", "engine/pyproject.toml", "engine/requirements.txt"], te
-        prompt = next(outdir.glob("prompt.*")).read_text()
-        assert "首次运行" in prompt and "python -m pytest" in prompt and "不要自己安装任何包" in prompt, prompt[-400:]
+        # The adapter's health probe also writes a prompt file.
+        def task_prompt(request):
+            return next(p for p in map(Path.read_text, outdir.glob("prompt.*")) if request in p)
+
+        prompt = task_prompt("review and run the tests")
+        assert "首次运行" in prompt and "python -m pytest" in prompt and "不要自己安装" not in prompt, prompt[-700:]
+        assert "shared test environment" in prompt and prompt.count("npm ci") == 1
         ev = [e for e in admin.get(f"/v1/tasks/{v['id']}/events/recent?limit=100").json()["events"] if e["kind"] == "prep"]
         assert any(e["payload"]["text"].startswith("测试环境已就绪（新建）") for e in ev), [e["payload"]["text"] for e in ev]
         settings = json.loads(next((d / "work" / ".ar-meta").glob("*.claude-settings.json")).read_text()) \
@@ -293,10 +323,16 @@ def part_c() -> None:
         v2 = run("again")
         assert v2["status"] == "succeeded" and v2["result"]["test_env"]["built"] is False, v2["result"]
         assert v2["result"]["final_text"] == v["result"]["final_text"]
-        assert any("测试依赖已装好" in path.read_text() for path in outdir.glob("prompt.*"))
+        ready = task_prompt("again")
+        assert "测试依赖已装好" in ready and "不要自己安装" not in ready and ready.count("npm ci") == 1
         assert len([x for x in (d / "work" / ".envs").iterdir() if x.is_dir()]) == 1, "one environment for both tasks"
         launcher = Path(prompt.split("本单解释器入口是 ", 1)[1].split("。", 1)[0])
+        # The server can report success just before the worker finishes task teardown.
+        deadline = time.monotonic() + 20
+        while launcher.parent.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
         assert not launcher.parent.exists(), "the temporary launcher is removed, the environment stays"
+        assert Path(where).is_file()
         print("real worker: the agent's `python -m pytest` in the checkout runs with the environment's python "
               f"(built for the first task, reused by the second); settings file seen: {settings is not None}")
     finally:
@@ -306,12 +342,7 @@ def part_c() -> None:
                 w.wait(20)
             except subprocess.TimeoutExpired:
                 w.kill()
+                w.wait(timeout=10)
+        admin.close()
         srv.terminate()
-        srv.wait(10)
-
-
-if __name__ == "__main__":
-    part_a()
-    part_b()
-    part_c()
-    print("example-change test dependencies test: ok")
+        srv.wait(timeout=60)

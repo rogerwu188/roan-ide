@@ -90,7 +90,12 @@ def objects(conn, at):
     for row in conn.execute("""SELECT id, size, sha256 FROM attachments WHERE status='ready'
                                AND deleted_at IS NULL AND expires_at>? ORDER BY id""", (at,)):
         items.append(["attachment", *row])
-    if "work_snapshots" in tables(conn):
+    names = tables(conn)
+    if "rescue_files" in names:
+        for row in conn.execute("""SELECT id,size,sha256 FROM rescue_files WHERE status='ready'
+                                   AND expires_at>? ORDER BY id""", (at,)):
+            items.append(["rescue", *row])
+    if "work_snapshots" in names:
         for row in conn.execute("SELECT id,size,sha256 FROM work_snapshots WHERE state='current' ORDER BY id"):
             items.append(["snapshot", *row])
     for kind, name, size, sha in items:

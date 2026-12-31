@@ -252,6 +252,68 @@ def _failed_names(runner, output):
         return names
 
 
+_HEADING = re.compile(r"_{2,} (?:ERROR (?:at (setup|teardown) of|(collecting)) )?(\S.*?) _{2,}")
+_MESSAGE = re.compile(r"(?:FAILED|ERROR) [^\s\[]+(?:\[.*?\](?= - |$))? - (.+)")
+_STOPPED = re.compile(r"!+ Interrupted: \d+ errors? during collection !+")     # nothing else of that command ran
+_ERROR_LINE = re.compile(r"E\s+(\S.*)")
+_AT_LINE = re.compile(r"\S.*?:\d+: (\S.*)")         # --tb=line: /path/test_a.py:7: AssertionError: ...
+_TYPED = re.compile(r"[A-Za-z_][\w.]*(?:: |$)")
+_PLATFORM = re.compile(r"platform (\w+) -- Python ([\w.+]{1,20})(?:[ ,]|$)")
+READ_ERRORS = 1024 * 1024
+
+
+def _errors(output, names):
+    """{failed test: what pytest printed about it}. error: the last exception on one line. phase: setup, collect,
+    teardown or call, None when the output does not say. os and python: where it ran, from pytest's own header."""
+    lines = output[-READ_ERRORS:].splitlines()
+    start = max((i for i, line in enumerate(lines) if line.strip("= ") == "short test summary info"), default=None)
+    if start is None:
+        return {}
+    header = next((m for line in lines[:start] if (m := _PLATFORM.match(line))), None)
+    place = {"os": {"darwin": "macos", "win32": "windows"}.get(header[1], header[1]), "python": header[2]} if header else {}
+    sections, top = [], start       # an ERROR heading, its test, and what follows it up to the next heading
+    for i, line in enumerate(lines[:start]):
+        if re.fullmatch(r"=+ FAILURES =+", line):
+            top = i
+        if re.fullmatch(r"=+ .+ =+", line) or _HEADING.fullmatch(line):
+            if sections and sections[-1][3] is None:
+                sections[-1][3] = i
+            if (m := _HEADING.fullmatch(line)) and (m[1] or m[2]):
+                sections.append([m[1] or "collect", m[3], i, None])
+    out, at = {}, top
+    for line in lines[start + 1:]:
+        m = _FAILED_TEST.fullmatch(line.rstrip())
+        if not m or m[1] not in names:
+            continue
+        name, message = m[1], _MESSAGE.fullmatch(line.rstrip())
+        short = message[1] if message else ""
+        begin = short[:-3] if short.endswith("...") else short
+        phase = "collect" if "::" not in name else "call"
+        if line.startswith("ERROR "):
+            title = name.partition("::")[2].replace("::", ".") or name
+            own = next((x for x in sections if x[1] == title), None)
+            if own:
+                sections.remove(own)
+            phase = own[0] if own else "collect" if "::" not in name else None
+            texts = [e[1] for x in lines[own[2]:own[3] or start] if (e := _ERROR_LINE.fullmatch(x))] if own else []
+            full = ([x for x in texts if begin and x.startswith(begin)] or [x for x in texts if _TYPED.match(x)][-1:])
+            error = full[-1] if full else short
+        else:
+            error = short
+            for i in range(at, start) if begin else ():     # in the order of the summary, not every style has headings
+                if (e := _ERROR_LINE.fullmatch(lines[i])) and e[1].startswith(begin):
+                    error, at = e[1], i + 1
+                    break
+            else:
+                error = next((e[1] for x in lines[top:start] if begin and (e := _AT_LINE.fullmatch(x))
+                              and e[1].startswith(begin)), short)
+        if error.startswith("assert "):
+            error = "AssertionError: " + error
+        if name not in out or phase == "call":      # it failed and its teardown did too: the failure itself counts
+            out[name] = {"error": error, "phase": phase, **place}
+    return out
+
+
 def _not_run(output):
     """{name of the checks: how many} that this run says it could not run."""
     lines = output[-32768:].splitlines() if isinstance(output, str) else ()
@@ -349,6 +411,8 @@ class Evidence:
         self.listed = {}     # {file: its tests} from each of them
         self.passes = {}     # tests that passed in a run, also in one with failures
         self.short = {}      # failures in a run whose report was cut off before their names
+        self.errors = {}     # {failed test: its error, phase, system} of a run, see _errors(). Never part of report()
+        self.stopped = {}    # files that could not be read in a run that ended there, before any test
         self.closed = False
 
     def report(self, valid=True):
@@ -364,6 +428,15 @@ class Evidence:
                     names=sorted({n for k in failed for n in self.names.get(k) or ()}),
                     main=sorted({n for names in self.main_failed.values() for n in names or ()}))
 
+    def details(self):
+        """{failed test: its last error, phase and system}. Raw text: whoever sends it on has to clean it."""
+        out = {}
+        for found in self.errors.values():
+            for name, facts in found.items():
+                if name not in out or facts["phase"] not in ("setup", "collect"):     # a real failure outweighs a broken setup
+                    out[name] = facts
+        return out
+
     def passing(self):
         """The change's own runs in which tests passed."""
         return sum(1 for k, outcome in self.done.items() if outcome != "blocked" and self.passes.get(k))
@@ -374,9 +447,11 @@ class Evidence:
 
     def runs(self, cases=None):
         """The change's own pytest runs. whole: all tests of the files it names ran. names: which of `cases`
-        ({file: its tests}) a run of a part of them covers."""
-        return [dict(targets=self.targets[k][0], whole=self.targets[k][1] and self.ended.get(k) is not None,
-                     passed=self.ended.get(k) or 0, names=self._ran(k, cases or {}))
+        ({file: its tests}) a run of a part of them covers. clean: every test in it passed, none was skipped."""
+        return [dict(targets=[t for t in self.targets[k][0] if k not in self.stopped or t.partition("::")[0] in self.stopped[k]],
+                     whole=self.targets[k][1] and self.ended.get(k) is not None,
+                     passed=self.ended.get(k) or 0, names=self._ran(k, cases or {}),
+                     clean=bool(self.ended.get(k)) and self.ended[k] == self.size.get(k))
                 for k in self.done if self.calls.get(k) == "pytest" and k in self.targets]
 
     def cases(self):
@@ -411,7 +486,7 @@ class Evidence:
     def join(self, earlier):
         """Go on from an earlier turn on the same files. Call IDs are local to a turn."""
         for field in ("calls", "done", "names", "not_run", "main_calls", "main_failed", "targets", "ended", "choice",
-                      "size", "shown", "lists", "listed", "passes", "short"):
+                      "size", "shown", "lists", "listed", "passes", "short", "errors", "stopped"):
             getattr(self, field).update({("before", k): v for k, v in getattr(earlier, field).items()})
         for field in ("main_bad", "absent"):
             getattr(self, field).update(("before", k) for k in getattr(earlier, field))
@@ -488,6 +563,10 @@ class Evidence:
             self.passes[key] = passes if self.passes.get(key, passes) == passes else 0
             if outcome == "failed":
                 self.names[key] = _failed_names(runner, output) if _outcome(runner, output, code) == "failed" else None
+                if runner == "pytest" and self.names[key]:
+                    self.errors[key] = _errors(output, set(self.names[key]))
+                    if any(_STOPPED.fullmatch(line.strip()) for line in output[-32768:].splitlines()):
+                        self.stopped[key] = {posixpath.normpath(n.partition("::")[0]) for n in self.names[key]}
 
     def claude(self, obj, test_bin):
         if not self._own(obj):

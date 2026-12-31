@@ -1,7 +1,13 @@
+import type { CodexSession } from '../session-lifecycle/codex-structured-session-state'
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentChatPermissionChoice } from '../../../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import type { StructuredAgentSessionAdmitFreshInput } from '../../../native-chat/agent-session-wire/delivery/structured-agent-session-input-admission'
-import { admitCodexTurnPermission, codexTurnPermission } from './codex-structured-turn-permission'
+import {
+  applyCodexLocalToolPermission,
+  codexRunningPermissionMode,
+  admitCodexTurnPermission,
+  codexTurnPermission
+} from './codex-structured-turn-permission'
 
 describe('codexTurnPermission', () => {
   // A managed policy that allows only auto_review rejects an explicit `user` reviewer on turn/start.
@@ -63,4 +69,26 @@ describe('admitCodexTurnPermission', () => {
       mode: 'full-access'
     })
   })
+})
+
+it('updates the running pool pick immediately, ignoring old connections and local Codex', async () => {
+  const setLocalToolPermission = vi.fn()
+  const sessions = new Map(
+    ['pool', 'local'].map((id) => [
+      id,
+      {
+        fence: 1,
+        permissions: { acquiredMode: 'ask' },
+        connection: id === 'pool' ? { setLocalToolPermission } : {}
+      } as unknown as CodexSession
+    ])
+  )
+  const pick = applyCodexLocalToolPermission(sessions)
+  await pick({ sessionId: 'pool', mode: 'full-access', fence: 0 })
+  await pick({ sessionId: 'local', mode: 'full-access', fence: 1 })
+  expect(setLocalToolPermission).not.toHaveBeenCalled()
+  expect(codexRunningPermissionMode(sessions)('local')).toBe('ask')
+  await pick({ sessionId: 'pool', mode: 'auto', fence: 1 })
+  expect(setLocalToolPermission).toHaveBeenCalledWith('auto')
+  expect(codexRunningPermissionMode(sessions)('pool')).toBe('auto')
 })

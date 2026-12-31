@@ -100,6 +100,7 @@ function HookDetail({
   bot: Bot
 }): React.JSX.Element {
   const t = useTranslate()
+  const site = summary.url.endsWith('/v1/hooks')
   const [secretOpen, setSecretOpen] = useState(false)
   const [rotateOpen, setRotateOpen] = useState(false)
   const keyScope = useWebhookKeyScope(target, summary)
@@ -134,26 +135,33 @@ function HookDetail({
         target={target}
         summary={summary}
         botName={bot.name}
-        canReveal={false}
-        headerKey={false}
+        canReveal={site}
+        headerKey={site}
         disabled={!hostReady}
       />
       <WebhookField
         label={t('bots.webhooks.checksLabel', 'Checks')}
         actions={
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={!hostReady}
-            onClick={() => setSecretOpen(true)}
-          >
-            {summary.adapter
-              ? t('bots.webhooks.checks.change', 'Change…')
-              : t('bots.webhooks.checks.add', 'Add a signature…')}
-          </Button>
+          (!site || !!summary.siteAdapters?.length) && (
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={!hostReady}
+              onClick={() => setSecretOpen(true)}
+            >
+              {summary.adapter
+                ? t('bots.webhooks.checks.change', 'Change…')
+                : t('bots.webhooks.checks.add', 'Add a signature…')}
+            </Button>
+          )
         }
       >
-        {webhookChecks(summary.adapter)}
+        {site && summary.adapter === 'standard'
+          ? t(
+              'siteHook.check',
+              'Use the signing key with your site’s webhook signature. Keep the key separate from the URL.'
+            )
+          : webhookChecks(summary.adapter)}
       </WebhookField>
       <WebhookField label={t('bots.webhooks.starts', 'Starts')}>
         {webhookStarts(summary, t)}
@@ -178,23 +186,33 @@ function HookDetail({
         </WebhookField>
       ) : null}
       <WebhookRecentCalls
+        key={keyScope}
         target={target}
         hookId={summary.hookId}
         botName={bot.name}
         resultsTo={summary.resultsTo}
       />
       <div className="mt-3 -ml-1.5 flex flex-wrap items-center gap-0.5">
-        <Button
-          variant="ghost"
-          size="xs"
-          disabled={!hostReady || actions.busy || summary.state !== 'live'}
-          onClick={actions.sendSample}
-        >
-          {t('bots.webhooks.sample.send', 'Send a sample call')}
-        </Button>
-        <Button variant="ghost" size="xs" disabled={!hostReady} onClick={() => setRotateOpen(true)}>
-          {t('bots.webhooks.rotate.open', 'Rotate key…')}
-        </Button>
+        {!site && (
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={!hostReady || actions.busy || summary.state !== 'live'}
+            onClick={actions.sendSample}
+          >
+            {t('bots.webhooks.sample.send', 'Send a sample call')}
+          </Button>
+        )}
+        {(!site || summary.adapter !== 'linear') && (
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={!hostReady}
+            onClick={() => setRotateOpen(true)}
+          >
+            {t('bots.webhooks.rotate.open', 'Rotate key…')}
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="xs"
@@ -218,6 +236,7 @@ function HookDetail({
         </span>
       </div>
       <WebhookSecretDialog
+        key={keyScope + '-secret'}
         target={target}
         summary={summary}
         botName={bot.name}

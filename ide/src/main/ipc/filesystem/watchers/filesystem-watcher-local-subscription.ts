@@ -1,4 +1,6 @@
 import type { WebContents } from 'electron'
+import { join, relative } from 'node:path'
+import type { LiveFileWrite } from '../../../roan/live/live-file-writes'
 import { beginWatcherInstall } from '../../../workspaces/removal/watcher-removal-gate'
 
 import {
@@ -23,13 +25,57 @@ import {
 import { cancelLocalBatchFlush } from './filesystem-watcher-batch-control'
 import { scheduleLocalCapacityRetry } from './filesystem-watcher-local-capacity'
 import { installLocalWatcher } from './filesystem-watcher-local-install'
-import { undeliveredBatchPayload } from './filesystem-watcher-local-events'
+import { scheduleLocalBatchFlush, undeliveredBatchPayload } from './filesystem-watcher-local-events'
+import { queueWatcherEvents } from './filesystem-watcher-event-batch'
 import { isCurrentWatcherSender } from './filesystem-watcher-sender-lifetime'
 import type { WatchWorktreeResult } from '../../../../shared/file-watch/watch-worktree-result'
 import type { FsChangedPayload } from '../../../../shared/file-watch/filesystem-change-event'
 import { publishLocalWatchPause, sendLocalWatchPauseTo } from './filesystem-watcher-pause-state'
 
 const cancelledInstallWaiters = watcherLifecycleState.cancelledLocalInstallWaiters
+
+export function deliverLiveFileWrite(write: LiveFileWrite): void {
+  const state = watcherLifecycleState
+  if (state.localWatchersClosed) return
+  const roots = new Set([
+    getLocalWatcherRoot(write.selected).key,
+    getLocalWatcherRoot(write.root).key
+  ])
+  for (const key of roots) {
+    if (state.suspendedLocalWatcherListeners.has(key)) continue
+    const root = state.watchedRoots.get(key)
+    const changes = [...write.directories, write.path].map((path) => ({
+      kind: write.created ? ('create' as const) : ('update' as const),
+      relativePath: relative(write.root, path),
+      isDirectory: path !== write.path
+    }))
+    if (root && root.listeners.size && !root.batch.cancelled) {
+      // Coalesce the successful write and its native rename echo in the same window.
+      queueWatcherEvents(
+        root.batch,
+        changes.map(({ kind, relativePath }) => ({
+          type: kind,
+          path: join(root.rootPath, relativePath)
+        }))
+      )
+      scheduleLocalBatchFlush(root)
+    }
+    // Native subscription can be pending or unavailable. Only notify this root's local subscribers.
+    for (const [id, { sender, signal, requestedRoots }] of state.senderLifetimes) {
+      const worktreePath = requestedRoots.get(key)
+      if (!worktreePath || signal.aborted || sender.isDestroyed() || root?.listeners.has(id))
+        continue
+      sender.send('fs:changed', {
+        worktreePath,
+        events: changes.map(({ kind, relativePath, isDirectory }) => ({
+          kind,
+          absolutePath: join(worktreePath, relativePath),
+          isDirectory
+        }))
+      } satisfies FsChangedPayload)
+    }
+  }
+}
 
 /** Whether this renderer now listens to the root, waits on its capacity retry, or has nothing. */
 export function localWatchResultFor(worktreePath: string, senderId: number): WatchWorktreeResult {
@@ -62,9 +108,10 @@ export async function subscribeLocalWatcher(
   }
   const finishInstall = beginWatcherInstall(worktreePath)
   try {
+    const { key, path } = getLocalWatcherRoot(worktreePath)
+    watcherLifecycleState.senderLifetimes.get(sender.id)?.requestedRoots.set(key, path)
     await subscribeWhileRemovalAllowed(worktreePath, sender, generation, senderSignal)
     // Every subscribe outcome settles here; publish even for a retired sender, whose install may have carried other windows.
-    const { key, path } = getLocalWatcherRoot(worktreePath)
     if (isCurrentWatcherSender(sender, senderSignal)) {
       sendLocalWatchPauseTo(key, path, sender)
     } else {
@@ -263,6 +310,7 @@ export function unsubscribeLocalWatcher(
   handOver = false
 ): FsChangedPayload | undefined {
   const { key: rootKey } = getLocalWatcherRoot(worktreePath)
+  watcherLifecycleState.senderLifetimes.get(senderId)?.requestedRoots.delete(rootKey)
   forgetCancelledInstallWaiter(cancelledInstallWaiters, rootKey, senderId)
   const suspended = watcherLifecycleState.suspendedLocalWatcherListeners.get(rootKey)
   suspended?.listeners.delete(senderId)

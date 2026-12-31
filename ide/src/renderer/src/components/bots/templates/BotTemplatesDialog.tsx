@@ -1,3 +1,4 @@
+import { offersBotTemplate } from '@/lib/roan-integrations'
 // Bot templates: a large dialog over the app with the Setup guide's frame. One list in category order
 // (search, category chips, sticky headings) beside the selected template's detail; when the dialog is
 // narrow the detail opens in place of the list. Use opens New bot over it, prefilled: nothing is made
@@ -90,6 +91,7 @@ function BotTemplatesDialogContent({ onClose }: { onClose: () => void }): React.
   const label = (category: BotTemplateCategory) => botTemplateCategoryLabel(category, t)
   const groups = botTemplateGroups(
     (template) =>
+      offersBotTemplate(template) &&
       (!category || template.category === category) &&
       botTemplateMatches(template, query, label, (english) => botTemplateText(english, t))
   )

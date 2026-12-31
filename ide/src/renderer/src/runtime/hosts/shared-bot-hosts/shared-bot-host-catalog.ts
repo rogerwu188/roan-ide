@@ -2,7 +2,6 @@
 // its environment id, as a paired server (main signs in there with the share's key).
 import { useSyncExternalStore } from 'react'
 import type {
-  SharedBotHostsState,
   SharedBotHostView,
   SharedBotRequestView
 } from '../../../../../shared/bots/shared-bot-hosts'
@@ -25,7 +24,6 @@ const NO_REQUESTS: readonly SharedBotRequestView[] = []
 let views: readonly SharedBotHostView[] = NO_HOSTS
 let requests: readonly SharedBotRequestView[] = NO_REQUESTS
 // Whether this account's ROAN IDE Cloud takes shares; null until it answers either way.
-let sharing: boolean | null = null
 // Until main first answers, the list says nothing about which shares are gone.
 let hydrated = false
 // Main's first answer, which catalogs listing every host wait for (none outside a desktop window).
@@ -41,12 +39,11 @@ let hostsChanged: SharedBotHostsChanged = () => {}
  *  hosts whose share ended, after their projects stop being kept out of Projects. */
 export type SharedBotHostsChanged = (endedEnvironmentIds: readonly string[]) => void
 
-function setState(next: SharedBotHostsState): void {
+function markLocalCatalogReady(): void {
   const before = new Set(views.map((view) => view.environmentId))
   // Fail closed: only a host explicitly offering team sharing exposes shared hosts or requests.
-  views = next.sharing === true ? next.hosts : NO_HOSTS
-  requests = next.sharing === true ? (next.requests ?? NO_REQUESTS) : NO_REQUESTS
-  sharing = next.sharing
+  views = NO_HOSTS
+  requests = NO_REQUESTS
   hydrated = true
   markListed()
   applyHosts(before)
@@ -72,15 +69,13 @@ export function installSharedBotHostCatalog(
   onHostsChanged: SharedBotHostsChanged = () => {}
 ): () => void {
   hostsChanged = onHostsChanged
-  const stop = window.api.sharedBotHosts.onChanged(setState)
-  firstAnswer = window.api.sharedBotHosts.list().then(setState, () => {})
+  // Site shares install a reviewed copy locally. No host invitation or pairing is needed.
+  markLocalCatalogReady()
   return () => {
-    stop()
     firstAnswer = Promise.resolve()
     const before = new Set(views.map((view) => view.environmentId))
     views = NO_HOSTS
     requests = NO_REQUESTS
-    sharing = null
     hydrated = false
     listed = new Promise<void>((resolve) => (markListed = resolve))
     applyHosts(before)
@@ -254,10 +249,9 @@ export function agentHomeOwnerHostId(
   )
 }
 
-/** The one gate on every sharing entry: true only once this account's ROAN IDE Cloud answered its shares
- *  route, so an older cloud (or none, or a paired web window) never offers sharing that would fail. */
+// Project members receive reviewed packages, never access to the owner's desktop.
 export function readTeamSharingOffered(): boolean {
-  return sharing === true
+  return false
 }
 
 export function useTeamSharingOffered(): boolean {

@@ -1,3 +1,4 @@
+import { SKILL_RELEASE_NOTES_MAX_LENGTH } from './skill-cloud-contract'
 import { z } from 'zod'
 import type { SkillCloudOperation, SkillCloudPublishResult } from './skill-cloud-contract'
 import { SkillDiscoveryTargetSchema } from '../discovery/skills'
@@ -16,7 +17,7 @@ export const AgentSkillShareRequestSchema = lazyZodSchema(() =>
     .object({
       skillSelectors: z.array(z.string().trim().min(1).max(4_096)).min(1).max(512),
       bundleName: z.string().regex(/^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/),
-      releaseNotes: z.string().max(10_000).default(''),
+      releaseNotes: z.string().max(SKILL_RELEASE_NOTES_MAX_LENGTH).default(''),
       target: SkillDiscoveryTargetSchema.optional()
     })
     .strict()

@@ -1,3 +1,4 @@
+import { runSharingAction } from '@/components/roan/sharing-auth'
 import { useState } from 'react'
 import { ChevronRight, Clipboard, Link2Off, Loader2, MoreHorizontal, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -46,7 +47,9 @@ function useShareContents(share: SkillCloudOwnedShare): {
     }
     void (async () => {
       try {
-        const operation = await window.api.skills.getPackage(share.packageId)
+        const operation = await runSharingAction(() =>
+          window.api.skills.getPackage(share.packageId)
+        )
         if (operation.status !== 'ok') {
           setFailed(true)
           return
@@ -86,7 +89,9 @@ export function SkillSharedLinkRow({
   const deletePackage = async (): Promise<void> => {
     setDeleting(true)
     try {
-      const operation = await window.api.skills.deletePackage(share.packageId)
+      const operation = await runSharingAction(() =>
+        window.api.skills.deletePackage(share.packageId)
+      )
       if (operation.status !== 'ok') {
         toast.error(
           t(

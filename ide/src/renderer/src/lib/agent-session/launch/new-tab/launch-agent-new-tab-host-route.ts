@@ -1,8 +1,26 @@
+import { isPoolChat } from '../../../../../../shared/roan/execution-policy'
+import { getRoanAuthState } from '@/components/roan/roan-auth-state'
+import type { LaunchAgentInNewTabArgs } from './launch-agent-in-new-tab-args'
 import {
   launchAgentThroughHost,
   type HostAgentLaunchArgs
 } from '@/lib/agent-session/launch/pane/agent-launch-through-host'
 import { pasteAgentLaunchPromptOnceReady } from '@/lib/agent-session/launch/prompt/launch-agent-tab-prompt-paste'
+
+export function newTabDelivery(
+  args: LaunchAgentInNewTabArgs,
+  promptDelivery: NonNullable<LaunchAgentInNewTabArgs['promptDelivery']>
+) {
+  const { status, pool } = getRoanAuthState()
+  const host = args.selectedExecutionHostId ?? args.workspaceExecutionHostId ?? 'local'
+  if (typeof window !== 'undefined' && window.api?.roan && isPoolChat(args.agent, host, status)) {
+    return {
+      requestedSurface: 'chat' as const,
+      promptDelivery: pool?.mode === 'live' ? promptDelivery : ('draft' as const)
+    }
+  }
+  return { requestedSurface: args.requestedSurface, promptDelivery }
+}
 
 /** Local terminal actions start in their own pane; structured routes resolve earlier and SSH keeps its remote launch path. */
 export function newTabPromptLaunchesThroughHost(args: {

@@ -11,6 +11,7 @@ import { resolveCliCommandAsync } from '../../shared/shell/command-resolution/no
 import { isCodexAppFallback } from '../../shared/shell/command-resolution/codex-app-launcher'
 import { isPathInsideOrEqual } from '../../shared/file-access/cross-platform-path'
 import { installedManagedAgentCommand } from '../managed-agent-cli/managed-agent-cli-registry'
+import { isDesktopAgentCommand } from '../agent-launch/preflight/desktop-agent-command'
 import {
   resolveHostStructuredAgentLaunchEnvironment,
   type LaunchEnvironmentSettings
@@ -91,6 +92,7 @@ export async function findOwnAgentCli(
   // ROAN IDE's own copies live in its data folder and update without asking.
   if (
     !realPath ||
+    isDesktopAgentCommand(realPath, env) ||
     isPathInsideOrEqual(join(getProfileUserDataPath(), 'agent-runtimes'), realPath)
   ) {
     return null

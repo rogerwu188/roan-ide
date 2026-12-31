@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal, localcontext
 from urllib.parse import urlsplit
 
-from common import config
+from server import mirror_storage
 from server import site_link_client
 from server import entry_vouchers, settlement_cover, site_models, settlement_schedule, site_identity, usage_costs, usage_finance
 
@@ -349,7 +349,7 @@ def _save(conn, origin, event, stamp, day, adapter, model, basis, tokens, units,
                   json.dumps(_proof(basis, tokens, units), separators=(",", ":")), str(covered), str(official),
                   None, None, None,
                   posting, hidden_since, used_stamp, binding))
-    if saved.rowcount and not primary and config.self_managed():
+    if saved.rowcount and not primary and mirror_storage.remote_accounting():
         conn.execute("INSERT OR REPLACE INTO internal_dirty_days VALUES(?,?,?)", (owner, day, saved.lastrowid))
     return bool(saved.rowcount)
 

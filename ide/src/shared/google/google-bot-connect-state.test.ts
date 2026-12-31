@@ -14,7 +14,7 @@ describe('a bot’s Google row status', () => {
     const running = { state: 'running' as const }
     const host = {
       client: { clientId: 'app' },
-      accounts: [account('me@gmail.com', 'connected'), account('me@work.com', 'reconnect')]
+      accounts: [account('me@mail.example.com', 'connected'), account('me@work.com', 'reconnect')]
     }
     // A setup left running after Google was signed in some other way: the CLI says Signed in.
     expect(botGoogleSettingUp(botGoogleConnectState({ google: true }, host), running)).toBe(false)

@@ -1,4 +1,5 @@
 import { mainI18n, translateMain } from '../i18n/main-translate'
+import { schedulerOrigin } from '../../shared/roan/scheduler-url'
 import { app } from 'electron'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { randomBytes } from 'node:crypto'
@@ -13,6 +14,7 @@ const PENDING_FILE = 'roan-web-auth-pending.json'
 const STATE_RE = /^[A-Za-z0-9._~-]{8,256}$/
 
 export type PendingAuth = {
+  email?: string
   state: string
   baseUrl: string
   expiresAt: number
@@ -78,6 +80,8 @@ export function readPersistedPending(): PersistedPending | null {
       typeof raw.state === 'string' &&
       STATE_RE.test(raw.state) &&
       typeof raw.baseUrl === 'string' &&
+      schedulerOrigin(raw.baseUrl) === raw.baseUrl &&
+      raw.baseUrl.startsWith('https://') &&
       typeof raw.expiresAt === 'number'
     ) {
       return { state: raw.state, baseUrl: raw.baseUrl, expiresAt: raw.expiresAt }

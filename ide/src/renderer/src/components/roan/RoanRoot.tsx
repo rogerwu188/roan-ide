@@ -2,6 +2,8 @@ import { useTranslate } from '@/i18n/use-translate'
 import React, { useEffect } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { onWorkspaceActivation } from '@/lib/workspace/activation/workspace-activation-signal'
 import { RoanLoginPanel } from './RoanLoginPanel'
 import { RoanNewTaskDialog } from './RoanNewTaskDialog'
 import { applyRoanAuthStatus, initRoanAuth, useRoanAuth } from './roan-auth-state'
@@ -17,6 +19,15 @@ export function RoanRoot(): React.JSX.Element {
   useEffect(() => {
     initRoanAuth()
   }, [])
+
+  // The workbench covers the workspace, so opening or creating one has to uncover it.
+  useEffect(() => onWorkspaceActivation(roanUi.closePanel), [])
+  const creatingWorkspace = useAppStoreKey('activePendingCreationId', Boolean)
+  useEffect(() => {
+    if (creatingWorkspace) {
+      roanUi.closePanel()
+    }
+  }, [creatingWorkspace])
 
   useEffect(() => {
     const offMenuNewTask = window.api.ui.onRoanNewTask?.(() => roanUi.openPool())
@@ -36,25 +47,34 @@ export function RoanRoot(): React.JSX.Element {
           aria-modal="true"
           aria-label={t('roan.signInToROANOS308', 'Sign in to ROAN OS')}
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) roanUi.closeLogin()
+            if (e.target === e.currentTarget) {
+              void window.api.roan.cancelWebAuth()
+              roanUi.closeLogin()
+            }
           }}
         >
-          <div className="relative">
+          <div className="relative w-full max-w-md">
             <Button
               type="button"
               size="icon-xs"
               variant="ghost"
               className="absolute right-2 top-2 z-10"
-              onClick={() => roanUi.closeLogin()}
+              onClick={() => {
+                void window.api.roan.cancelWebAuth()
+                roanUi.closeLogin()
+              }}
             >
               <X className="size-4" />
             </Button>
             <RoanLoginPanel
+              key={ui.loginSite}
+              loginSite={ui.loginSite}
               auth={status}
               autoFocus
+              onCancel={() => roanUi.closeLogin()}
               onAuth={(next) => {
                 applyRoanAuthStatus(next)
-                roanUi.closeLogin()
+                roanUi.closeLogin(true)
               }}
             />
           </div>
@@ -66,14 +86,17 @@ export function RoanRoot(): React.JSX.Element {
   )
 }
 
-/** 打开新建任务对话框（登录门保证已登录）。 */
+/** 打开新建任务对话框。 */
 export function openRoanNewTask(seed?: {
   prompt?: string
   title?: string
   continueFrom?: string
 }): void {
-  if (seed) roanUi.openNewTask(seed)
-  else roanUi.openPool()
+  if (seed) {
+    roanUi.openNewTask(seed)
+  } else {
+    roanUi.openPool()
+  }
 }
 
 /** 打开 ROAN 工作台（默认任务页）。 */

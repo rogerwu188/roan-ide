@@ -169,9 +169,9 @@ export async function fetchSharedBot(
     expectedArchiveSha256: version.archiveSha256,
     expectedCompressedBytes: version.compressedBytes,
     temporaryRoot: policy.temporaryRoot,
-    allowedOrigins: policy.allowedOrigins,
-    requireHttps: policy.requireHttps,
-    fetcher: policy.fetcher
+    allowedOrigins: [granted.apiUrl],
+    requireHttps: granted.apiUrl.startsWith('https:'),
+    fetcher: granted.fetcher
   })
   onStep?.('unpack')
   const directory = await mkdtemp(join(policy.temporaryRoot, 'bot-share-'))

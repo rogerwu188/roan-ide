@@ -1,7 +1,5 @@
-import { roanUi } from '@/components/roan/roan-ui-state'
+import { hasAgentAccess, requestAgentAccess } from '@/components/roan/roan-agent-access'
 import { ensureAgentLaunchPreferences } from '@/runtime/agent-launch-settings/use-host-agent-launch-preferences'
-import { getRoanAuthState } from '@/components/roan/roan-auth-state'
-import { canRunRoanNative } from '../../../../shared/roan/execution-policy'
 import type { AgentLaunchPreferences } from '@/runtime/agent-launch-settings/host-agent-launch-preferences-resource'
 import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import type { OnboardingState } from '../../../../shared/onboarding/onboarding-state-types'
@@ -42,18 +40,11 @@ export async function resolveDismissedOnboardingFolderAgentLaunch(args: {
   executionHostId: string
   worktreeId: string
 }): Promise<OnboardingFolderAgentLaunch> {
-  if (
-    window.api?.roan &&
-    shouldSeedFolderAgentAfterDismissedOnboarding(args.onboarding, args.hasExistingProject)
-  ) {
-    roanUi.openPool({ worktreeId: args.worktreeId })
-    return { agent: null, plan: null }
-  }
   const agent = onboardingFolderDefaultAgent(args.store.settings)
   if (
-    !canRunRoanNative(getRoanAuthState().status) ||
     !agent ||
-    !shouldSeedFolderAgentAfterDismissedOnboarding(args.onboarding, args.hasExistingProject)
+    !shouldSeedFolderAgentAfterDismissedOnboarding(args.onboarding, args.hasExistingProject) ||
+    (!hasAgentAccess() && !(await requestAgentAccess()))
   ) {
     return { agent: null, plan: null }
   }

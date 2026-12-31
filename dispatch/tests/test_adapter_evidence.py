@@ -1,5 +1,8 @@
 """Isolated provider records only, no CLI, checkout, account or remote service."""
 import json
+import os
+import subprocess
+import sys
 
 import pytest
 
@@ -220,3 +223,41 @@ def test_long_runs_end_with_a_clock_time(end, seen):
     a = CodexAdapter(None)
     a.on_json(item(output=f"...  [100%]\n==== {end} ===="))
     assert counts(a) == dict(EMPTY, passed=seen)
+
+
+def test_errors_of_real_pytest_runs(tmp_path):
+    (tmp_path / "test_a.py").write_text('''import pytest
+@pytest.fixture
+def server():
+    raise OSError(49, "Can't assign requested address " + "x" * 90)
+def test_setup(server): pass
+def test_long(): assert 1 == 2, "long " * 40 + "end"
+def test_ok(): pass
+@pytest.fixture
+def after():
+    yield
+    raise OSError(3, "after")
+def test_both(after): raise ValueError("own")
+''')
+    (tmp_path / "test_b.py").write_text("import not_here\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("CI", "PYTEST_ADDOPTS")}
+
+    def details(*args):
+        r = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *args], cwd=tmp_path, env=env,
+                           capture_output=True, text=True)
+        adapter = CodexAdapter(lambda _: None)
+        adapter.evidence.codex(item(command="python -m pytest " + " ".join(args), output=r.stdout, code=r.returncode), "")
+        return adapter.evidence
+
+    for style in ("--tb=line", "--tb=short"):
+        found = details(style, "test_a.py").details()
+        setup, long, both = (found["test_a.py::test_" + n] for n in ("setup", "long", "both"))
+        assert setup["error"].endswith("x" * 90) and "Can't assign requested address" in setup["error"], style
+        assert (setup["phase"], long["phase"], both["phase"]) == ("setup", "call", "call")
+        assert long["error"].startswith("AssertionError: long long") and both["error"] == "ValueError: own"
+        assert setup["os"] == {"darwin": "macos"}.get(sys.platform, sys.platform) and setup["python"][0] == "3"
+        assert "test_a.py::test_ok" not in found
+    stopped = details("--tb=line", "test_a.py", "test_b.py")
+    assert stopped.details() == {"test_b.py": {**stopped.details()["test_b.py"], "phase": "collect",
+                                               "error": "ModuleNotFoundError: No module named 'not_here'"}}
+    assert [r["targets"] for r in stopped.runs()] == [["test_b.py"]]      # test_a.py did not run at all

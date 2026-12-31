@@ -14,7 +14,11 @@ export function captureWatcherSenderLifetime(
     return AbortSignal.abort()
   }
   const lifetime = abortWhenRendererGone(sender)
-  watcherLifecycleState.senderLifetimes.set(sender.id, lifetime)
+  watcherLifecycleState.senderLifetimes.set(sender.id, {
+    ...lifetime,
+    sender,
+    requestedRoots: new Map()
+  })
   lifetime.signal.addEventListener(
     'abort',
     () => {

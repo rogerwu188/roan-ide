@@ -7,12 +7,16 @@ vi.mock('./roan-keychain', () => ({
   redactKey: (text: string) => text
 }))
 vi.mock('./roan-settings', () => ({
+  readRoanBaseUrl: async () => 'https://scheduler.example.invalid',
   readRoanSettings: () => ({ baseUrl: 'https://scheduler.example.invalid' }),
   resolveRoanBaseUrl: () => 'https://scheduler.example.invalid'
 }))
 
 const sent: { url: string; body?: Record<string, unknown> }[] = []
-let reply: { status: number; body: unknown } = { status: 200, body: { id: 't_1', status: 'queued' } }
+let reply: { status: number; body: unknown } = {
+  status: 200,
+  body: { id: 't_1', status: 'queued' }
+}
 
 beforeEach(() => {
   sent.length = 0
@@ -46,7 +50,12 @@ it('only sets a boolean dispatch flag when starting a project conversation', asy
   await submitTask(first)
   await submitTask({ ...first, allowDispatchTools: false })
   await submitTask({ ...first, allowDispatchTools: true })
-  await submitTask({ ...first, allowDispatchTools: true, continueFrom: 'parent', appendIfActive: true })
+  await submitTask({
+    ...first,
+    allowDispatchTools: true,
+    continueFrom: 'parent',
+    appendIfActive: true
+  })
   expect(sent[0].body).not.toHaveProperty('allow_dispatch_tools')
   expect(sent[1].body?.allow_dispatch_tools).toBe(false)
   expect(sent[2].body?.allow_dispatch_tools).toBe(true)
@@ -54,11 +63,16 @@ it('only sets a boolean dispatch flag when starting a project conversation', asy
 })
 
 it('preserves the scheduler’s original dispatch denial even with an English alternative', async () => {
-  for (const [status, code] of [[403, 'DISPATCH_FORBIDDEN'], [409, 'DISPATCH_SESSION']] as const) {
+  for (const [status, code] of [
+    [403, 'DISPATCH_FORBIDDEN'],
+    [409, 'DISPATCH_SESSION']
+  ] as const) {
     const detail = { error_code: code, error_msg: '服务端提示', error_msg_en: 'Alternative' }
     reply = { status, body: { detail } }
     expect(await submitTask({ project: 'p', prompt: 'text' })).toMatchObject({
-      ok: false, errorCode: code, errorMsg: '服务端提示'
+      ok: false,
+      errorCode: code,
+      errorMsg: '服务端提示'
     })
   }
 })
@@ -80,14 +94,30 @@ it('opts in only for chat continuations and recognizes a new child on old and ne
   expect(sent[0].body).not.toHaveProperty('append_if_active')
   expect(sent[1].body).not.toHaveProperty('append_if_active')
   for (const fields of [{}, { appended: false }]) {
-    reply = { status: 201, body: { ...fields, id: 'child', status: 'queued', continued_from: 'parent' } }
+    reply = {
+      status: 201,
+      body: { ...fields, id: 'child', status: 'queued', continued_from: 'parent' }
+    }
     const result = await submitTask({
-      prompt: '继续', project: 'p', continueFrom: 'parent', appendIfActive: true, idempotencyKey: 'turn'
+      prompt: '继续',
+      project: 'p',
+      continueFrom: 'parent',
+      appendIfActive: true,
+      idempotencyKey: 'turn'
     })
     expect(sent.at(-1)?.body).toMatchObject({
-      prompt: '继续', project: 'p', continue_from: 'parent', append_if_active: true, idempotency_key: 'turn'
+      prompt: '继续',
+      project: 'p',
+      continue_from: 'parent',
+      append_if_active: true,
+      idempotency_key: 'turn'
     })
-    expect(result).toMatchObject({ ok: true, created: true, appended: false, task: { id: 'child' } })
+    expect(result).toMatchObject({
+      ok: true,
+      created: true,
+      appended: false,
+      task: { id: 'child' }
+    })
   }
 })
 
@@ -98,7 +128,9 @@ it('keeps model notes and translates recognized error codes before display', asy
 
   reply = {
     status: 400,
-    body: { detail: { error_code: 'MODEL_ADAPTER_UNKNOWN', error_msg: '无法从模型名 foo 推出执行器类型' } }
+    body: {
+      detail: { error_code: 'MODEL_ADAPTER_UNKNOWN', error_msg: '无法从模型名 foo 推出执行器类型' }
+    }
   }
   const bad = await submitTask({ prompt: 'x', project: 'p', model: 'foo' })
   expect([bad.ok, bad.errorCode, bad.errorMsg]).toEqual([

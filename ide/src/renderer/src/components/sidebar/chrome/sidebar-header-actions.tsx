@@ -1,13 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react'
-import { ChevronDown, FolderPlus, Plus } from 'lucide-react'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger
-} from '@/components/ui/dialog'
-import { RoanProjectCreate } from '@/components/roan/RoanProjectCreate'
+import { FolderPlus, Plus } from 'lucide-react'
 import { roanUi } from '@/components/roan/roan-ui-state'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { Button } from '@/components/ui/button'
@@ -34,9 +26,8 @@ function AddProjectButton({
   onMenuOpenChange?: (open: boolean) => void
 }): React.JSX.Element {
   const t = useTranslate()
-
   const openModal = appStoreActions.openModal
-  const label = t('roan.localProjectMenu', 'Local project menu')
+  const label = t('auto.components.sidebar.SidebarHeader.addProject', 'Add project')
   const handleOpenEntryRequest = useCallback(
     (entryRequest: AddRepoDialogEntryRequest) => {
       openModal('add-repo', { entryRequest })
@@ -62,48 +53,9 @@ function AddProjectButton({
         aria-label={label}
         data-workspace-board-preserve-open={preserveWorkspaceBoardOpen ? '' : undefined}
       >
-        <ChevronDown className="size-3.5" strokeWidth={2.25} />
+        <FolderPlus className="size-3.5" strokeWidth={2.25} />
       </Button>
     </AddProjectMenu>
-  )
-}
-
-function NewRoanProjectButton(): React.JSX.Element {
-  const t = useTranslate()
-
-  const [open, setOpen] = useState(false)
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          title={t('roan.newROANOSProject', 'New ROAN OS project')}
-          aria-label={t('roan.newROANOSProject', 'New ROAN OS project')}
-          className="text-muted-foreground"
-        >
-          <FolderPlus className="size-3.5" strokeWidth={2.25} />
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
-        <DialogTitle>{t('roan.newROANOSProject', 'New ROAN OS project')}</DialogTitle>
-        <DialogDescription>
-          {t(
-            'roan.groupTasksInTheWorkbenchWithoutCreatingA',
-            'Group tasks in the workbench without creating a local folder.'
-          )}
-        </DialogDescription>
-        <RoanProjectCreate
-          askRepository
-          onCancel={() => setOpen(false)}
-          onCreated={() => {
-            setOpen(false)
-            roanUi.openPool()
-          }}
-        />
-      </DialogContent>
-    </Dialog>
   )
 }
 
@@ -179,12 +131,15 @@ export function SidebarHeaderActions({
   const hideAddProject = projectScoped || windowScoped
   const openMenusRef = useRef({ options: false, addProject: false })
   const [optionsOpen, setOptionsOpen] = useState(false)
+  const [addProjectOpen, setAddProjectOpen] = useState(false)
   const keptHintOpen = useAppStoreKey('worktreeCardsIntroKeptHintOpen')
   const updateMenuOpen = useCallback(
     (menu: 'options' | 'addProject', open: boolean) => {
       openMenusRef.current[menu] = open
       if (menu === 'options') {
         setOptionsOpen(open)
+      } else {
+        setAddProjectOpen(open)
       }
       onWorkspaceBoardMenuOpenChange(
         openMenusRef.current.options || openMenusRef.current.addProject
@@ -194,7 +149,7 @@ export function SidebarHeaderActions({
   )
 
   return (
-    <div className="flex shrink-0 items-center gap-0.5" data-sidebar-header-actions="">
+    <div className="flex shrink-0 items-center gap-1" data-sidebar-header-actions="">
       <div
         ref={activityOptionsTarget}
         // The inbox adds Mark all read beside its options, so its slot grows with them.
@@ -220,8 +175,13 @@ export function SidebarHeaderActions({
         <>
           {/* The activity view lists agents, not projects. */}
           {hideAddProject || agentsViewActive ? null : (
-            // Always shown: Clone from URL lives here, and people could not find it behind hover.
-            <div className="flex shrink-0 items-center">
+            <div
+              className={cn(
+                'flex shrink-0 items-center',
+                SIDEBAR_HEADER_REVEAL_ON_HOVER_CLASS,
+                addProjectOpen && 'can-hover:opacity-100'
+              )}
+            >
               <AddProjectButton
                 preserveWorkspaceBoardOpen
                 onMenuOpenChange={(open) => updateMenuOpen('addProject', open)}
@@ -229,7 +189,6 @@ export function SidebarHeaderActions({
             </div>
           )}
           {activityBell}
-          {hideAddProject || agentsViewActive ? null : <NewRoanProjectButton />}
           <NewWorkspaceButton
             preserveWorkspaceBoardOpen
             projectScoped={projectScoped}

@@ -1,3 +1,5 @@
+import { roanExecutionChannel } from '../../../../../shared/roan/execution-rpc'
+import { hasAgentAccess, requestAgentAccess } from '@/components/roan/roan-agent-access'
 import { waitForPromiseWithSignal } from '../../../../../shared/concurrency/abort-signal-reason'
 import type {
   RuntimeRpcResponse,
@@ -233,6 +235,16 @@ async function callRuntimeRpcResponseOnce<TResult>(
   const nextParams = options.suppressFeatureInteraction
     ? withBrowserPaneUiRuntimeRpcSource(selectedParams)
     : selectedParams
+  if (!hasAgentAccess() && roanExecutionChannel(method, nextParams)) {
+    if (
+      background ||
+      !(await requestAgentAccess()) ||
+      options.signal?.aborted ||
+      options.admissionSignal?.aborted
+    ) {
+      throw createRuntimeRpcAbortError()
+    }
+  }
   options.beforeSend?.()
   const response =
     target.kind === 'local'

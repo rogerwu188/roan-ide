@@ -74,7 +74,7 @@ def test_worker_permissions(std_server, monkeypatch):
         r = c.post("/v1/tasks", headers=W, json={"prompt": "x", "kind": "inbox", "target": "C21", "submitter": "I2"})
         assert r.json()["submitter"] == f"I2@{1:d}#机"                      # submitter works like as
         for bad in ("管理员", "a b", "x@y", "<b>"):
-            assert code(c.post("/v1/tasks", headers=W, json={"prompt": "x", "kind": "inbox", "target": "C21", "as": bad}))\
+            assert code(c.post("/v1/tasks", headers=W, json={"prompt": "x", "kind": "inbox", "target": "C21", "as": bad})) \
                 == (400, "BAD_NAME"), bad
         # local inbox: read (a heartbeat), ack, done
         box = c.get("/v1/inbox/C21", headers=W2)
@@ -212,12 +212,12 @@ def test_worker_cli(tmp_path):
         out = ar("submit", "跑一个执行单", ok=None)   # ar.py submit prints the refusal (its exit code is not part of this)
         assert "403" in out and "WORKER_TOKEN_NO_RUN" in out, out
         assert len(admin.get("/v1/tasks", params={"limit": 50}).json()["tasks"]) == 2
-        # release-watch.sh explicitly disables both key sources, leaving the worker token.
+        # release-monitor.sh explicitly disables both key sources, leaving the worker token.
         ar("submit", "release smoke", "--kind", "inbox", "--target", "Operations", "--title", "发布 测试 成功",
-           "--as", "release-watch", "--key", "release-" + "a" * 40 + "-成功",
+           "--as", "release-monitor", "--key", "release-" + "a" * 40 + "-成功",
            AGENT_RUNTIME_API_KEY="", AGENT_RUNTIME_CLIENT_KEY="")
         ticket, = admin.get("/v1/inbox/Operations").json()["tasks"]
-        assert ticket["submitter"] == "release-watch@9#机"
+        assert ticket["submitter"] == "release-monitor@9#机"
         assert admin.get("/v1/tasks/" + ticket["id"]).json()["client_label"] == "命令行"
         ar("ack", ticket["id"])
         ar("done", ticket["id"], "ok")

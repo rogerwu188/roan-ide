@@ -1,7 +1,6 @@
 import { Suspense, useState } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { TerminalRestoringPlaceholder } from '../mounting/TerminalRestoringPlaceholder'
-import { TerminalAccountNotice } from '../TerminalAccountNotice'
 import { terminalPaneMenuAgentIdProps } from '../context-menu/terminal-pane-menu-agent-session-actions'
 import { TerminalPaneFileDropOwners } from '../input/file-drop/TerminalPaneFileDropOwner'
 import { DaemonActionDialog } from '@/components/shared/useDaemonActions'
@@ -146,12 +145,11 @@ export function TerminalPaneSurface({
     setHasOpenedContextMenu(true)
   }
 
-  const terminalMode = !(effectiveChatViewMode && activePaneIsChatLeaf)
   return (
     <>
       <div
         ref={setContainerRef}
-        className={`terminal-pane-root absolute inset-x-0 top-0 min-h-0 min-w-0 ${terminalMode ? 'bottom-6' : 'bottom-0'}`}
+        className="terminal-pane-root absolute inset-0 min-h-0 min-w-0"
         data-terminal-tab-id={tabId}
         data-terminal-chat-view={effectiveChatViewMode && activePaneIsChatLeaf ? 'true' : undefined}
         data-terminal-chat-pane={effectiveChatViewMode && chatPane ? '' : undefined}
@@ -197,11 +195,6 @@ export function TerminalPaneSurface({
           })
         }}
       />
-      {terminalMode && isVisible && (
-        <div className="absolute inset-x-0 bottom-0">
-          <TerminalAccountNotice />
-        </div>
-      )}
       {terminalMountPhase === 'host' && <TerminalRestoringPlaceholder />}
       <TerminalPaneFileDropOwners controller={controller} />
       <TerminalPaneCodexRestartPortals controller={controller} />

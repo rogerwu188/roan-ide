@@ -5,7 +5,7 @@ import json
 import threading
 
 from common import config
-from server import site_link_wire as wire
+from server import self_host_release, site_link_wire as wire
 
 
 NAMES = {
@@ -15,6 +15,7 @@ NAMES = {
     "site_usage": "每日用量",
     "site_usage_rows": "用量明细",
     "site_usage_mix": "用量构成",
+    "site_health": "升级后异常台数",
     "site_brand": "品牌名称",
     "site_brand_save": "品牌名称",
 }
@@ -37,10 +38,12 @@ class Reports:
         # even from the local administrator's audit view.
         data = json.loads(body)
         op = data["op"]
-        if op == wire.EVENTS:
+        if op == wire.IDE_MEMBERS:
+            data = dict(op=op)  # no membership fingerprints in the activity log
+        elif op == wire.EVENTS:
             for row in data.get("rows", []):
                 row.pop("proof", None)
-        elif op == "site_brand_save" and config.get("ROAN_SELF_HOST_ENABLED") != "1":
+        elif op == "site_brand_save" and not self_host_release.on():
             data = dict(op=op, name=data.get("items", {}).get("name"))
         raw = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         with self._lock:

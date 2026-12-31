@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { executionGeneration } from '../../roan/roan-execution-session'
+import { randomUUID } from 'node:crypto'
 import type {
   SkillCloudDownloadGrant,
   SkillCloudInstallTarget,
@@ -11,21 +12,13 @@ import type {
   SkillCloudShare,
   SkillCloudVersion
 } from '../../../shared/skills/sharing/skill-cloud-contract'
-import { resolveArtifactCloudApiUrl } from '../../artifacts/artifact-cloud-config'
-import { runSkillCloudOperation } from './skill-cloud-auth'
-import { uploadSkillPackageToSignedPolicy } from './skill-cloud-direct-upload'
+import { assertSharingUrl, resolveArtifactCloudApiUrl } from '../../artifacts/artifact-cloud-config'
+import { withSharingSession } from '../../roan/roan-sharing-session'
+import { uploadVersion } from './skill-cloud-version-upload'
 import { skillCloudRequest } from './skill-cloud-request'
 import { SkillCloudRequestError } from './skill-cloud-request-error'
-import { startSkillPhaseOperation } from '../observability/skill-operation-observability'
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/
-
-function publishUploadIdempotencyKey(request: SkillCloudPublishRequest): string {
-  return (
-    request.idempotencyKey ??
-    createHash('sha256').update(`${request.packageId}\0${request.archiveSha256}`).digest('hex')
-  )
-}
 
 function id(value: string): string {
   if (!ID_PATTERN.test(value)) {
@@ -34,15 +27,30 @@ function id(value: string): string {
   return encodeURIComponent(value)
 }
 
+async function requestGrant(
+  apiUrl: string,
+  options: Parameters<typeof skillCloudRequest>[0]
+): Promise<SkillCloudDownloadGrant> {
+  const grant = await skillCloudRequest<SkillCloudDownloadGrant>(options)
+  assertSharingUrl(grant.grant.url, apiUrl)
+  return grant
+}
+
 export class SkillCloudService {
   constructor(private readonly userDataPath: string) {}
+
+  readonly session = executionGeneration
 
   async publish(
     request: SkillCloudPublishRequest
   ): Promise<SkillCloudOperation<SkillCloudPublishResult>> {
+    const session = this.session()
     const version = await this.publishVersion(request)
     if (version.status !== 'ok') {
       return version
+    }
+    if (session !== this.session()) {
+      throw new Error('skill-share-account-changed')
     }
     const share = await this.createShare(version.value.packageId, request)
     return share.status === 'ok'
@@ -53,98 +61,9 @@ export class SkillCloudService {
   publishVersion(
     request: SkillCloudPublishRequest
   ): Promise<SkillCloudOperation<SkillCloudVersion>> {
-    return this.withAuth(request, async (token, apiUrl) => {
-      let upload: {
-        upload: {
-          id: string
-          policy: { url: string; fields: Record<string, string>; expiresAt: string }
-        }
-      }
-      try {
-        upload = await skillCloudRequest<typeof upload>({
-          apiUrl,
-          authToken: token,
-          path: '/v1/skill-packages/uploads',
-          method: 'POST',
-          body: {
-            expectedArchiveSha256: request.archiveSha256,
-            expectedCompressedBytes: request.compressedBytes
-          },
-          idempotencyKey: publishUploadIdempotencyKey(request),
-          signal: request.signal
-        })
-      } catch (error) {
-        const existing = await skillCloudRequest<{ package: SkillCloudPackageDetails }>({
-          apiUrl,
-          authToken: token,
-          path: `/v1/skill-packages/${id(request.packageId)}`,
-          signal: request.signal
-        }).catch(() => null)
-        const published = existing?.package.versions.find(
-          (version) =>
-            version.archiveSha256 === request.archiveSha256 &&
-            version.compressedBytes === request.compressedBytes
-        )
-        if (published) {
-          return published
-        }
-        throw error
-      }
-      const uploadOperation = startSkillPhaseOperation({
-        phase: 'upload',
-        compressedBytes: request.compressedBytes
-      })
-      try {
-        await uploadSkillPackageToSignedPolicy({
-          policy: upload.upload.policy,
-          archivePath: request.archivePath,
-          expectedBytes: request.compressedBytes,
-          signal: request.signal,
-          onProgress: (bytesSent) =>
-            request.onProgress?.({
-              phase: 'uploading',
-              bytesSent,
-              totalBytes: request.compressedBytes
-            })
-        })
-        uploadOperation.complete({
-          status: 'complete',
-          compressedBytes: request.compressedBytes
-        })
-      } catch (error) {
-        uploadOperation.fail(error)
-        throw error
-      }
-      request.onProgress?.({
-        phase: 'finalizing',
-        bytesSent: request.compressedBytes,
-        totalBytes: request.compressedBytes
-      })
-      const finalizationOperation = startSkillPhaseOperation({
-        phase: 'finalization',
-        compressedBytes: request.compressedBytes
-      })
-      let finalized: { version: SkillCloudVersion }
-      try {
-        finalized = await skillCloudRequest<{ version: SkillCloudVersion }>({
-          apiUrl,
-          authToken: token,
-          path: `/v1/skill-packages/uploads/${id(upload.upload.id)}/finalize`,
-          method: 'POST',
-          body: { releaseNotes: request.releaseNotes },
-          idempotencyKey: upload.upload.id,
-          signal: request.signal
-        })
-        if (finalized.version.packageId !== request.packageId) {
-          throw new Error('skill-cloud-published-package-mismatch')
-        }
-        finalizationOperation.complete({ status: 'complete' })
-      } catch (error) {
-        finalizationOperation.fail(error)
-        throw error
-      }
-      return finalized.version
-    })
+    return this.withAuth(request, (token, apiUrl, assertCurrent) =>
+      uploadVersion(request, token, apiUrl, assertCurrent)
+    )
   }
 
   createShare(
@@ -167,6 +86,7 @@ export class SkillCloudService {
         idempotencyKey: request.idempotencyKey ?? randomUUID(),
         signal: request.signal
       })
+      assertSharingUrl(shared.share.url, apiUrl)
       return shared.share
     })
   }
@@ -179,6 +99,9 @@ export class SkillCloudService {
       const result = await skillCloudRequest<{
         share: { id: string; version: SkillCloudVersion }
       }>({ apiUrl, path: `/v1/skill-shares/${id(shareId)}` })
+      if (result.share.id !== shareId) {
+        throw new Error('skill-cloud-share-mismatch')
+      }
       return result.share
     })
   }
@@ -188,7 +111,7 @@ export class SkillCloudService {
     options: SkillCloudOptions & { versionId?: string; installTarget?: SkillCloudInstallTarget }
   ): Promise<SkillCloudOperation<SkillCloudDownloadGrant>> {
     return this.withoutAuth(options, (apiUrl) =>
-      skillCloudRequest<SkillCloudDownloadGrant>({
+      requestGrant(apiUrl, {
         apiUrl,
         path: `/v1/skill-shares/${id(shareId)}/download-grants`,
         method: 'POST',
@@ -206,7 +129,7 @@ export class SkillCloudService {
     options: SkillCloudOptions & { installTarget?: SkillCloudInstallTarget }
   ): Promise<SkillCloudOperation<SkillCloudDownloadGrant>> {
     return this.withAuth(options, (token, apiUrl) =>
-      skillCloudRequest<SkillCloudDownloadGrant>({
+      requestGrant(apiUrl, {
         apiUrl,
         authToken: token,
         path: `/v1/skill-packages/${id(packageId)}/versions/${id(versionId)}/download-grants`,
@@ -226,6 +149,11 @@ export class SkillCloudService {
         authToken: token,
         path: `/v1/skill-packages/${id(packageId)}`
       })
+      for (const share of result.package.management?.shares ?? []) {
+        if (share.url) {
+          assertSharingUrl(share.url, apiUrl)
+        }
+      }
       return result.package
     })
   }
@@ -257,6 +185,9 @@ export class SkillCloudService {
         authToken: token,
         path: '/v1/skill-shares'
       })
+      for (const share of result.shares) {
+        assertSharingUrl(share.url, apiUrl)
+      }
       return result.shares
     })
   }
@@ -284,14 +215,12 @@ export class SkillCloudService {
   }
 
   private withAuth<T>(
-    options: SkillCloudOptions,
-    operation: (token: string, apiUrl: string) => Promise<T>
+    _options: SkillCloudOptions,
+    operation: (token: string, apiUrl: string, assertCurrent: () => void) => Promise<T>
   ): Promise<SkillCloudOperation<T>> {
-    return runSkillCloudOperation({
-      userDataPath: this.userDataPath,
-      options,
-      operation
-    })
+    return withSharingSession(this.userDataPath, ({ token, apiUrl, assertCurrent }) =>
+      operation(token, apiUrl, assertCurrent)
+    )
   }
 
   private async withoutAuth<T>(

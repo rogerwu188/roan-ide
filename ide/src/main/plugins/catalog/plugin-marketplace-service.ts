@@ -4,6 +4,9 @@ import {
   isMarketplaceListingSupported,
   isOfficialMarketplaceGitSource,
   isOrcaCatalog,
+  isSiteCatalog,
+  siteCatalogSource,
+  browseOnlyListing,
   pluginMarketplaceGitSourceSchema,
   type PluginMarketplaceEntry,
   type PluginMarketplaceGitSource
@@ -50,6 +53,8 @@ type MarketplaceFetcher = (
 export class PluginMarketplaceService {
   readonly canBrowse: () => boolean
   private readonly store: PluginMarketplaceStore
+  private readonly siteOrigin?: () => string | null
+  private seededOrigin: string | null = null
   private readonly fetcher: MarketplaceFetcher
   private readonly getKillListEntry: (
     pluginKey: string
@@ -65,6 +70,7 @@ export class PluginMarketplaceService {
 
   constructor(options: {
     pluginsDataDir: string
+    siteOrigin?: () => string | null
     canBrowse?: () => boolean
     fetcher?: MarketplaceFetcher
     store?: PluginMarketplaceStore
@@ -74,6 +80,7 @@ export class PluginMarketplaceService {
     imageCache?: PluginImageCache
     getTeamCapabilities?: () => RoanCloudCapabilities | undefined
   }) {
+    this.siteOrigin = options.siteOrigin
     this.canBrowse = options.canBrowse ?? (() => false)
     this.hostVersion = options.hostVersion ?? null
     this.imageCache = options.imageCache ?? null
@@ -81,10 +88,12 @@ export class PluginMarketplaceService {
     this.fetcher =
       options.fetcher ??
       (async (source, cachedSnapshot) =>
-        (await import('./plugin-marketplace-fetch')).fetchPluginMarketplace(source, {
-          cachedSnapshot: cachedSnapshot ?? null,
-          imageCache: this.imageCache
-        }))
+        isSiteCatalog(source.source.url)
+          ? (await import('./site-catalog')).fetchSiteCatalog(source.source)
+          : (await import('./plugin-marketplace-fetch')).fetchPluginMarketplace(source, {
+              cachedSnapshot: cachedSnapshot ?? null,
+              imageCache: this.imageCache
+            }))
     this.getKillListEntry = options.getKillListEntry ?? (() => null)
     this.teamPolicy = new PluginMarketplaceTeamPolicy(options.getTeamCapabilities)
     this.communitySeed = new CommunityMarketplaceSeed(this.store, (source) =>
@@ -92,9 +101,24 @@ export class PluginMarketplaceService {
     )
   }
 
+  private isCurrentSource(source: PluginMarketplaceGitSource): boolean {
+    if (!isSiteCatalog(source.url)) return true
+    const origin = this.siteOrigin?.()
+    return (
+      !!origin && marketplaceSourceId(source) === marketplaceSourceId(siteCatalogSource(origin))
+    )
+  }
+
+  private async visibleSources() {
+    const sources = await this.teamPolicy.list(this.store)
+    return sources.filter(
+      ({ source }) => this.isCurrentSource(source) && !(this.siteOrigin && isOrcaCatalog(source))
+    )
+  }
+
   async listSources(): Promise<PluginMarketplaceSourceState[]> {
     await this.waitForOfficialSeed()
-    const sources = await this.teamPolicy.list(this.store)
+    const sources = await this.visibleSources()
     return Promise.all(
       sources.map(async (source) => {
         let error = this.sourceErrors.get(source.id)
@@ -142,7 +166,7 @@ export class PluginMarketplaceService {
   }
 
   allowsSource(source: PluginMarketplaceGitSource): boolean {
-    return this.teamPolicy.allows(source)
+    return this.isCurrentSource(source) && this.teamPolicy.allows(source)
   }
 
   async removeSource(sourceId: string): Promise<boolean> {
@@ -175,12 +199,18 @@ export class PluginMarketplaceService {
         new Error(translateMain('roan.pluginMarketplaceIsOff', 'Plugin marketplace is off'))
       )
     }
-    if (!this.teamPolicy.allows(OFFICIAL_MARKETPLACE_GIT_SOURCE)) {
+    const origin = this.siteOrigin?.() ?? null
+    if (origin !== this.seededOrigin) {
+      this.officialSeedPromise = null
+      this.seededOrigin = origin
+    }
+    const managed = origin ? siteCatalogSource(origin) : OFFICIAL_MARKETPLACE_GIT_SOURCE
+    if (!this.teamPolicy.allows(managed)) {
       return Promise.reject(new Error('The official plugin catalog is turned off by your team.'))
     }
     this.officialSeedRequested = true
     if (!this.officialSeedPromise) {
-      const seed = this.performOfficialSeed()
+      const seed = this.performOfficialSeed(managed)
       this.officialSeedPromise = seed
       void seed.catch(() => {
         if (this.officialSeedPromise === seed) {
@@ -217,7 +247,7 @@ export class PluginMarketplaceService {
 
   async refreshAll(): Promise<PluginMarketplaceSourceState[]> {
     await this.waitForOfficialSeed()
-    const sources = await this.teamPolicy.list(this.store)
+    const sources = await this.visibleSources()
     return Promise.all(sources.map((source) => this.refreshSource(source.id)))
   }
 
@@ -232,7 +262,7 @@ export class PluginMarketplaceService {
 
   /** The cached catalogs of the sources the team allows, without waiting on any fetch. */
   async listCachedSnapshots(): ReturnType<typeof readMarketplaceSnapshots> {
-    return readMarketplaceSnapshots(await this.teamPolicy.list(this.store), this.store)
+    return readMarketplaceSnapshots(await this.visibleSources(), this.store)
   }
 
   /** Listings from the cached catalogs in catalog order, without waiting on any fetch. */
@@ -260,7 +290,7 @@ export class PluginMarketplaceService {
     marketplaceSourceId: string,
     pluginKey: string
   ): Promise<PluginMarketplaceListing | null> {
-    const source = (await this.teamPolicy.list(this.store)).find(
+    const source = (await this.visibleSources()).find(
       (candidate) => candidate.id === marketplaceSourceId
     )
     // Preview, install and updates all require a native ROAN listing.
@@ -272,13 +302,12 @@ export class PluginMarketplaceService {
     const entry = snapshot?.marketplace.plugins.find(
       (plugin) => plugin.id === pluginKey && isMarketplaceListingSupported(plugin.categories)
     )
-    return snapshot && entry ? this.listingFromEntry(source, snapshot, entry) : null
+    const listing = snapshot && entry ? this.listingFromEntry(source, snapshot, entry) : null
+    return browseOnlyListing(listing) ? null : listing
   }
 
   private async performRefresh(sourceId: string): Promise<PluginMarketplaceSourceState> {
-    const source = (await this.teamPolicy.list(this.store)).find(
-      (candidate) => candidate.id === sourceId
-    )
+    const source = (await this.visibleSources()).find((candidate) => candidate.id === sourceId)
     if (!source) {
       throw new Error(`unknown marketplace source: ${sourceId}`)
     }
@@ -289,6 +318,10 @@ export class PluginMarketplaceService {
       this.sourceErrors.delete(source.id)
       return pluginMarketplaceSourceState(source, snapshot, undefined, this.teamPolicy)
     } catch (error) {
+      if (isSiteCatalog(source.source.url) || (this.siteOrigin && isOrcaCatalog(source.source))) {
+        this.sourceErrors.delete(source.id)
+        return pluginMarketplaceSourceState(source, cached, undefined, this.teamPolicy)
+      }
       const message = pluginMarketplaceErrorMessage(error)
       this.sourceErrors.set(source.id, message)
       if (!cached) {
@@ -298,13 +331,14 @@ export class PluginMarketplaceService {
     }
   }
 
-  private async performOfficialSeed(): Promise<PluginMarketplaceSourceState> {
+  private async performOfficialSeed(
+    managed: PluginMarketplaceGitSource
+  ): Promise<PluginMarketplaceSourceState> {
     const sources = await this.store.listSources()
-    const existing = sources.find(({ source }) => this.teamPolicy.isDefaultOfficialSource(source))
-    const source =
-      existing ?? (await this.store.addSource(OFFICIAL_MARKETPLACE_GIT_SOURCE, Date.now()))
+    const existing = sources.find(({ id }) => id === marketplaceSourceId(managed))
+    const source = existing ?? (await this.store.addSource(managed, Date.now()))
     const snapshot = await this.store.readSnapshot(source.id).catch(() => null)
-    if (snapshot) {
+    if (snapshot && !isSiteCatalog(source.source.url)) {
       return pluginMarketplaceSourceState(source, snapshot, undefined, this.teamPolicy)
     }
     try {
@@ -326,6 +360,12 @@ export class PluginMarketplaceService {
     source: PluginMarketplaceRegisteredSource,
     cachedSnapshot?: PluginMarketplaceCachedSnapshot | null
   ): Promise<PluginMarketplaceFetchResult> {
+    if (this.siteOrigin && isOrcaCatalog(source.source)) throw new Error('Cached catalog only')
+    if (
+      isSiteCatalog(source.source.url) &&
+      (!this.canBrowse() || !this.isCurrentSource(source.source))
+    )
+      throw new Error('Site unavailable')
     if (isOrcaCatalog(source.source) && !this.canBrowse()) {
       throw new Error(translateMain('roan.pluginMarketplaceIsOff', 'Plugin marketplace is off'))
     }

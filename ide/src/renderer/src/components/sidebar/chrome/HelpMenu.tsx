@@ -12,7 +12,7 @@ import {
   type SetupMilestones
 } from './help-menu-controller'
 
-/** Help's dropdown around an existing controller. */
+/** Help's dropdown around an existing controller; the caller renders `controller.dialog`. */
 export function HelpMenuView({
   controller,
   trigger,
@@ -60,5 +60,10 @@ export function HelpMenu({
   milestones: SetupMilestones | null
 }): React.JSX.Element {
   const controller = useHelpMenuController(milestones)
-  return <HelpMenuView controller={controller} trigger={trigger} side={side} align={align} />
+  return (
+    <>
+      <HelpMenuView controller={controller} trigger={trigger} side={side} align={align} />
+      {controller.dialog}
+    </>
+  )
 }

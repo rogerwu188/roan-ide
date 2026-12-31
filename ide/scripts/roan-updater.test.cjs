@@ -167,7 +167,7 @@ test('100% is still progress, and an unchecked Mac offer cannot prompt an automa
 
 test('no native diagnostics, local paths or URLs in recovery guidance', () => {
   for (const text of ['code signature', 'ENOSPC', 'HTTP 404', 'unexpected']) {
-    assert.doesNotMatch(shared.roanUpdateFailureHint(text + ' /Users/fixture https://example.invalid/', (_, fallback) => fallback),
+    assert.doesNotMatch(shared.roanUpdateFailureHint(text + ' /Users/fixture https://example.invalid/', (_key, fallback) => fallback),
       /fixture|https|Users|unexpected|signature|ENOSPC|404/)
   }
 })

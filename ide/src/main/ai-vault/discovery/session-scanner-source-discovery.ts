@@ -67,6 +67,26 @@ export async function discoverAiVaultSessionSources(args: {
     native,
     streamedPaths
   )
+  for (const dbPath of options.orcaJournalDbPaths ?? []) {
+    if (dbPath === options.roanJournalDbPath) {
+      continue
+    }
+    const previous = await roanJournalDiscoveries(
+      { ...options, roanJournalDbPath: dbPath, includePoolHistory: false },
+      limitPerAgent,
+      issues,
+      native,
+      streamedPaths
+    )
+    journal.push(
+      ...previous.filter(
+        ({ agent }) =>
+          agent === 'claude' ||
+          agent === 'codex' ||
+          (options.includePoolHistory && agent === 'devin')
+      )
+    )
+  }
   return [...native, ...journal]
 }
 

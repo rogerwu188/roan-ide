@@ -163,22 +163,25 @@ function QuickTabBody({
   // The picker rows' workspace when known, so the offered list and the rows read one host.
   const launchWorkspace =
     cardProps.agentRows?.target.workspace ?? composerLaunchWorkspace(cardProps)
-  const offeredAgentIds = useAgentsOfferedForLaunch(launchWorkspace, cardProps.detectedAgentIds)
+  const hostOffers = useAgentsOfferedForLaunch(launchWorkspace, cardProps.detectedAgentIds)
   const detected = cardProps.detectedAgentIds ? [...cardProps.detectedAgentIds] : null
-  const choicePending = (agent: TuiAgent): boolean =>
-    agentChoicePending(useAppStore.getState(), agent, launchWorkspace, detected)
   const observation = useAgentMenuObservation(
     cardProps.agentRows?.target ?? null,
     Boolean(cardProps.agentRows),
     cardProps.agentRows?.detectionTarget
   )
+  const offeredAgentIds = observation.poolAgents ? new Set(observation.poolAgents) : hostOffers
+  const detectedAgentIds = observation.poolAgents ? offeredAgentIds : cardProps.detectedAgentIds
+  const choicePending = (agent: TuiAgent): boolean =>
+    !observation.poolAgents &&
+    agentChoicePending(useAppStore.getState(), agent, launchWorkspace, detected)
   const { disabledTuiAgents: hostDisabled } = observation.preferences
   const agentPreferences = useComposerAgentPreferences(observation, settings)
   // Pending discovery preserves the existing catalog fallback; current facts settle the default.
   const preferredQuickAgent = pickQuickWorkspaceAgent(
     agentPreferences.defaultTuiAgent,
-    cardProps.detectedAgentIds,
-    agentPreferences.disabledTuiAgents,
+    detectedAgentIds,
+    observation.poolAgents ? undefined : agentPreferences.disabledTuiAgents,
     offeredAgentIds,
     choicePending
   )
@@ -186,10 +189,10 @@ function QuickTabBody({
   const { quickAgent, quickAgentOverride: override } = resolveQuickWorkspaceAgentSelection({
     quickAgentOverride,
     preferredQuickAgent,
-    detectedAgentIds: cardProps.detectedAgentIds,
+    detectedAgentIds,
     offeredAgentIds,
     selectedChoiceUnresolved: Boolean(quickAgentOverride && choicePending(quickAgentOverride)),
-    disabledTuiAgents: hostDisabled
+    disabledTuiAgents: observation.poolAgents ? undefined : hostDisabled
   })
   if (override !== quickAgentOverride) {
     // Repair invalid picks before children render an unavailable option.
@@ -355,6 +358,7 @@ function QuickTabBody({
         quickAgent={quickAgent}
         agentPickerDraft={pickerDraft}
         {...agentPreferences}
+        disabledTuiAgents={observation.poolAgents ? undefined : agentPreferences.disabledTuiAgents}
         agentSetupDisabled={
           observation.model.state !== 'settled' ||
           !composerAgentSetupAvailable({

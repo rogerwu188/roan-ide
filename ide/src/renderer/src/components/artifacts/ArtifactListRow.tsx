@@ -1,3 +1,6 @@
+import { useContext } from 'react'
+import { Pencil, Link2, Link2Off } from 'lucide-react'
+import { ArtifactManagement } from './artifact-management'
 import { Fragment, useState } from 'react'
 import {
   Copy,
@@ -65,21 +68,42 @@ function artifactRowActions(
   item: ArtifactListItem,
   deleteDisabled: boolean,
   deleteArtifact: (item: ArtifactListItem) => void,
+  management: React.ContextType<typeof ArtifactManagement>,
   t: Translate = translate
 ): readonly ArtifactRowAction[] {
   return [
     {
-      key: 'copy',
-      label: t('auto.components.artifacts.copyLink', 'Copy link'),
-      icon: Copy,
-      onSelect: () => void copyArtifactLink(item.shareUrl)
+      key: 'rename',
+      label: t('roan.renameArtifact', 'Rename artifact'),
+      icon: Pencil,
+      onSelect: () => management.rename(item),
+      disabled: management.busy
     },
     {
-      key: 'open',
-      label: t('auto.components.artifacts.openInBrowser', 'Open in browser'),
-      icon: ExternalLink,
-      onSelect: () => openArtifactInBrowser(item.shareUrl)
+      key: 'toggle',
+      label: item.shareUrl
+        ? t('roan.stopArtifactSharing', 'Disable public link')
+        : t('auto.components.artifacts.ArtifactPublishButton.sharePublicLink', 'Generate link'),
+      icon: item.shareUrl ? Link2Off : Link2,
+      onSelect: () => void management.change({ id: item.artifact.slug, public: !item.shareUrl }),
+      disabled: management.busy || (!item.shareUrl && !management.canShare)
     },
+    ...(item.shareUrl
+      ? [
+          {
+            key: 'copy',
+            label: t('auto.components.artifacts.copyLink', 'Copy link'),
+            icon: Copy,
+            onSelect: () => void copyArtifactLink(item.shareUrl)
+          },
+          {
+            key: 'open',
+            label: t('auto.components.artifacts.openInBrowser', 'Open in browser'),
+            icon: ExternalLink,
+            onSelect: () => openArtifactInBrowser(item.shareUrl)
+          }
+        ]
+      : []),
     {
       key: 'delete',
       label: t('auto.components.artifacts.ArtifactsPage.deleteArtifact', 'Delete artifact'),
@@ -126,9 +150,12 @@ export function ArtifactListRow({
   const TypeIcon =
     contentType === 'text/html' ? FileText : contentType.startsWith('image/') ? ImageIcon : File
   const updatedLabel = formatArtifactUpdatedCompact(item.artifact.updatedAt, t, intlLocale)
-  const expiryLabel = formatArtifactExpiryCompact(item.artifact.expiresAt, t, intlLocale)
+  const management = useContext(ArtifactManagement)
+  const expiryLabel = !item.shareUrl
+    ? t('roan.artifactPrivate', 'Only you')
+    : formatArtifactExpiryCompact(item.artifact.expiresAt, t, intlLocale)
   const sizeLabel = formatBytesOneDecimal(item.artifact.byteSize)
-  const rowActions = artifactRowActions(item, deleteDisabled, deleteArtifact, t)
+  const rowActions = artifactRowActions(item, deleteDisabled, deleteArtifact, management, t)
   // Why: the checkbox shows on hover, focus-within or while selecting; it joins the tab order only
   // while shown from the keyboard, so Shift+Tab from the focused name reaches it and Tab skips it otherwise.
   const [focusWithin, setFocusWithin] = useState(false)

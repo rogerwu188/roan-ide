@@ -1,3 +1,4 @@
+import { sessionForChat } from './ai-vault-orca-chat'
 import {
   readRuntimeHostStatusEntry,
   readRuntimeStatuses
@@ -63,35 +64,35 @@ export function resolveAiVaultSessionResumeInChatForWorkspace(args: {
     targetWorkspaceId && targetOwner
       ? resolveAiVaultTargetWorkspacePath(args.targetState, targetWorkspaceId, targetOwner)
       : null
-  const workspaceMatters = aiVaultSessionResumeInChatWorkspaceMatters(args.session.agent)
+  const session = sessionForChat(args.session)
+  const workspaceMatters = aiVaultSessionResumeInChatWorkspaceMatters(session.agent)
   const aliasDependent =
-    args.session.agent !== 'pi' &&
+    session.agent !== 'pi' &&
     workspaceMatters &&
-    aiVaultSessionCwdInWorkspace(args.session.cwd, targetWorkspacePath) !== 'same'
+    aiVaultSessionCwdInWorkspace(session.cwd, targetWorkspacePath) !== 'same'
   const subfolderDependent =
     workspaceMatters &&
-    aiVaultSessionCwdInWorkspace(args.session.cwd, targetWorkspacePath, args.session.cwdAliases) ===
-      'inside'
+    aiVaultSessionCwdInWorkspace(session.cwd, targetWorkspacePath, session.cwdAliases) === 'inside'
   const capabilities = targetOwner ? hostCapabilitiesFrom(readRuntimeStatuses(), targetOwner) : null
   const eligibility = resolveAiVaultSessionResumeInChatEligibility({
-    session: args.session,
+    session,
     targetWorkspaceId,
     targetWorkspacePath,
     structuredRouteAvailable:
-      targetOwner === normalizeExecutionHostId(args.session.executionHostId) &&
+      targetOwner === normalizeExecutionHostId(session.executionHostId) &&
       (!aliasDependent ||
         capabilities?.includes(STRUCTURED_AGENT_SESSION_RESUME_LINKED_CWD_RUNTIME_CAPABILITY) ===
           true) &&
       (!subfolderDependent ||
         capabilities?.includes(STRUCTURED_AGENT_SESSION_RESUME_SUBFOLDER_CWD_RUNTIME_CAPABILITY) ===
           true) &&
-      hostSupportsCliConversationResume(args.session.agent, capabilities)
+      hostSupportsCliConversationResume(session.agent, capabilities)
   })
-  if (!eligibility.available || !targetOwner || !adoptsCliConversations(args.session.agent)) {
+  if (!eligibility.available || !targetOwner || !adoptsCliConversations(session.agent)) {
     return eligibility
   }
   const workspace = worktreeLaunchWorkspace(eligibility.workspaceId)
-  const agents = CLI_CONVERSATION_ADOPTING_AGENTS[args.session.agent]
+  const agents = CLI_CONVERSATION_ADOPTING_AGENTS[session.agent]
   if (
     agents.some((agent) =>
       structuredAgentSessionLaunchFeasible(state, { agent, workspace, settings: args.settings })

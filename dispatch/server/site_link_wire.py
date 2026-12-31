@@ -7,6 +7,10 @@ from common import site_spec
 
 BASE = "/v1/site-link/"
 MAX_BODY = 2 << 20
+MODEL_BODY = 32 << 20
+IDE_MEMBERS = "ide_members_v1"
+IDE_DIGEST = re.compile(r"[0-9a-f]{64}")
+IDE_PAGE = 1500  # within the smallest relay frame, including JSON overhead
 EVENTS = "settlement_events_v1"
 BALANCE = "settlement_balance_v2"
 RATES = "internal_settlement_v3"
@@ -49,16 +53,45 @@ def public_model(model):
 
 
 
-def validate(m):
+def validate(m, *, hosted=False):
     check(type(m) is dict)
     op = m["op"]
-    if op in (BALANCE, "site_brand") or op == EVENTS and "rows" not in m:
+    if hosted and op == "attachment":
+        from server import attachment_relay as relay
+        check(set(m) == {"op", "message"} and type(m["message"]) is dict)
+        check(m["message"]["op"] in (*relay.FIELDS, "snapshot", "check", "ready", "health"))
+    elif hosted and op in ("cloud_space", "cloud_space_action", "cloud_object"):
+        # Control.handle_peer and cloud_space.hosted enforce the full per-operation grammar.
+        pass
+    elif op in (BALANCE, "site_brand") or op == EVENTS and "rows" not in m:
         check(set(m) == {"op"})
+    elif op == IDE_MEMBERS:
+        if set(m) != {"op"}:
+            check(set(m) == {"op", "previous", "revision", "part", "more", "digests"})
+            check(m["previous"] == "" or IDE_DIGEST.fullmatch(m["previous"]))
+            check(IDE_DIGEST.fullmatch(m["revision"]))
+            check(type(m["part"]) is int and 0 <= m["part"] < 1024 and type(m["more"]) is bool)
+            values = m["digests"]
+            check(type(values) is list and len(values) <= IDE_PAGE and (not m["more"] or len(values) == IDE_PAGE))
+            check(all(type(v) is str and IDE_DIGEST.fullmatch(v) for v in values))
+            check(len(set(values)) == len(values))
     elif op == "site_plan":
-        check(set(m) - {"version"} == {"op", "connected"})
+        check(set(m) - ({"version", "health"} if hosted else {"version"}) == {"op", "connected"})
+        if "health" in m:
+            h = m["health"]
+            check(type(h) is dict and h.keys() - {"version"} == {"online", "healthy", "alerts", "commit"})
+            check(type(h["healthy"]) is bool and re.fullmatch(r"(?:[0-9a-f]{7,40}|unknown)", h["commit"]))
+            count(h["online"])
+            check(type(h["alerts"]) is list and len(h["alerts"]) <= 3
+                  and set(h["alerts"]) <= {"standby", "storage", "clock"})
+            if "version" in h:
+                check(re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}", h["version"]))
         if "version" in m:
             check(re.fullmatch(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}", m["version"]))
         count(m["connected"])
+    elif op == "site_health":
+        check(set(m) == {"op", "terminals"})
+        count(m["terminals"])
     elif op == RATES:
         from datetime import date
         check(set(m) == {"op", "start", "end"})
@@ -95,7 +128,7 @@ def validate(m):
             check(set(m) == {"op", "by", "items", "seen"})
             for field in ("items", "seen"):
                 values = m[field]
-                check(type(values) is dict and values.keys() <= {"name"})
+                check(type(values) is dict and values.keys() <= ({"name", "logo"} if hosted else {"name"}))
                 for v in values.values():
                     check(type(v) is str and (field == "items" or re.fullmatch("[0-9a-f]{16}", v)))
     else:

@@ -36,7 +36,7 @@ def equivalent(git, root, base, source, tip):
                  if git(root, "diff", "--quiet", "--no-renames", source, commit, "--", *paths) is not None), None)
 
 
-def find(git, blob, root, url, row, tip):
+def find(git, blob, root, url, row, tip, content=True):
     """-> {"commit", "how"} or None. A returned request needs the content in the newest main itself."""
     def ensure(ids):
         info = git(root, "cat-file", "--batch-check", stdin="\n".join(ids) + "\n") or ""
@@ -44,8 +44,9 @@ def find(git, blob, root, url, row, tip):
             git(root, "fetch", "--no-tags", "--no-recurse-submodules", "--stdin", url, network=True,
                 stdin="\n".join(missing) + "\n")
 
-    found = merged.find(lambda *args: git(root, *args), lambda oid: blob(root, oid), row["commit_sha"], tip, ensure)
-    if not found and row.get("state") != "returned":
+    found = merged.find(lambda *args: git(root, *args), lambda oid: blob(root, oid), row["commit_sha"], tip, ensure,
+                        content)
+    if not found and content and row.get("state") != "returned":
         if commit := equivalent(git, root, row["base_commit"], row["commit_sha"], tip):
             found = {"commit": commit, "how": "content"}
     return found
@@ -62,7 +63,11 @@ def committed_at(git, root, commit):
 
 def inspect(git, blob, url, main, rows):
     """{line_id: commit on main}. Each row found also gets `how` and `merged_at`, each row that was compared
-    completely gets `checked`, so that "not in main" can be told from "could not look"."""
+    completely gets `checked`, so that "not in main" can be told from "could not look".
+
+    The commit relation comes first, for every row: it takes moments. Comparing contents takes minutes for a full
+    batch, and main often moves meanwhile. What is an ancestor of the older tip is one of the newer tip too, so that
+    answer stays. Same content is compared again with the newer tip. A row with `ancestor_only` never gets that far."""
     with tempfile.TemporaryDirectory(prefix="merge-check-") as tmp:
         root = Path(tmp)
         if git(root, "init", "--bare", "--quiet", "--template=") is None:
@@ -73,7 +78,15 @@ def inspect(git, blob, url, main, rows):
         fetch = ("fetch", "--no-recurse-submodules", "--no-tags", "--filter=blob:none", url)
         if git(root, *fetch, head, network=True) is None:
             return {}
-        hits, seen = {}, []
+        found, seen, unclear = {}, [], set()
+
+        def look(row, tip, content):
+            """One delivery that cannot be compared must not hide the others."""
+            try:
+                return find(git, blob, root, url, row, tip, content)
+            except (OSError, ValueError, LookupError):
+                unclear.add(row["line_id"])
+
         for row in rows:
             sha = row["commit_sha"]
             if not OID.fullmatch(sha):
@@ -81,14 +94,36 @@ def inspect(git, blob, url, main, rows):
             if git(root, "cat-file", "-e", sha + "^{commit}") is None and git(root, *fetch, sha, network=True) is None:
                 continue
             seen.append(row)
-            if found := find(git, blob, root, url, row, head):
-                hits[row["line_id"]] = found["commit"]
-                row["how"] = found["how"]
-                row["merged_at"] = committed_at(git, root, found["commit"])
-        if not seen or advertised(git, root, url, main) != head:
-            return {}
+            if hit := look(row, head, False):
+                found[row["line_id"]] = hit
         for row in seen:
-            row["checked"] = True
+            if row["line_id"] not in found and not row.get("ancestor_only"):
+                if hit := look(row, head, True):
+                    found[row["line_id"]] = hit
+        newest = seen and advertised(git, root, url, main)
+        if not newest:
+            return {}
+        if newest != head:
+            if (git(root, *fetch, newest, network=True) is None
+                    or git(root, "merge-base", "--is-ancestor", head, newest) is None):
+                return {}       # main was rewritten: nothing seen so far is proof
+            again = [row for row in seen if found.get(row["line_id"], {}).get("how") == "content"]
+            for row in again:
+                found[row["line_id"]] = look(row, newest, True)
+            if again and advertised(git, root, url, main) != newest:
+                for row in again:
+                    if (found[row["line_id"]] or {}).get("how") != "ancestor":
+                        found[row["line_id"]] = None
+                        unclear.add(row["line_id"])
+        hits = {}
+        for row in seen:
+            if hit := found.get(row["line_id"]):
+                hits[row["line_id"]] = hit["commit"]
+                row["how"] = hit["how"]
+                row["merged_at"] = committed_at(git, root, hit["commit"])
+                row["checked"] = True
+            elif row["line_id"] not in unclear:
+                row["checked"] = True
         return hits
 
 

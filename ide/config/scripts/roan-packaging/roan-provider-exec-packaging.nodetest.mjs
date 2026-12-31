@@ -1,5 +1,5 @@
 // node --test config/scripts/roan-packaging/roan-provider-exec-packaging.nodetest.mjs
-// 不依赖 node_modules（不进 vitest 的 *.test.mjs 匹配）；只用临时目录里的合成文件。
+// 真实打包配置读取安装后的依赖，程序与签名样本只用临时目录里的合成文件。
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import {
@@ -128,7 +128,7 @@ describe('roan-provider-exec packaging', () => {
     return { config: result, ensured }
   }
 
-  it('the real ROAN config ships the helper into Contents/MacOS and leaves win/publish untouched', () => {
+  it('the real ROAN config ships the helper into Contents/MacOS and preserves Windows resources and update settings', () => {
     const { config: load, inputs } = require('../../../scripts/roan-config-fixture.cjs')
     assert.throws(() => load({}, 'darwin'), /Require ROAN_MAC_SIGN=1 and ROAN_MAC_NOTARIZE=1/)
     const config = load(inputs, 'darwin')
@@ -148,17 +148,39 @@ describe('roan-provider-exec packaging', () => {
     for (const hook of ['beforePack', 'afterPack', 'afterSign', 'artifactBuildCompleted']) {
       assert.equal(typeof config[hook], 'function', hook)
     }
-    assert.deepEqual(structuredClone(windows.win), structuredClone(config.win))
-    assert.deepEqual(structuredClone(config.win), {
-      icon: 'resources/build/icon.ico',
-      executableName: 'ROAN IDE',
-      target: [{ target: 'nsis', arch: ['x64'] }]
-    })
+    const upstream = require(join(CONFIG, 'electron-builder.config.cjs'))
+    for (const { win } of [windows, config]) {
+      assert.equal(win.icon, 'resources/build/icon.ico')
+      assert.equal(win.executableName, 'ROAN IDE')
+      assert.deepEqual(structuredClone(win.target), [{ target: 'nsis', arch: ['x64'] }])
+      assert.deepEqual(win.extraResources, upstream.win.extraResources)
+      assert.equal(win.signtoolOptions.sign, upstream.win.signtoolOptions.sign)
+    }
+    assert.deepEqual(structuredClone(load({ CSC_LINK: 'release.pfx' }, 'win32').win.signtoolOptions), {})
     assert.equal(config.publish[0].provider, 'generic')
     assert.deepEqual(structuredClone(config.mac.target), [
       { target: 'dmg', arch: ['x64', 'arm64'] },
       { target: 'zip', arch: ['x64', 'arm64'] }
     ])
+  })
+
+  it('checks build bytes before the upstream signer changes them and never compiles twice', async () => {
+    const built = macho('arm64', { tag: 'original' })
+    const signed = macho('arm64', { tag: 'signed' })
+    const context = packedApp('arm64', built)
+    const file = join(context.appOutDir, 'ROAN IDE.app', 'Contents', 'MacOS', HELPER)
+    const { config, ensured } = wrapped({
+      beforePack: () => fakeBuild('arm64', built),
+      afterPack: () => writeFileSync(file, signed)
+    }, { upstreamBuildsProviderExec: true })
+    await config.beforePack(context)
+    assert.deepEqual(ensured, [])
+    await config.afterPack(context)
+    assert.deepEqual(readFileSync(file), signed)
+    await config.afterSign(context)
+    const zip = join(dir, 'ROAN-IDE-1.0.0-mac-arm64.zip')
+    writeZip(zip, [{ name: 'ROAN IDE.app/Contents/MacOS/' + HELPER, data: signed, mode: 0o100755 }])
+    await config.artifactBuildCompleted({ ...context, file: zip })
   })
 
   it('builds per arch before packing, rejects universal, and never touches Windows', async () => {

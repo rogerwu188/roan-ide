@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 import httpx
 
+from common import workspace
 from server import attach, output_refs, task_status, worker_access
 
 MAX_BYTES = 200 << 20
@@ -53,7 +54,7 @@ def begin(app, tid: str, body) -> dict:
         raise HTTPException(400, {"error_code": "BAD_NAME"})
     if not 0 < body.size <= MAX_BYTES:
         raise HTTPException(413, {"error_code": "TOO_LARGE", "error_msg": f"max {MAX_BYTES >> 20} MB"})
-    same = app.db.one("""SELECT * FROM attachments WHERE task_id=? AND role='output' AND status='ready' AND name=?
+    same = app.db.one("""SELECT * FROM attachments WHERE task_id=? AND role IN ('output','workspace_out') AND status='ready' AND name=?
                          AND size=? AND sha256=? AND expires_at>? ORDER BY ready_at DESC LIMIT 1""", tid, body.name, body.size,
                       (body.sha256 or "").lower(), app.now(86400))
     if same:
@@ -72,7 +73,7 @@ def begin(app, tid: str, body) -> dict:
 def upload(app, tid: str, aid: str, worker_id: str) -> Optional[dict]:
     task = owned(app, tid, worker_id)
     row = app.db.one("SELECT * FROM attachments WHERE id=? AND task_id=?", aid, tid)
-    if (not row or row["role"] not in (ROLE, "output") or not named(tid, row["name"])
+    if (not row or row["role"] not in (ROLE, "output", workspace.OUT_ROLE) or not named(tid, row["name"])
             or (row["created_by"] != worker_id and not worker_access.observe("M8", 404, "NOT_FOUND", task=task))):
         raise HTTPException(404, {"error_code": "NOT_FOUND"})
     return row
@@ -85,7 +86,10 @@ def complete(app, tid: str, aid: str, body) -> dict:
         app.finish_upload(app.uploading(aid, tid), body.parts)
     row = app.db.one("SELECT * FROM attachments WHERE id=?", aid)
     view = checked_view(app, row)
-    changed = app.db.run("UPDATE attachments SET role='output' WHERE id=? AND role=? AND status='ready'", aid, ROLE)
+    # A ROAN IDE local project is its submitter's alone: kept as long, but no output the other members see.
+    private = app.db.one("SELECT 1 FROM tasks WHERE id=? AND workspace_spec IS NOT NULL", tid)
+    changed = app.db.run("UPDATE attachments SET role=? WHERE id=? AND role=? AND status='ready'",
+                         workspace.OUT_ROLE if private else "output", aid, ROLE)
     if changed.rowcount:
         app.db.event(tid, "attachment", {"rescued": row["name"], "size": row["size"]})
     return dict(app.attach_view(app.db.one("SELECT * FROM attachments WHERE id=?", aid)),

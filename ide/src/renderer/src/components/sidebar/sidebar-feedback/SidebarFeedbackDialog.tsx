@@ -12,7 +12,6 @@ import {
 import { useMountedRef } from '@/hooks/useMountedRef'
 import { useAppStore } from '@/store/index'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
-import type { GitHubViewer } from '../../../../../shared/github/pull-requests/pull-request-types'
 import { useTranslate } from '@/i18n/use-translate'
 import {
   extractImageFilesFromDataTransfer,
@@ -35,28 +34,9 @@ import { FeedbackHelp } from './FeedbackHelp'
 import { runWithFinally } from '@/lib/run-with-finally'
 import { appStoreActions } from '@/store/actions'
 
-type SubmitIdentity = {
-  githubLogin: string | null
-  githubEmail: string | null
-}
-
 type SidebarFeedbackDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-}
-
-function getSubmitIdentity(viewer: GitHubViewer | null, anonymous: boolean): SubmitIdentity {
-  if (anonymous || !viewer) {
-    return {
-      githubLogin: null,
-      githubEmail: null
-    }
-  }
-
-  return {
-    githubLogin: viewer.login,
-    githubEmail: viewer.email
-  }
 }
 
 export function SidebarFeedbackDialog({
@@ -66,12 +46,9 @@ export function SidebarFeedbackDialog({
   const t = useTranslate()
   // Store drafts survive sidebar collapse, which unmounts this dialog.
   const feedback = useAppStoreKey('feedbackDraft', (s) => s.feedback)
-  const submitAnonymously = useAppStoreKey('feedbackDraft', (s) => s.submitAnonymously)
   const { setFeedbackDraft, clearFeedbackDraft } = appStoreActions
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [updatePromptOpen, setUpdatePromptOpen] = useState(false)
-  const [viewer, setViewer] = useState<GitHubViewer | null>(null)
-  const [isViewerLoading, setIsViewerLoading] = useState(false)
   const mountedRef = useMountedRef()
   const feedbackTextareaRef = useRef<HTMLTextAreaElement>(null)
   const {
@@ -104,37 +81,6 @@ export function SidebarFeedbackDialog({
     textareaRef: feedbackTextareaRef,
     mountedRef
   })
-
-  React.useEffect(() => {
-    if (!open) {
-      return
-    }
-
-    let cancelled = false
-    setIsViewerLoading(true)
-    void window.api.gh
-      .viewer()
-      .then((nextViewer) => {
-        if (!cancelled) {
-          setViewer(nextViewer)
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setViewer(null)
-          console.error('Failed to load GitHub viewer:', err)
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setIsViewerLoading(false)
-        }
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [open])
 
   const handleSubmit = async (options?: { skipUpdatePrompt?: boolean }): Promise<void> => {
     setUpdatePromptOpen(false)
@@ -176,16 +122,20 @@ export function SidebarFeedbackDialog({
     await runWithFinally(
       async () => {
         try {
-          const identity = getSubmitIdentity(viewer, submitAnonymously)
-          // Main-process IPC avoids packaged file-renderer CORS restrictions during submission.
           const result = await window.api.feedback.submit({
             feedback: trimmed,
-            submitAnonymously,
-            githubLogin: identity.githubLogin,
-            githubEmail: identity.githubEmail,
+            githubLogin: null,
+            githubEmail: null,
             images: images.map((image) => ({ contentType: image.contentType, data: image.data }))
           })
           if (!result.ok) {
+            if (result.status === null || [404, 405, 501, 503].includes(result.status)) {
+              if (mountedRef.current)
+                toast.info(
+                  t('siteFeedback.draft', 'Your feedback was not sent. Your draft is still here.')
+                )
+              return
+            }
             reportSubmitError(new Error(`Feedback request failed: ${result.error}`))
             return
           }
@@ -314,45 +264,9 @@ export function SidebarFeedbackDialog({
         />
 
         <div className="min-h-9 rounded-md border border-border/70 bg-muted/30 px-3 py-2">
-          {viewer ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <span>
-                {t('auto.components.sidebar.SidebarFeedbackDialog.c9e5ea0791', 'GitHub:')}{' '}
-                <span className="font-mono text-foreground">
-                  {viewer.login}
-                  {viewer.email ? ` (${viewer.email})` : ''}
-                </span>
-              </span>
-              <label className="flex cursor-pointer items-center gap-2 text-foreground">
-                <input
-                  type="checkbox"
-                  checked={submitAnonymously}
-                  onChange={(event) =>
-                    setFeedbackDraft({ submitAnonymously: event.target.checked })
-                  }
-                  className="size-3.5 rounded border border-border bg-background align-middle accent-foreground"
-                />
-                {t(
-                  'auto.components.sidebar.SidebarFeedbackDialog.5b120b9634',
-                  'Submit anonymously'
-                )}
-              </label>
-            </div>
-          ) : isViewerLoading ? (
-            <div className="text-xs text-muted-foreground">
-              {t(
-                'auto.components.sidebar.SidebarFeedbackDialog.d20439c560',
-                'Checking GitHub identity…'
-              )}
-            </div>
-          ) : (
-            <div className="text-xs text-muted-foreground">
-              {t(
-                'auto.components.sidebar.SidebarFeedbackDialog.8de03e23c5',
-                'Submit with your typed feedback only, or connect `gh` to include GitHub identity.'
-              )}
-            </div>
-          )}
+          <div className="text-xs text-muted-foreground">
+            {t('siteFeedback.identity', 'Your site account will be included with your feedback.')}
+          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>

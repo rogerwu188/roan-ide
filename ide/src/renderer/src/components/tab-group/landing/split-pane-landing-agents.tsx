@@ -64,17 +64,14 @@ export function LandingDefaultAgentItem({
     readNewAgentTabDefault(state, worktreeId)
   )
   const shortcut = useOptionalShortcutLabel('tab.newAgent')
-  const agentLabel =
-    defaultAgent && !window.api?.roan
-      ? (getAgentCatalog().find((entry) => entry.id === defaultAgent)?.label ?? defaultAgent)
-      : null
-  const label = window.api?.roan
-    ? t('roan.usePool', 'Use compute pool')
-    : agentLabel
-      ? t('components.tabGroup.splitPaneLanding.newNamedAgent', 'New {{agent}} agent', {
-          agent: agentLabel
-        })
-      : t('components.tabGroup.splitPaneLanding.newAgent', 'New Agent')
+  const agentLabel = defaultAgent
+    ? (getAgentCatalog().find((entry) => entry.id === defaultAgent)?.label ?? defaultAgent)
+    : null
+  const label = agentLabel
+    ? t('components.tabGroup.splitPaneLanding.newNamedAgent', 'New {{agent}} agent', {
+        agent: agentLabel
+      })
+    : t('components.tabGroup.splitPaneLanding.newAgent', 'New Agent')
 
   const launchDefault = (): void => {
     const resolved = resolveTerminalAgentTabShortcut({
@@ -99,7 +96,7 @@ export function LandingDefaultAgentItem({
 
   return (
     <CommandItem value="default-agent" selection="palette" onSelect={launchDefault}>
-      {defaultAgent && !window.api?.roan ? <AgentIcon agent={defaultAgent} size={16} /> : <Bot />}
+      {defaultAgent ? <AgentIcon agent={defaultAgent} size={16} /> : <Bot />}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       <DropdownMenu open={pickerOpen} onOpenChange={onPickerOpenChange}>
         <DropdownMenuTrigger asChild>

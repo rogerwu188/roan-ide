@@ -1,3 +1,19 @@
+import { useStructuredNativeChatSubmitReveal as useSubmitReveal } from './pane/actions/use-structured-native-chat-submit-reveal'
+import { useStructuredAgentSessionStartFailureFacts } from '@/components/native-chat/messages/notices/use-structured-agent-session-start-failure-facts'
+import { useStructuredAgentSessionDeliveryNotices } from '@/components/native-chat/session/structured/delivery/use-structured-agent-session-delivery-notices'
+import { dispatchWasWithdrawn } from '../../../../shared/agent-session/requests/structured-agent-session-dispatch-rejection'
+import { structuredAgentLabel } from '@/lib/agent-session/launch/structured-agent-session-launch-label'
+import { usePoolLogin } from './host-access/use-pool-login'
+import { useNativeChatHostOutage } from '@/components/native-chat/host-access/use-native-chat-host-outage'
+import { useNativeChatHostOutageNotice } from '@/components/native-chat/host-access/use-native-chat-host-outage-notice'
+import { useNativeChatComposerError } from './composer/controls/use-native-chat-composer-notice'
+import { useStructuredChatLiveSession } from './session/structured/use-structured-chat-live-session'
+import { useNativeChatHostSendGate } from '@/components/native-chat/host-access/use-native-chat-host-send-gate'
+import { structuredAgentSessionReadFailureNotice } from '@/components/native-chat/messages/notices/structured-agent-session-read-failure-notice'
+import {
+  selectNativeChatViewState,
+  structuredChatHistoryPhase
+} from './session/status/native-chat-view-state'
 import { useRef } from 'react'
 import type { useNativeChatProvisionalLaunch } from './host-access/use-native-chat-provisional-launch'
 import { useStructuredAgentSession } from './session/structured/use-structured-agent-session'
@@ -46,5 +62,75 @@ export function useNativeChatStructuredSessionController(
     transportEnabled: provisionalLaunch.transportEnabled,
     ...(provisionalLaunch.launch ? { launch: provisionalLaunch.launch } : {})
   })
-  return { hostExecution, paneKey, composerRef, questionAnswerInputRef, focusComposer, controller }
+  const historyPhase = structuredChatHistoryPhase(provisionalLaunch, controller)
+  const hostOutage = useNativeChatHostOutage(props.target)
+  const hostNotice = useNativeChatHostOutageNotice(hostOutage)
+  const { composerError, reportComposerError } = useNativeChatComposerError(
+    controller.commandRefusalCauses,
+    props.sessionId,
+    hostNotice?.text
+  )
+  const session = useStructuredChatLiveSession(
+    controller,
+    historyPhase,
+    props.sessionId,
+    activeAgent,
+    hostOutage === null
+  )
+  const hostSendGate = useNativeChatHostSendGate(props.target, activeAgent, hostOutage)
+  const hostHeld = hostSendGate.sendBlockedReason !== null
+  // A lost contact is the host notice's to say; the read adds only a refusal the host sent.
+  const readFailure =
+    controller.status === 'error' && !(hostOutage && !controller.readRefusal)
+      ? structuredAgentSessionReadFailureNotice(controller.readRefusal)
+      : null
+  // Final read refusal replaces the pane because no existing action can succeed.
+  const viewState = selectNativeChatViewState(session, { readRetries: readFailure?.final !== true })
+  const agentLabel = structuredAgentLabel(activeAgent)
+  const submits = useSubmitReveal(controller, provisionalLaunch.retry, hostHeld, focusComposer)
+  const needsFailureFacts =
+    submits.queuedMessages.cards.some((card) => card.state === 'returned') ||
+    controller.submissions.some(
+      (submission) => submission.dispatchState === 'rejected' && !dispatchWasWithdrawn(submission)
+    )
+  const startFailures = useStructuredAgentSessionStartFailureFacts(
+    controller.journalItems,
+    needsFailureFacts || activeAgent === 'claude' || activeAgent === 'antigravity',
+    controller.submissions
+  )
+  const deliveryNotices = useStructuredAgentSessionDeliveryNotices({
+    ...controller,
+    startFailures,
+    agentName: agentLabel
+  })
+  const readyToSend = usePoolLogin(
+    props.sessionId,
+    props.target.kind === 'local' && (activeAgent === 'claude' || activeAgent === 'codex'),
+    composerRef
+  )
+  return {
+    hostExecution,
+    paneKey,
+    composerRef,
+    questionAnswerInputRef,
+    focusComposer,
+    controller,
+    activeProps,
+    activeAgent,
+    historyPhase,
+    hostOutage,
+    hostNotice,
+    composerError,
+    reportComposerError,
+    session,
+    hostSendGate,
+    hostHeld,
+    readFailure,
+    viewState,
+    agentLabel,
+    submits,
+    startFailures,
+    deliveryNotices,
+    readyToSend
+  }
 }

@@ -276,7 +276,9 @@ export function buildDefaultSettings(args: {
     terminalJISYenToBackslash: false,
     experimentalMobile: false,
     mobileEmulatorEnabled: true,
-    botsEnabled: false,
+    botsEnabled: true,
+    // Fresh profiles start past the one-shot bots rollout, so a later false reads as the user's own choice.
+    botsEnabledDefaultedOn: true,
     mobileEmulatorDefaultDeviceUdid: null,
     androidSdkPath: null,
     mobileEmulatorAndroidClipboardSync: true,

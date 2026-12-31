@@ -59,7 +59,7 @@ export type SkillsApi = {
   publishShare: (input: SkillSharePublishInput) => Promise<SkillSharePublishOperation>
   cancelShare: (preparationId: string) => Promise<void>
   releaseShare: (preparationId: string) => Promise<void>
-  resolveShare: (shareId: string) => Promise<SkillShareResolvedOperation>
+  resolveShare: (shareId: string, origin?: string) => Promise<SkillShareResolvedOperation>
   installShare: (input: SkillShareInstallInput) => Promise<SkillShareInstallOperation>
   installBundleShare: (
     input: SkillBundleShareInstallInput

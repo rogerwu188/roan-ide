@@ -26,7 +26,7 @@ SETTLEMENT_BALANCE = "settlement_balance_v2"
 
 @contextmanager
 def _channel(wait):
-    if config.self_managed():
+    if ms.remote_accounting():
         raise ConnectionError("no local primary")
     # No site control message changes the attachment diagnostics.
     entry = Path(relay.SOCKET).lstat()
@@ -43,7 +43,7 @@ def _exchange(message, limit, wait=1):
     if ms.moved_site():
         from server.migration_billing import send
         return send(message, limit, wait)
-    if config.self_managed():
+    if ms.remote_accounting():
         from server import site_link_client
         return site_link_client.client().exchange(message, wait=max(wait, 5))
     with _channel(wait) as channel:
@@ -64,6 +64,13 @@ def send_usage(message):
     return _exchange(message, 1024)
 
 
+def ide_members(message):
+    from server import site_link_wire as wire
+    if wire.validate(message) != wire.IDE_MEMBERS:
+        raise ValueError("invalid IDE report")
+    return _exchange(message, 1024, wait=5)
+
+
 def cloud_space(message):
     return _exchange(message, 16384)
 
@@ -79,7 +86,7 @@ def site_brand_save(message):
 
 
 async def fetch_models(message):
-    if config.self_managed():
+    if ms.remote_accounting():
         from server import site_link_client
         client = site_link_client.client()
         return await asyncio.to_thread(client.exchange, message), client, None

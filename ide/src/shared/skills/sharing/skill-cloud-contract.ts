@@ -1,6 +1,8 @@
 import type { SkillPackageManifestV1 } from '../packages/skill-package-manifest'
 import type { SkillBundleManifestV1 } from '../packages/skill-bundle-manifest'
 
+export const SKILL_RELEASE_NOTES_MAX_LENGTH = 8192
+
 export type SkillCloudOptions = {
   apiUrl?: string
   authToken?: string

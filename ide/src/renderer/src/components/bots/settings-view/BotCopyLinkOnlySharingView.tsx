@@ -52,7 +52,10 @@ export function BotCopyLinkOnlySharingView({
                 ? t('bots.share.notShared', 'Not shared')
                 : t('bots.settingsView.sharing', 'Sharing')
             }
-            detail={t('bots.share.description', 'Anyone with the link can make a copy.')}
+            detail={t(
+              'botSite.review',
+              'Recipients review the selected contents before installing a copy.'
+            )}
             wrapDetail
             wrapEnd="button"
             end={shareButton(t('bots.share.shareBot', 'Share bot…'))}

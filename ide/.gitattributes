@@ -1,5 +1,7 @@
 # CRLF shebangs break Vite's SSR transform.
 /config/scripts/**/*.mjs text eol=lf
+# Git Bash on the Windows native runners reads this file directly.
+/scripts/roan-native-slot.sh text eol=lf
 /src/cli/skills/guides/**/*.md text eol=lf
 /src/cli/skills/stubs/**/*.md text eol=lf
 /skills/*/SKILL.md text eol=lf

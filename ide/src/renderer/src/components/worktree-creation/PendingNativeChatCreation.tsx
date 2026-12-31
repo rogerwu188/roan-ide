@@ -1,5 +1,6 @@
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
+import { shouldUseTaskPoolChat } from '../../../../shared/roan/execution-policy'
 import React from 'react'
-import { NativeExecutionArea } from '@/components/native-chat/host-access/NativeExecutionArea'
 import { useAppStore } from '@/store/index'
 import { useAppStoreEntry } from '@/store/use-app-store-keys'
 import { cn } from '@/lib/class-names'
@@ -102,9 +103,12 @@ export default function PendingNativeChatCreation({
     t
   )
 
+  // The compute pool works on the finished worktree, so the text waits here as a draft.
+  const waitForChat = shouldUseTaskPoolChat(useRoanAuth().status)
+
   const transport = React.useMemo((): NativeChatStructuredComposerTransport => {
     const sendBlockedReason =
-      handedOff && status !== 'error'
+      (handedOff || waitForChat) && status !== 'error'
         ? t(
             'auto.components.worktree.creation.PendingNativeChatCreation.openingChat',
             'Opening chat…'
@@ -176,7 +180,8 @@ export default function PendingNativeChatCreation({
     reportComposerError,
     sourceWorktreeId,
     status,
-    t
+    t,
+    waitForChat
   ])
 
   const notices = React.useMemo(
@@ -288,27 +293,23 @@ export default function PendingNativeChatCreation({
                   />
                 )}
               </div>
-              <NativeExecutionArea
-                execution={{ agent, hostId: executionHostId, worktreeId: sourceWorktreeId }}
-              >
-                <PendingCreationQueuedMessages
-                  creationId={creationId}
-                  messages={entry.queuedChatMessages}
-                  locked={handedOff}
-                  onRemoved={() => composerRef.current?.focus()}
-                />
-                <NativeChatComposer
-                  ref={composerRef}
-                  terminalTabId={tabId}
-                  paneKey={`${tabId}:composer`}
-                  draftScopeKey={pendingCreationChatDraftScopeKey(creationId)}
-                  targetPtyId={null}
-                  agent={agent}
-                  structuredTransport={transport}
-                  notices={notices}
-                  workspacePending
-                />
-              </NativeExecutionArea>
+              <PendingCreationQueuedMessages
+                creationId={creationId}
+                messages={entry.queuedChatMessages}
+                locked={handedOff}
+                onRemoved={() => composerRef.current?.focus()}
+              />
+              <NativeChatComposer
+                ref={composerRef}
+                terminalTabId={tabId}
+                paneKey={`${tabId}:composer`}
+                draftScopeKey={pendingCreationChatDraftScopeKey(creationId)}
+                targetPtyId={null}
+                agent={agent}
+                structuredTransport={transport}
+                notices={notices}
+                workspacePending
+              />
             </SyntaxColorSchemeContext.Provider>
           </div>
         </NativeChatPaneFileDropSurface>

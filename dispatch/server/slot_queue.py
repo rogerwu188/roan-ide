@@ -99,8 +99,8 @@ def summarize(s, allow, seen, projects, split=None):
         continued_from, parallel_with, parallel_base, parallel_worker, worker_id, started_at, leased_at, first_lease_at,
         finished_at, error_code, error_msg, pin_worker, pin_source, prefer_worker, pin_os, pool_actor, adapter,
         adapter_auto, adapter_from_project, adapter_inherited, policy_items, policy_plan, policy_overridden,
-        policy_version, policy_scope, repo, push, needs, allow_dispatch_tools, internal_job,
-        branch_repair, id IN local_snapshot_tasks AS local_snapshot, checkout_paths, checkout_only, when_busy, base_ref_from, base_ref, require_parent_delivery,
+        policy_version, policy_scope, repo, push, needs, allow_dispatch_tools, internal_job, controller_job,
+        branch_repair, id IN local_snapshot_tasks AS local_snapshot, workspace_spec, workspace_result, checkout_paths, checkout_only, when_busy, base_ref_from, base_ref, require_parent_delivery,
         require_changes, client_key_id, submitter_email, submitter_member_id, submitter, created_by, source,
         task_model, task_effort, title, prompt, resource_class, resource_class_from, task_type, stops,
         {s.HAS_ATTACH_SQL} n_attach

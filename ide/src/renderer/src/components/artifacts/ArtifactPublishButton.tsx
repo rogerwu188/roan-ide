@@ -1,3 +1,6 @@
+import { patchArtifact } from './artifact-management'
+import { useRoanAuth, roanAuthIsConnected } from '@/components/roan/roan-auth-state'
+import { signInForSharing, sharingAccount } from '@/components/roan/sharing-auth'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { ArrowRight, Loader2, Share2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -9,20 +12,13 @@ import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useRoanTeamFeatureBlocked } from '@/lib/roan-team-policy'
 import { ROAN_CLOUD_TEAM_POLICY_FLAGS } from '../../../../shared/roan-profiles/roan-cloud-team-policy'
 import { ArtifactPublishedLinkPanel } from './ArtifactPublishedLinkPanel'
-import { getPublishedArtifactLink } from './artifact-published-link-client'
+import { usePublishedArtifactLink } from './use-published-artifact-link'
 import {
   publishArtifactFromSurface,
   type ArtifactRequestSource,
   type PreparedArtifactRequest
 } from './artifact-publish-flow'
-import { RoanSignInButton, RoanSignInWaitNotice } from '../roan-profiles/RoanSignInProgress'
 import { appStoreActions } from '@/store/actions'
-
-type PublishedLinkLookup = {
-  key: string
-  status: 'loading' | 'loaded' | 'error'
-  shareUrl: string | null
-}
 
 export function ArtifactPublishButton({
   sourceKey,
@@ -64,58 +60,26 @@ export function ArtifactPublishButton({
   const held = heldFor?.sourceKey === sourceKey && open ? heldFor.prepared : null
   const setHeld = (prepared: PreparedArtifactRequest | null): void =>
     setHeldFor(prepared ? { sourceKey, prepared } : null)
-  const [lookupRevision, setLookupRevision] = useState(0)
-  const [linkLookup, setLinkLookup] = useState<PublishedLinkLookup | null>(null)
-  const lookupSequence = useRef(0)
   const popoverContentRef = useRef<HTMLDivElement>(null)
   const dismissedByExternalFocusRef = useRef(false)
-  const authStatus = useAppStoreKey('roanProfileAuthStatus')
+  const { status: authStatus } = useRoanAuth()
   const openSettingsPage = appStoreActions.openSettingsPage
   const openSettingsTarget = appStoreActions.openSettingsTarget
   const settings = useAppStoreKey('settings')
-  const signedIn = authStatus?.state === 'connected'
+  const signedIn = roanAuthIsConnected(authStatus)
   const teamBlocked = useRoanTeamFeatureBlocked(ROAN_CLOUD_TEAM_POLICY_FLAGS.artifactSharing)
   const sharingEnabled = !teamBlocked && settings?.artifactSharingEnabled === true
-  const accountKey =
-    authStatus?.state === 'connected'
-      ? JSON.stringify([
-          authStatus.activeProfileId,
-          authStatus.cloud?.userId ?? null,
-          authStatus.cloud?.cloudProfileId ?? null,
-          authStatus.cloud?.activeOrgId ?? null
-        ])
-      : null
-  const lookupKey = accountKey ? JSON.stringify([accountKey, sourceKey]) : null
-  const currentLookup = linkLookup?.key === lookupKey ? linkLookup : null
+  const accountKey = sharingAccount(authStatus)
+  const { lookupKey, currentLookup, setLinkLookup, retryLookup } = usePublishedArtifactLink(
+    sourceKey,
+    accountKey,
+    open
+  )
   const checkingLink =
     signedIn && currentLookup?.status !== 'loaded' && currentLookup?.status !== 'error'
   const publishedLink = currentLookup?.status === 'loaded' ? currentLookup.shareUrl : null
   const busy = publishing
   const blocked = disabled || busy
-
-  useEffect(() => {
-    const sequence = ++lookupSequence.current
-    if (!open || !lookupKey) {
-      setLinkLookup(null)
-      return
-    }
-    setLinkLookup({ key: lookupKey, status: 'loading', shareUrl: null })
-    void getPublishedArtifactLink(sourceKey)
-      .then((shareUrl) => {
-        if (lookupSequence.current === sequence) {
-          setLinkLookup({ key: lookupKey, status: 'loaded', shareUrl })
-        }
-      })
-      .catch((error: unknown) => {
-        console.error('Failed to check published artifact link:', error)
-        if (lookupSequence.current === sequence) {
-          setLinkLookup({ key: lookupKey, status: 'error', shareUrl: null })
-        }
-      })
-    return () => {
-      lookupSequence.current += 1
-    }
-  }, [lookupKey, lookupRevision, open, sourceKey])
 
   // Why: out-of-process <webview> and <iframe> clicks bypass Radix's document pointerdown outside-dismiss.
   useEffect(() => {
@@ -148,7 +112,7 @@ export function ArtifactPublishButton({
   }, [busy, open, setOpen])
 
   const publish = async (): Promise<void> => {
-    if (blocked || !signedIn || !sharingEnabled) {
+    if (blocked || !sharingEnabled) {
       return
     }
     setPublishing(true)
@@ -160,7 +124,12 @@ export function ArtifactPublishButton({
         : await publishArtifactFromSurface(createRequest, setHeld)
       if (result) {
         if (lookupKey) {
-          setLinkLookup({ key: lookupKey, status: 'loaded', shareUrl: result.item.shareUrl })
+          setLinkLookup({
+            key: lookupKey,
+            status: 'loaded',
+            slug: result.item.artifact.slug,
+            shareUrl: result.item.shareUrl
+          })
         }
       }
     } finally {
@@ -168,13 +137,32 @@ export function ArtifactPublishButton({
     }
   }
 
+  const toggle = async (): Promise<void> => {
+    if (!currentLookup?.slug || !lookupKey || busy) {
+      return
+    }
+    setPublishing(true)
+    try {
+      const item = await patchArtifact({ id: currentLookup.slug, public: !publishedLink })
+      if (item) {
+        setLinkLookup({
+          key: lookupKey,
+          status: 'loaded',
+          slug: item.artifact.slug,
+          shareUrl: item.shareUrl
+        })
+      }
+    } finally {
+      setPublishing(false)
+    }
+  }
   const openArtifactsSettings = (): void => {
     setOpen(false)
     openSettingsTarget({ pane: 'artifacts', repoId: null })
     openSettingsPage()
   }
 
-  const label = t('auto.components.artifacts.ArtifactPublishButton.a4a49da6af', 'Share as artifact')
+  const label = t('auto.components.artifacts.ArtifactPublishButton.a4a49da6af', 'Publish artifact')
   return (
     <Popover
       open={open}
@@ -237,7 +225,7 @@ export function ArtifactPublishButton({
       >
         <div className="space-y-1 border-b border-border/60 px-4 py-3.5">
           <h3 className="text-sm font-semibold">
-            {t('auto.components.artifacts.ArtifactPublishButton.confirmTitle', 'Share as artifact')}
+            {t('auto.components.artifacts.ArtifactPublishButton.confirmTitle', 'Publish artifact')}
           </h3>
           <p className="text-xs leading-5 text-muted-foreground">
             {publishedLink
@@ -247,7 +235,7 @@ export function ArtifactPublishButton({
                 )
               : t(
                   'auto.components.artifacts.ArtifactPublishButton.confirmDescription',
-                  'This publishes the current file at a link anyone with the URL can view.'
+                  'Only you can view this artifact until you generate a public link.'
                 )}
           </p>
         </div>
@@ -259,7 +247,7 @@ export function ArtifactPublishButton({
                 <p className="text-xs font-medium">
                   {t(
                     'auto.components.artifacts.ArtifactPublishButton.accountTitle',
-                    'ROAN IDE account'
+                    'ROAN OS account'
                   )}
                 </p>
                 <p className="text-[11px] leading-4 text-muted-foreground">
@@ -269,21 +257,16 @@ export function ArtifactPublishButton({
                   )}
                 </p>
               </div>
-              <RoanSignInButton
-                variant="outline"
-                size="xs"
-                disabled={authStatus?.configured !== true}
-              >
-                {authStatus?.state === 'reconnect-required'
+              <Button variant="outline" size="xs" onClick={() => void signInForSharing()}>
+                {authStatus?.configured === true
                   ? t(
                       'auto.components.artifacts.ArtifactPublishButton.signInAgain',
                       'Sign in again'
                     )
                   : t('auto.components.artifacts.ArtifactPublishButton.signIn', 'Sign in')}
-              </RoanSignInButton>
+              </Button>
             </div>
           ) : null}
-          {!signedIn ? <RoanSignInWaitNotice /> : null}
 
           {!sharingEnabled ? (
             <div className={cn('space-y-2', !signedIn && 'border-t border-border/60 pt-3')}>
@@ -345,7 +328,7 @@ export function ArtifactPublishButton({
                 variant="outline"
                 size="sm"
                 className="w-full"
-                onClick={() => setLookupRevision((current) => current + 1)}
+                onClick={retryLookup}
               >
                 {t('auto.components.artifacts.ArtifactPublishButton.tryAgain', 'Try again')}
               </Button>
@@ -357,37 +340,62 @@ export function ArtifactPublishButton({
                 type="button"
                 size="sm"
                 className="w-full"
-                disabled={!signedIn || !sharingEnabled || busy}
+                disabled={!sharingEnabled || busy}
                 onClick={() => void publish()}
               >
                 {publishing ? <Loader2 className="animate-spin" /> : <Share2 />}
-                {t('auto.components.artifacts.ArtifactPublishButton.shareAnyway', 'Share anyway')}
+                {t('auto.components.artifacts.ArtifactPublishButton.shareAnyway', 'Publish anyway')}
               </Button>
             </div>
           ) : publishedLink ? (
-            <ArtifactPublishedLinkPanel
-              key={publishedLink}
-              shareUrl={publishedLink}
-              publishing={publishing}
-              sharingEnabled={sharingEnabled}
-              onUpdate={() => void publish()}
-            />
+            <>
+              <ArtifactPublishedLinkPanel
+                key={publishedLink}
+                shareUrl={publishedLink}
+                publishing={publishing}
+                sharingEnabled={sharingEnabled}
+                onUpdate={() => void publish()}
+              />
+              <Button
+                size="sm"
+                className="w-full"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void toggle()}
+              >
+                {t('roan.stopArtifactSharing', 'Disable public link')}
+              </Button>
+            </>
           ) : (
-            <Button
-              type="button"
-              size="sm"
-              className="w-full"
-              disabled={!signedIn || !sharingEnabled || busy}
-              onClick={() => void publish()}
-            >
-              {publishing ? <Loader2 className="animate-spin" /> : <Share2 />}
-              {publishing
-                ? t('auto.components.artifacts.ArtifactPublishButton.sharing', 'Sharing…')
-                : t(
+            <>
+              <Button
+                type="button"
+                size="sm"
+                className="w-full"
+                disabled={!sharingEnabled || busy}
+                onClick={() => void publish()}
+              >
+                {publishing ? <Loader2 className="animate-spin" /> : <Share2 />}
+                {currentLookup?.slug
+                  ? t('roan.updateArtifact', 'Update artifact')
+                  : t('roan.publishArtifact', 'Publish artifact')}
+              </Button>
+              {currentLookup?.slug && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                  disabled={!sharingEnabled || busy}
+                  onClick={() => void toggle()}
+                >
+                  {t(
                     'auto.components.artifacts.ArtifactPublishButton.sharePublicLink',
                     'Generate link'
                   )}
-            </Button>
+                </Button>
+              )}
+            </>
           )}
         </div>
       </PopoverContent>

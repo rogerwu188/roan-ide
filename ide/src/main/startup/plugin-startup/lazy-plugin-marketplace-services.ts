@@ -1,3 +1,5 @@
+import { roanBaseUrl } from '../../roan/roan-client'
+import { schedulerOrigin } from '../../../shared/roan/scheduler-url'
 import { readRoanSettings } from '../../roan/roan-settings'
 import type { DesktopCore } from '../../core-desktop/desktop-core'
 import type { Store } from '../../persistence/loading-store/store'
@@ -43,6 +45,7 @@ export function createLazyPluginMarketplaceServicesLoader(deps: {
             { revokePluginConsent }
           ]) => {
             const marketplace = new PluginMarketplaceService({
+              siteOrigin: () => schedulerOrigin(roanBaseUrl()) ?? null,
               canBrowse: () =>
                 deps.store.getSettings().pluginSystemEnabled === true &&
                 readRoanSettings().pluginMarketplaceEnabled === true,

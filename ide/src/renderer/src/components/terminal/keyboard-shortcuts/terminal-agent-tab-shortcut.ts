@@ -3,8 +3,6 @@ import type {
   KeybindingOverrides
 } from '../../../../../shared/keybindings/types'
 import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
-import { canRunRoanNative } from '../../../../../shared/roan/execution-policy'
-import { getRoanAuthState } from '@/components/roan/roan-auth-state'
 import { useAppStore } from '../../../store/index'
 import type { AppState } from '../../../store/types'
 import { readDetectedAgentsForWorktree } from '@/lib/agent-session/launch/inventory/agent-detection-target-inventory'
@@ -88,12 +86,6 @@ export function resolveTerminalAgentTabShortcut({
   )
   if (!action) {
     return { actionId: null, agent: null }
-  }
-  if (
-    action.actionId === 'tab.newAgent' &&
-    (window.api?.roan || !canRunRoanNative(getRoanAuthState().status))
-  ) {
-    return { actionId: action.actionId, agent: null }
   }
   const { actionId, agent } = action
   return actionId === 'tab.newAgent' && !agent

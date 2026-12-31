@@ -106,6 +106,7 @@ export class CodexStructuredSessionAdapter implements SessionAdapter {
 
   permissionModeRequiresAcquisition = permission.codexNativeResumeRequirement(this.sessions)
   runningPermissionMode = permission.codexRunningPermissionMode(this.sessions)
+  applyPermissionMode = permission.applyCodexLocalToolPermission(this.sessions)
 
   settlePermissionTransition = permission.createCodexPermissionTransition(this.sessions, this)
 

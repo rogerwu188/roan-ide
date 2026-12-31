@@ -4,16 +4,16 @@
 `git fetch` by hand brought all branches of the repository (media included), and nothing ever took them out again.
 
 A repository over the threshold (AGENT_RUNTIME_REPO_SLIM_MB, default 1024; 0 = off) becomes a shallow one. Kept:
-- complete: HEAD, the commit the code paths are at, the tip of ar-release, everything any index holds;
+- complete: HEAD, the commit the code paths are at, the tip of release, everything any index holds;
 - everything no branch or tag of origin has (local branches, stashes, detached work trees): never lost. Also what only
   a reflog still names (after a reset, rebase or amend) or a remote-tracking ref (its branch deleted on origin):
   refs/ar-slim/kept/<commit> holds it from then on (`git for-each-ref refs/ar-slim/kept`);
-- with other work trees on this repository (示例工位: the release watcher runs in one) nothing is cut: ar-release and
+- with other work trees on this repository (示例工位: the release watcher runs in one) nothing is cut: release and
   refs/ar-site stay complete (the watcher's notes and rollback need them), the rest of the history in use without
   file contents. A sparse work tree keeps the files it has checked out; Git fetches others on demand (partial clone).
 - with other work trees every local branch and all reflogs stay as well; only the entries that name a commit which went
   (origin has it) are taken out, as Git complains about those. The worker's own repository alone: reflogs expire.
-- the remote-tracking refs people use, and the fetch setting for them: ar-release, origin's default branch, the branches
+- the remote-tracking refs people use, and the fetch setting for them: release, origin's default branch, the branches
   of the work trees, upstreams of local branches, and what a reflog shows being pulled, fetched by name or checked out
   (示例工位: a detached work tree lived on `pull origin main`, and origin/main was gone after the first round).
 Other refs go (listed in <git dir>/ar-slim-dropped-refs), and the fetch setting names only the branches in use.
@@ -45,7 +45,7 @@ TIMEOUT_S = 600
 NAME = "执行器仓库"
 WORK = "ar-slim"               # inside the git dir: the new pack, then the old objects until the last check
 DROPPED = "ar-slim-dropped-refs"
-RELEASE = "ar-release"
+RELEASE = "release"
 ORIGIN = "refs/remotes/origin/"
 CURRENT = upgrade.CURRENT_REF
 BUSY = ("index.lock", "HEAD.lock", "config.lock", "packed-refs.lock", "shallow.lock", "gc.pid", "MERGE_HEAD",

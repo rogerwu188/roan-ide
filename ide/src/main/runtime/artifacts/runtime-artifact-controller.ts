@@ -1,6 +1,8 @@
 import type {
   ArtifactCloudOperation,
   ArtifactCloudOptions,
+  ArtifactDetails,
+  ArtifactPatch,
   ArtifactListItem,
   ArtifactListOptions,
   ArtifactListPage,
@@ -24,6 +26,14 @@ export class RuntimeArtifactController {
 
   list(options: ArtifactListOptions): Promise<ArtifactCloudOperation<ArtifactListPage>> {
     return this.requireService().list(options)
+  }
+
+  read(id: string): Promise<ArtifactCloudOperation<ArtifactDetails>> {
+    return this.requireService().read(id)
+  }
+
+  patch(input: ArtifactPatch): Promise<ArtifactCloudOperation<ArtifactListItem>> {
+    return this.requireService().patch(input)
   }
 
   getPublishedLink(

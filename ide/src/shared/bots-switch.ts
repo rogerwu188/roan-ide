@@ -20,3 +20,13 @@ export function isBotsEnabled(
 ): boolean {
   return settings?.botsEnabled !== false
 }
+
+/** Turns bots on once for profiles saved while the default was off: that false can't be told from a choice. */
+export function normalizeBotsEnabledDefaultOn(
+  settings: Pick<GlobalSettings, 'botsEnabled' | 'botsEnabledDefaultedOn'> | undefined
+): { botsEnabled: boolean; botsEnabledDefaultedOn: true } {
+  return {
+    botsEnabled: settings?.botsEnabledDefaultedOn === true ? isBotsEnabled(settings) : true,
+    botsEnabledDefaultedOn: true
+  }
+}

@@ -8,6 +8,8 @@ import type { MobileRelayMintFailure } from '../../../shared/remote-runtime/rela
 import type { PreloadApi } from '../../api-types'
 
 export const mobileApi = {
+  phoneChats: (owner: string): Promise<{ id: string; title: string }[]> =>
+    ipcRenderer.invoke('mobile:phoneChats', owner),
   listNetworkInterfaces: (): Promise<{
     interfaces: { name: string; address: string; hasDefaultRoute?: boolean; tunnel?: boolean }[]
   }> => ipcRenderer.invoke('mobile:listNetworkInterfaces'),

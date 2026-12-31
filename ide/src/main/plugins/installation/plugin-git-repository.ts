@@ -207,7 +207,7 @@ async function readPluginGitCommitOnce<T>(
   const temporaryRoot = await mkdtemp(join(tmpdir(), PLUGIN_GIT_CLONE_TEMP_PREFIX))
   const repository = join(temporaryRoot, 'repository')
   const hooks = join(temporaryRoot, 'no-hooks')
-  const config = pluginGitConfigArgs(hooks)
+  const config = [...pluginGitConfigArgs(hooks), '-c', 'http.followRedirects=false']
   // Every download has the first one's cap: the poller measures the whole repository, so it bounds the total.
   const download = (args: readonly string[], cwd = repository, stdin?: string): Promise<void> =>
     runBoundedDownload([...config, ...args], cwd, repository, input.maxDownloadBytes, stdin)

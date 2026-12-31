@@ -47,8 +47,18 @@ export const BotShareCandidate = lazyZodSchema(() =>
 
 /** Publish the candidate with the setup note on screen; with `link` it is *Update link*: the link the owner sees, from the version it
  *  showed them, never a new link. */
+export const BotShareAudience = lazyZodSchema(() =>
+  z.object({ botId: BotId, project: z.string().min(1).max(256).optional() })
+)
+
 export const BotSharePublish = lazyZodSchema(() =>
   BotShareCandidate.extend({
+    destination: z
+      .object({
+        project: z.string().min(1).max(256),
+        memberId: z.string().min(1).max(128).optional()
+      })
+      .optional(),
     setupNote: z.string().max(2000).optional(),
     link: z
       .object({

@@ -20,7 +20,7 @@ describe('parseUnifiedDiff', () => {
       '+++ b/src/login/layout.test.ts',
       '@@ -0,0 +1,2 @@',
       "+import { describe } from 'vitest'",
-      '+describe(\'x\', () => {})',
+      "+describe('x', () => {})",
       'diff --git a/logo.png b/logo.png',
       'Binary files a/logo.png and b/logo.png differ'
     ].join('\n')

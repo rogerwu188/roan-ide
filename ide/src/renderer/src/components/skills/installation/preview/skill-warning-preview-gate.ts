@@ -21,9 +21,12 @@ export async function skillWarningPreviewVersionForShare(
 
 type SkillShareResolution = Awaited<ReturnType<typeof window.api.skills.resolveShare>>
 
-export async function resolveSkillShareForInstall(shareId: string): Promise<SkillShareResolution> {
+export async function resolveSkillShareForInstall(
+  shareId: string,
+  origin?: string
+): Promise<SkillShareResolution> {
   const previewVersion = await skillWarningPreviewVersionForShare(shareId)
   return previewVersion
     ? { status: 'ok', value: { id: shareId, version: previewVersion } }
-    : window.api.skills.resolveShare(shareId)
+    : window.api.skills.resolveShare(shareId, origin)
 }

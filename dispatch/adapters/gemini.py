@@ -374,7 +374,11 @@ class GeminiAdapter(CliAdapter):
         return (config.get(self.bin_env) or "").strip() or "agy"
 
     def settings(self, workdir: str) -> dict:
-        return task_settings(workdir, getattr(self, "test_bin", "") or "", getattr(self, "dev_domains", None))
+        settings = task_settings(workdir, getattr(self, "test_bin", "") or "", getattr(self, "dev_domains", None))
+        if getattr(self, "controller_only", False):
+            settings["permissions"]["allow"] = []
+            settings["permissions"]["deny"] += ["command(*)", "read_file(*)", "write_file(*)"]
+        return settings
 
     def command(self, workdir: str, resume: Optional[str]) -> list[str]:
         self._model = resolve_model(self.requested_model)

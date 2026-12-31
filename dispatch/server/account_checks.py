@@ -6,6 +6,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictInt
 
+from common import machine
 from server import console_batch, entry_usage, usage_costs
 
 FEATURE = "account_test_v1"
@@ -159,6 +160,8 @@ def view(s, w, u, mine=False):
 
 
 def accounts(s, w, user):
+    if machine.is_cloud_host(w.get("host")):
+        return {}
     mine = owner(s, w, user)
     if (not mine and user.get("role") != "admin") or w["status"] == "revoked":
         return {}
@@ -201,7 +204,7 @@ def enqueue(s, w, adapter, *, waiting=False):
 
 def offer(s, w, body):
     """Claim once in the heartbeat transaction, including when two heartbeats overlap."""
-    if FEATURE not in (body.features or ()) or not s.has_feature(w, FEATURE):
+    if machine.is_cloud_host(w.get("host")) or FEATURE not in (body.features or ()) or not s.has_feature(w, FEATURE):
         return {}
     jobs = []
     for r in s.db.all("""SELECT * FROM account_checks WHERE worker_id=? AND current=1

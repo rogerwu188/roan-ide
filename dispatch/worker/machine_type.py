@@ -13,10 +13,10 @@ from common.deployment import PRIMARY_HOST
 
 
 def release_timer_installed():
-    """Look for the per-user unit installed by install-release-watch.sh."""
+    """Look for the per-user unit installed by install-release-monitor.sh."""
     config = os.environ.get("XDG_CONFIG_HOME")
     root = Path(config) if config and Path(config).is_absolute() else Path.home() / ".config"
-    return (root / "systemd/user/agent-runtime-release-watch.timer").is_file()
+    return (root / "systemd/user/agent-runtime-release-monitor.timer").is_file()
 
 
 def tasks_only(worker):
@@ -36,6 +36,9 @@ def device_key(url):
                                            text=True, timeout=5, stderr=subprocess.DEVNULL)
             match = re.search(r'"IOPlatformUUID"\s*=\s*"([a-fA-F0-9-]+)"', text)
             value = match[1] if match else ""
+        elif sys.platform.startswith("linux") and os.environ.get("AGENT_RUNTIME_CLOUD_ID"):
+            # A cloned /etc/machine-id must not join two machines' cleanup permissions.
+            value = os.environ["AGENT_RUNTIME_CLOUD_ID"]
         elif sys.platform.startswith("linux"):
             # Use the persistent hardware UUID where available to this unprivileged user.
             try:

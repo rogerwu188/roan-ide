@@ -1,93 +1,35 @@
-import { serviceUrl } from '../../../shared/roan/service-origin'
-import { mainSessionFetch } from '../../network/main-session-fetch'
 import type { ChangelogData } from '../../../shared/updater/update-status-types'
-import { compareVersions } from './updater-fallback'
-
-type ChangelogEntry = {
-  version: string
-  title: string
-  description: string
-  mediaUrl?: string
-  releaseNotesUrl: string
-}
-
-const CHANGELOG_URL = serviceUrl('/changelog')
-
-function isValidEntry(entry: ChangelogEntry): boolean {
-  return (
-    typeof entry.title === 'string' &&
-    typeof entry.description === 'string' &&
-    typeof entry.releaseNotesUrl === 'string'
-  )
-}
-
-function hasRichContent(entry: ChangelogEntry): boolean {
-  return Boolean(entry.mediaUrl)
-}
+import { mainI18n } from '../../i18n/main-translate'
 
 export async function fetchChangelog(
   incomingVersion: string,
   localVersion: string
 ): Promise<ChangelogData | null> {
-  const res = await mainSessionFetch(serviceUrl('/whats-new/changelog.json'), {
-    signal: AbortSignal.timeout(5000)
-  })
-  if (!res.ok) {
+  try {
+    // Loaded on demand so the updater chunk stays independent of plugin code.
+    const { readSiteDocument } = await import('../../roan/site-document')
+    const { json, baseUrl } = await readSiteDocument(
+      '/v1/whats-new/changelog.json',
+      2 * 1024 * 1024
+    )
+    if (!Array.isArray(json)) return null
+    const index = json.findIndex((e) => e?.version === incomingVersion)
+    const local = json.findIndex((e) => e?.version === localVersion)
+    const entry = json[index]
+    if (!entry) return null
+    const localized = entry[mainI18n.language]
+    const { title, description } = localized?.title && localized?.description ? localized : entry
+    if (typeof title !== 'string' || typeof description !== 'string') return null
+    // The site serves a single changelog page. Never trust a feed to choose an external link.
+    const releaseNotesUrl = new URL(
+      '/v1/changelog#v' + encodeURIComponent(incomingVersion),
+      baseUrl
+    ).href
+    return {
+      release: { title, description, releaseNotesUrl },
+      releasesBehind: local > index ? local - index : null
+    }
+  } catch {
     return null
   }
-  const json: unknown = await res.json()
-
-  if (!Array.isArray(json)) {
-    return null
-  }
-  const entries = json as ChangelogEntry[]
-
-  const localIndex = entries.findIndex((e) => e.version === localVersion)
-
-  const incomingIndex = entries.findIndex((e) => e.version === incomingVersion)
-  if (incomingIndex !== -1) {
-    const entry = entries[incomingIndex]
-    if (isValidEntry(entry) && hasRichContent(entry)) {
-      const releasesBehind =
-        localIndex === -1
-          ? null
-          : localIndex - incomingIndex > 0
-            ? localIndex - incomingIndex
-            : null
-      const { version: _, ...release } = entry
-      return { release, releasesBehind }
-    }
-  }
-
-  // Releases without media reuse a recent highlight the user may not have seen.
-  for (let i = 0; i < entries.length; i++) {
-    const candidate = entries[i]
-    if (!isValidEntry(candidate) || !hasRichContent(candidate)) {
-      continue
-    }
-
-    // Users may have missed their current version's card; reject only older highlights.
-    if (localIndex !== -1) {
-      if (localIndex < i) {
-        continue
-      }
-    } else if (compareVersions(localVersion, candidate.version) >= 0) {
-      // compareVersions also returns zero for unparseable versions; skip uncertain matches.
-      continue
-    }
-
-    // Count from the incoming update, not the displayed highlight; an unlisted incoming tag starts at zero.
-    const effectiveIncomingIndex = incomingIndex !== -1 ? incomingIndex : 0
-    const releasesBehind =
-      localIndex === -1
-        ? null
-        : localIndex - effectiveIncomingIndex > 0
-          ? localIndex - effectiveIncomingIndex
-          : null
-    const { version: _, ...release } = candidate
-    // Fallback content may not match the incoming version; link to the full changelog.
-    return { release: { ...release, releaseNotesUrl: CHANGELOG_URL }, releasesBehind }
-  }
-
-  return null
 }

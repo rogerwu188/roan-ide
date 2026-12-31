@@ -12,8 +12,7 @@ from time import monotonic, time as utc_now
 
 from fastapi import HTTPException
 
-from common import config
-from server import site_identity as sites
+from server import mirror_storage, site_identity as sites
 from server.ha_gate import uptime
 
 
@@ -108,7 +107,8 @@ class SettlementAdmission:
         self._app = app
         self._policy = policy
         self._max_age = max_age
-        self._grace = 86400 if config.self_managed() else OUTAGE_GRACE
+        self._hosted_link = mirror_storage.remote_hosted()
+        self._grace = 86400 if mirror_storage.remote_accounting() else OUTAGE_GRACE
         self._clock = clock
         self._lock = threading.Lock()
         self._generation = 0
@@ -224,6 +224,7 @@ class SettlementAdmission:
             return None, None, False
         state = reply.copy()
         version = state.pop("version")
+        extra = (state.pop("meter", None),) if self._hosted_link else ()
         candidate = _verified(state, settlement_balance.classify)
         if candidate is None:
             return None, None, False
@@ -232,7 +233,7 @@ class SettlementAdmission:
             # decision, including the no-history default, across restart.
             return candidate, version, False
         record = asyncio.to_thread(self._work, generation, settlement_balance.record_version,
-                                   self._conn, self._site, version, candidate, deadline, verified_at)
+                                   self._conn, self._site, version, candidate, deadline, verified_at, *extra)
         saved = await _bounded(record, deadline - monotonic())
         return (candidate if saved else None), version, saved is False
 
@@ -425,6 +426,8 @@ class SettlementAdmission:
         reason = self._facts().reason
         if reason != UNAVAILABLE:
             return reason
+        if self._hosted_link and self._known is None:
+            return UNAVAILABLE
         if self._known in (None, "disabled"):
             return None
         if self._known == "positive" and self._known_at is not None:
@@ -436,7 +439,17 @@ class SettlementAdmission:
     def verdict(self, db) -> str | None:
         """What stops new work, including when the strict proof has expired."""
         with self._lock:
-            return self._decision() if self._attached(db) else UNAVAILABLE
+            reason = self._decision() if self._attached(db) else UNAVAILABLE
+            if reason or not self._hosted_link or self._known != "positive":
+                return reason
+            version = self._version
+        # Admission may already hold a writer transaction. Never take a DB lock
+        # while holding the publication lock, and include its uncommitted events.
+        from server import settlement_balance
+        available = settlement_balance.credit_left(self._conn, self._site, version)
+        if available is None:
+            return UNAVAILABLE
+        return None if available else INSUFFICIENT
 
 
 def bind(app, policy: RefreshPolicy | None = None, *, clock=uptime):

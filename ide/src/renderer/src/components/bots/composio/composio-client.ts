@@ -1,3 +1,4 @@
+import { offersIntegration } from '@/lib/roan-integrations'
 // A bot's Composio apps as its cards, Add connector and Tools read them: the key's state and the bot's
 // sign-ins, read once per bot however many show them, and again on the host's bots-changed notice.
 import { useEffect, useSyncExternalStore } from 'react'
@@ -72,6 +73,12 @@ async function read(ref: BotRef): Promise<void> {
   // A later read started while this one was out; it wins.
   if (entries.get(key) !== entry || entry.reading !== ticket) {
     return
+  }
+  if (connections) {
+    connections = {
+      connections: connections.connections.filter(({ app }) => offersIntegration(app)),
+      pending: connections.pending.filter(({ app }) => offersIntegration(app))
+    }
   }
   entry.view = { status, connections, error }
   emit()
@@ -226,11 +233,15 @@ export async function checkComposioLimit(bot: BotRef): Promise<void> {
   rereadAll(bot.hostId)
 }
 
-export function readComposioApps(
+export async function readComposioApps(
   bot: BotRef,
   options: { search?: string; cursor?: string }
 ): Promise<ComposioAppPage> {
-  return callBotRpc(bot, 'bots.composio.apps', { botId: bot.id, ...options })
+  const page = await callBotRpc<ComposioAppPage>(bot, 'bots.composio.apps', {
+    botId: bot.id,
+    ...options
+  })
+  return { ...page, apps: page.apps.filter(({ slug }) => offersIntegration(slug)) }
 }
 
 /** Opens the bot's chat and starts Composio setup there, with no message in the owner's name. */

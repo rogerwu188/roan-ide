@@ -3,6 +3,7 @@ import React from 'react'
 import type { RoanAuthStatus } from '../../../../shared/roan/types'
 import { RoanMarkTile } from '@/components/icons/RoanMark'
 import { RoanLoginPanel } from './RoanLoginPanel'
+import { useRoanUi } from './roan-ui-state'
 import { applyRoanAuthStatus } from './roan-auth-state'
 
 /** 启动登录门：未登录时占据整个窗口，不进入上游界面。 */
@@ -14,6 +15,7 @@ export function RoanLoginGate({
   notice?: string | null
 }): React.JSX.Element {
   const t = useTranslate()
+  const { loginSite } = useRoanUi()
 
   return (
     <div
@@ -38,13 +40,13 @@ export function RoanLoginGate({
           {notice}
         </div>
       ) : null}
-      <RoanLoginPanel auth={auth} autoFocus onAuth={(status) => applyRoanAuthStatus(status)} />
-      <div className="text-[11px] text-muted-foreground">
-        {t(
-          'roan.defaultROANOSServerHttpsAgentsRoanLife',
-          'Default ROAN OS server http://127.0.0.1:8787'
-        )}
-      </div>
+      <RoanLoginPanel
+        key={loginSite}
+        loginSite={loginSite}
+        auth={auth}
+        autoFocus
+        onAuth={(status) => applyRoanAuthStatus(status)}
+      />
     </div>
   )
 }

@@ -54,11 +54,21 @@ export type StructuredNativeChatSupportInput = {
   hostStructuredAgents?: readonly string[]
 }
 
+let poolChatOnly = false
+
+/** The compute pool has no CLI on this computer to open in a terminal, so its agents always open as a chat. */
+export function setPoolChatOnly(on: boolean): void {
+  poolChatOnly = on
+}
+
 /** An explicit per-agent choice wins over the global default surface. */
 export function nativeChatPreferenceFor(
   settings: NativeChatDefaultSettings | null | undefined,
   agent: string
 ): boolean {
+  if (poolChatOnly && isAgentSessionHandleProvider(agent)) {
+    return true
+  }
   const override = settings?.nativeChatProviders?.[agent]
   return typeof override === 'boolean' ? override : settings?.agentDefaultSurface === 'chat'
 }

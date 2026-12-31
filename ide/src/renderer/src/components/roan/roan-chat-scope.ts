@@ -10,7 +10,9 @@ export function authorized(scope: Scope, allowAllProjects = false): boolean {
     auth.me &&
     auth.reviewOwner === scope.expectedOwner &&
     scope.project &&
-    (projects.current === scope.project || (allowAllProjects && !projects.current)) &&
+    (scope.inTab ||
+      projects.current === scope.project ||
+      (allowAllProjects && !projects.current)) &&
     projects.loaded &&
     !projects.error &&
     projects.projects.some((p) => projectOptionValue(p) === scope.project)

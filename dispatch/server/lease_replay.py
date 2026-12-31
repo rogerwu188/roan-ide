@@ -4,7 +4,7 @@ import json
 from fastapi import HTTPException
 
 from common import dispatch_tools
-from server import key_vault, model_gateway
+from server import key_vault, model_gateway, workspace
 
 
 SCHEMA = """
@@ -37,11 +37,14 @@ def remember(db, poll, task, event_id, now):
         reply[model_gateway.FEATURE] = dict(grant, sealed=[nonce.hex(), secret.hex()])
     if "attachments" in reply:
         reply["attachments"] = [{k: v for k, v in a.items() if k != "url"} for a in reply["attachments"]]
+    if "workspace" in reply:
+        reply["workspace"] = workspace.unsigned(reply["workspace"])
     db.run("INSERT INTO lease_replies VALUES(?,?,?,?,?,?,?,0)", poll["id"], poll["_request_id"], task["id"],
            event_id, json.dumps(poll["_enrollment"]), json.dumps(reply), now)
 
 
-def lookup(s, worker_id, request_id, enrollment, *, snapshot_capable=False, dispatch_capable=False):
+def lookup(s, worker_id, request_id, enrollment, *, snapshot_capable=False, dispatch_capable=False,
+           controller_capable=False, workspace_capable=False, live_capable=False):
     row = s.db.one("SELECT * FROM lease_replies WHERE worker_id=? AND request_id=?", worker_id, request_id)
     if not row:
         return None
@@ -50,9 +53,15 @@ def lookup(s, worker_id, request_id, enrollment, *, snapshot_capable=False, disp
         return empty
     task = json.loads(row["reply"])
     # A stale poll cannot get the prompt or a newly signed URL by reusing a capable poll's ID.
+    if task.get(dispatch_tools.CONTROLLER) and not controller_capable:
+        return empty
     if task.get(dispatch_tools.FEATURE) and not dispatch_capable:
         return empty
+    if task.get("ide_live_v1") and not live_capable:
+        return empty
     if task.get("local_snapshot") and not snapshot_capable:
+        return empty
+    if task.get("workspace") and not workspace_capable:
         return empty
     args = (task["id"], worker_id, task["leased_at"], task["attempt"], row["event_id"])
 
@@ -72,7 +81,7 @@ def lookup(s, worker_id, request_id, enrollment, *, snapshot_capable=False, disp
                                                key_vault.ALG, bytes.fromhex(nonce), bytes.fromhex(secret))
         except (key_vault.KeyVaultUnavailable, ValueError, TypeError):
             raise HTTPException(503, "gateway replay unavailable") from None
-    for item in task.get("attachments", []):
+    for item in [*task.get("attachments", []), *(workspace.files_of(task["workspace"]) if task.get("workspace") else [])]:
         a = s.db.one("SELECT * FROM attachments WHERE id=? AND status='ready' AND sha256 IS ? AND size=?",
                      item["id"], item["sha256"], item["size"])
         url = a and s.attach_view(a, s.LEASE_URL_TTL).get("url")

@@ -1,3 +1,5 @@
+import type { CodexTurnPermissions } from '../turns/codex-structured-turn-permission'
+import type { CodexLiveLaunch } from '../../../roan/live/codex-live'
 import type { CodexProviderInvocationDeps } from './codex-provider-session-rename'
 import type { CodexAppliedSettings } from '../catalog/codex-structured-applied-settings'
 import type { StructuredAgentSessionChildWorkProducer } from '../../../native-chat/agent-session-wire/observations/structured-agent-session-subagent-rows'
@@ -34,11 +36,10 @@ import type { AgentModelCatalogStore } from '../../../native-chat/agent-model-ca
 import type { CodexSessionCatalogAccess } from '../catalog/codex-session-catalog-access'
 import type { StructuredAgentSessionProviderOpen } from '../../../native-chat/agent-session-wire/startup/structured-agent-session-provider-open-contract'
 import type { NativeChatVisualsLaunch } from '../../../native-chat/conversation-files/native-chat-visuals-delivery'
-import type { AgentChatPermissionChoice } from '../../../../shared/agent-launch/permissions/agent-chat-permission-mode'
-import type { CodexSandboxPolicy } from '../launch/codex-structured-sandbox-policy'
 import type { StructuredAgentSessionEventSink } from '../../../native-chat/agent-session-wire/journal-ingress/structured-agent-session-event-sink'
 
 export type CodexStructuredLaunch = CodexBotLaunchOptions & {
+  live?: CodexLiveLaunch
   prefixArgs?: readonly string[]
   command: string
   args: string[]
@@ -170,16 +171,7 @@ export type CodexSession = Pick<CodexBotLaunchOptions, 'readOnly' | 'ephemeral'>
   threadId: string
   historyMode?: 'legacy' | 'paginated'
   /** Provider facts from this acquisition, not another copy of the chat's selected mode. */
-  permissions?: {
-    acquiredMode: AgentChatPermissionChoice
-    appliedMode?: AgentChatPermissionChoice
-    acquiredSandbox?: CodexSandboxPolicy
-    launchSandboxIntact: boolean
-    cwd: string
-    visualsFolder?: string
-    preparedMode?: AgentChatPermissionChoice
-    preparedAuto?: CodexSandboxPolicy
-  }
+  permissions?: CodexTurnPermissions
   /** Wire-observed open primary turns; rewind and untargeted Stop use these before journal admission. */
   activeTurnIds?: Set<string>
   /** Interrupt-acknowledged turns cannot accept steers while awaiting turn/completed. */

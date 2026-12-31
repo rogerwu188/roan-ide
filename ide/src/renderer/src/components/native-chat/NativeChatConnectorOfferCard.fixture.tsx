@@ -269,7 +269,7 @@ export const googleConnectedAnother = defineFixture({
     stubGoogle({
       ...inbox,
       google: true,
-      offerAnswers: [{ cardId: 'offer-google', sent: { chosen: ['me@gmail.com'] } }]
+      offerAnswers: [{ cardId: 'offer-google', sent: { chosen: ['me@mail.example.com'] } }]
     }),
   render: () => <GoogleOffer bot={{ ...inbox, google: true }} />
 })

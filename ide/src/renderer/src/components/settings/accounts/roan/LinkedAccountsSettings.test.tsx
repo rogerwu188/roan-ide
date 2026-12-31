@@ -27,7 +27,7 @@ const LINKS: ConnectorLink[] = [
     linkedAt: 1
   },
   {
-    source: 'slack',
+    source: 'discord',
     workspaceId: 'T2',
     workspaceName: 'Acme Partners',
     userId: 'U2',
@@ -83,9 +83,6 @@ function serve(): { method: string; params: unknown }[] {
   mocks.call.mockImplementation(async (target: unknown, method: string, params: unknown) => {
     expect(target).toEqual({ kind: 'environment', environmentId: 'env_lab' })
     asked.push({ method, params })
-    if (method === 'bots.connect.start') {
-      return { ok: false, error: 'slack_sign_in_off' }
-    }
     if (method === 'bots.links.list') {
       return { ok: true, value: { links: LINKS } }
     }
@@ -112,89 +109,38 @@ describe('Linked accounts', () => {
     expect(mocks.call).not.toHaveBeenCalled()
   })
 
-  it("lists a paired server's links, several per service", async () => {
-    serve()
-    show()
-    expect(await screen.findByText('Slack · Northwind')).toBeTruthy()
-    expect(screen.getByText('Slack · Acme Partners')).toBeTruthy()
-    expect(screen.getByText('mara-lin')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: 'Unlink' })).toHaveLength(3)
-  })
-
-  it('unlinks one link only after the confirm', async () => {
+  it('hides stored Slack and Discord links without unlinking them from a paired host', async () => {
     const asked = serve()
     show()
-    await screen.findByText('Slack · Acme Partners')
-    fireEvent.click(screen.getAllByRole('button', { name: 'Unlink' })[1]!)
+    expect(await screen.findByText('mara-lin')).toBeTruthy()
+    expect(screen.queryByText(/Northwind|Acme Partners|Slack|Discord/)).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Unlink' })).toHaveLength(1)
+    expect(asked.some(({ method }) => method === 'bots.links.unlink')).toBe(false)
+  })
+
+  it('unlinks only the visible account after confirmation', async () => {
+    const asked = serve()
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlink' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('Unlink mara in Acme Partners?')).toBeTruthy()
+    expect(within(dialog).getByText('Unlink mara-lin on GitHub?')).toBeTruthy()
     expect(asked.some(({ method }) => method === 'bots.links.unlink')).toBe(false)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Unlink' }))
     await waitFor(() =>
       expect(asked).toContainEqual({
         method: 'bots.links.unlink',
-        params: { source: 'slack', workspaceId: 'T2', userId: 'U2' }
+        params: { source: 'github', workspaceId: 'github.com', userId: '7' }
       })
     )
   })
 
-  it('offers Slack in the Link account menu until a cloud without Sign in with Slack answers', async () => {
+  it('offers GitHub and Linear without asking the server to enable Discord', async () => {
     const asked = serve()
     show()
-    await screen.findByText('Slack · Northwind')
-    const menuItems = async (): Promise<string[]> => {
-      fireEvent.keyDown(screen.getByRole('button', { name: 'Link account' }), { key: 'Enter' })
-      const items = await screen.findAllByRole('menuitem')
-      return items.map((item) => item.textContent ?? '')
-    }
-    expect(await menuItems()).toEqual(['SlackAnother account', 'GitHubAnother account', 'Linear'])
-    fireEvent.click(screen.getByRole('menuitem', { name: /Slack/ }))
-    expect(await screen.findByText('Linking Slack isn’t available yet.')).toBeTruthy()
-    expect(asked).toContainEqual({
-      method: 'bots.connect.start',
-      params: { source: 'slack', switchAccount: true, returnTo: 'client' }
-    })
-    // GitHub and Linear still offer a link; Slack no longer does.
-    expect(await menuItems()).toEqual(['GitHubAnother account', 'Linear'])
-  })
-
-  it('hides Discord when cloud reports discord_off and shows Link Discord when cloud responds 200', async () => {
-    let discordState: { ok: true; value: unknown } | { ok: false; error: string } = {
-      ok: false,
-      error: 'discord_off'
-    }
-    mocks.call.mockImplementation(async (_target: unknown, method: string) => {
-      if (method === 'bots.links.list') {
-        return { ok: true, value: { links: LINKS } }
-      }
-      if (method === 'bots.discord.state') {
-        return discordState
-      }
-      return { ok: false, error: 'failed' }
-    })
-
-    render(
-      <TooltipProvider>
-        <LinkedAccountsSettings hostId={SERVER} hostName="Lab server" />
-      </TooltipProvider>
-    )
-    await screen.findByText('Slack · Northwind')
-    expect(screen.queryByText('Discord')).toBeNull()
-
-    discordState = {
-      ok: true,
-      value: {
-        allowed: false,
-        canInstall: false,
-        accounts: [],
-        defaultBotId: null,
-        guilds: []
-      }
-    }
-    const { refreshBotDiscord } = await import('@/lib/bot-discord-state')
-    await act(async () => {
-      await refreshBotDiscord(SERVER)
-    })
-    expect(await screen.findByText('Discord')).toBeTruthy()
+    await screen.findByText('mara-lin')
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Link account' }), { key: 'Enter' })
+    const items = await screen.findAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual(['GitHubAnother account', 'Linear'])
+    expect(asked.some(({ method }) => method === 'bots.discord.state')).toBe(false)
   })
 })

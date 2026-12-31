@@ -43,8 +43,10 @@ process.on(${JSON.stringify(PROVIDER_SUPERVISOR_REAP_NOW_SIGNAL)}, () => {
 if (ownerGone()) process.exit(1)
 const childEnv = { ...process.env, ...spec.nodeEnv }
 delete childEnv.ROAN_PROVIDER_SUPERVISOR_SPEC
-delete childEnv.ELECTRON_RUN_AS_NODE
-delete childEnv.BUN_BE_BUN
+if (!spec.nodeChild) {
+  delete childEnv.ELECTRON_RUN_AS_NODE
+  delete childEnv.BUN_BE_BUN
+}
 // The owner sees only this pid's exit; this marked last stderr line says the provider never started.
 const exitWithSpawnFailure = (error, thrown) => {
   const report = { thrown, code: (error && error.code) || 'UNKNOWN', message: String(error && error.message) }
@@ -263,7 +265,9 @@ export function supervisedPosixLaunch(
       closeRequest,
       stdinEndGraceMs,
       sigtermGraceMs,
-      nodeEnv
+      nodeEnv,
+      // The live channel runs our executable as Node too. Stripping its flag opens another desktop.
+      nodeChild: launch.command === process.execPath && childEnv.ELECTRON_RUN_AS_NODE === '1'
     })
   ).toString('base64')
   return {
@@ -276,7 +280,7 @@ export function supervisedPosixLaunch(
       launch.command,
       ...launch.args
     ],
-    // Only the supervisor needs Node/Bun interpreter mode; the provider env above strips these markers.
+    // The supervisor always needs interpreter mode, external providers never inherit it.
     env: nodeModeEnv({
       ...supervisorEnv,
       ROAN_PROVIDER_SUPERVISOR_SPEC: supervisorSpec

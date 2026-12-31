@@ -1,6 +1,6 @@
 """Closed set of controller operations. Only called after checking the seat under the writer lock."""
 from common import dispatch_tools
-from server import controller_brief as brief, merge_execution, merge_queue
+from server import controller_brief as brief, controller_safety, merge_execution, merge_queue
 from server.controller_brief import error, require
 
 FIELDS = {
@@ -17,7 +17,7 @@ FIELDS = {
 SUBMISSIONS = {"submit_task", "append_task", "send_ticket", "request_merge_release"}
 
 
-def arguments(body):
+def arguments(body, automatic=False):
     action, args = body.get("action"), body.get("arguments", {})
     require(isinstance(action, str) and isinstance(args, dict))
     if action not in FIELDS or not args.keys() <= FIELDS[action]:
@@ -29,6 +29,8 @@ def arguments(body):
             raise error(403, "CONTROLLER_SCOPE")
     if action in ("submit_task", "append_task", "send_ticket"):
         require(args.get("prompt", "").strip(), "prompt")
+    if automatic:
+        controller_safety.guard(action, args)
     return action, args
 
 
@@ -46,7 +48,7 @@ def describe(s, user, project, member, rows):
 
 
 def action(s, user, project, member, body):
-    name, args = arguments(body)
+    name, args = arguments(body, user.get("auto_controller"))
     if name == "list_merge_requests":
         return {"items": brief.merges(s, project)}
     if name == "list_tasks":
@@ -86,6 +88,9 @@ def action(s, user, project, member, body):
     if name in ("get_task_status", "get_task_result", "append_task"):
         row = target(s, user, project, member, args.get("task_id"))
         if name == "append_task":
+            if user.get("auto_controller") and (row["dispatch_parent"] != user["dispatch_parent"]
+                                                  or not row["subscription_only"]):
+                raise error(403, "CONTROLLER_SCOPE")
             if row["allow_dispatch_tools"] or row["internal_job"]:
                 raise error(403, "CONTROLLER_SCOPE")
             out = s.op_append(row["id"], s.AppendIn(prompt=args["prompt"],
@@ -117,6 +122,8 @@ def action(s, user, project, member, body):
             if parent["allow_dispatch_tools"] or parent["internal_job"] or parent["kind"] != "run":
                 raise error(403, "CONTROLLER_SCOPE")
         task = s.TaskIn(project=project, source="mcp", **args)
+        if user.get("auto_controller") and s.order_type(task, None, None) not in ("coding", "other"):
+            raise error(403, "CONTROLLER_SCOPE")
     else:
         raise error(403, "CONTROLLER_SCOPE")
     return summary(s.op_submit(task, user))

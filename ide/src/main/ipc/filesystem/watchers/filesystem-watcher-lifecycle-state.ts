@@ -28,7 +28,15 @@ export const watcherLifecycleState = {
   watchedRoots: new Map<string, WatchedRoot>(),
   unwatchableRoots: new Set<string>(),
   // One lifetime per WebContents avoids per-root MaxListeners warnings.
-  senderLifetimes: new Map<number, { signal: AbortSignal; dispose: () => void }>(),
+  senderLifetimes: new Map<
+    number,
+    {
+      signal: AbortSignal
+      dispose: () => void
+      sender: WebContents
+      requestedRoots: Map<string, string>
+    }
+  >(),
   pendingTeardowns: new Map<string, ReturnType<typeof setTimeout>>(),
   // Shutdown must await native unsubscribe work already started by destroyed senders.
   pendingLocalUnsubscribes: new Set<Promise<void>>(),

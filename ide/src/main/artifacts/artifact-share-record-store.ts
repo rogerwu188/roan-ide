@@ -98,6 +98,13 @@ function matchesScopeIdentity(record: ArtifactShareRecord, scope: ArtifactShareS
   )
 }
 
+function scopedSource(
+  sourceKey: string,
+  scope: Pick<ArtifactShareScope, 'apiOrigin' | 'cloudUserId'>
+): string {
+  return JSON.stringify([scope.apiOrigin, scope.cloudUserId, sourceKey])
+}
+
 export async function getArtifactShareRecord(
   profileId: string,
   userDataPath: string,
@@ -108,7 +115,7 @@ export async function getArtifactShareRecord(
   if (artifactSharesPrunedOnRead.has(records)) {
     persistPrune(profileId, userDataPath)
   }
-  const record = records.shares[sourceKey]
+  const record = records.shares[scopedSource(sourceKey, scope)]
   return record && matchesScope(record, scope) ? record : null
 }
 
@@ -144,7 +151,7 @@ export function saveArtifactShareRecord(
   assertCurrent: () => void
 ): Promise<void> {
   return changeRecords(profileId, userDataPath, assertCurrent, { durable: true }, (records) => {
-    records.shares[sourceKey] = { ...record, savedAt: Date.now() }
+    records.shares[scopedSource(sourceKey, record)] = { ...record, savedAt: Date.now() }
     records.shares = pruneRecords(records.shares, Date.now()).shares
     return true
   })
@@ -159,6 +166,7 @@ export function refreshArtifactShareRecordExpiration(
   expiresAt: string,
   assertCurrent: () => void
 ): Promise<void> {
+  sourceKey = scopedSource(sourceKey, scope)
   const preserveExpired = { sourceKey, ...expected }
   return changeRecords(
     profileId,
@@ -186,6 +194,26 @@ export function refreshArtifactShareRecordExpiration(
   )
 }
 
+export function syncArtifactExpiration(
+  profileId: string,
+  userDataPath: string,
+  scope: ArtifactShareScope,
+  slug: string,
+  expiresAt: string,
+  assertCurrent: () => void
+): Promise<void> {
+  return changeRecords(profileId, userDataPath, assertCurrent, { durable: true }, (records) => {
+    let changed = false
+    for (const record of Object.values(records.shares)) {
+      if (matchesScope(record, scope) && record.slug === slug && record.expiresAt !== expiresAt) {
+        record.expiresAt = expiresAt
+        changed = true
+      }
+    }
+    return changed
+  })
+}
+
 export function removeArtifactShareRecords(
   profileId: string,
   userDataPath: string,
@@ -197,7 +225,10 @@ export function removeArtifactShareRecords(
     for (const [sourceKey, record] of Object.entries(records.shares)) {
       if (
         matchesScope(record, scope) &&
-        (match.slug === record.slug || (match.slug === undefined && match.sourceKey === sourceKey))
+        (match.slug === record.slug ||
+          (match.slug === undefined &&
+            match.sourceKey &&
+            scopedSource(match.sourceKey, scope) === sourceKey))
       ) {
         delete records.shares[sourceKey]
       }

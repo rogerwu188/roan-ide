@@ -1,6 +1,8 @@
 import type { AgentType } from '../../../../shared/agent-status/contracts/agent-status-types'
 import type * as ids from '../../../../shared/agent-session/journal/agent-session-journal-identity'
 import type { NativeChatMessage } from '../../../../shared/native-chat/native-chat-types'
+import { legacyCodexResponse } from '../../transcript-decoding/transcript-line-decoders-codex'
+import { asRecord } from '../../../ai-vault/parsing/session-record-fields'
 import { mayBeClaudeConversationRecord } from '../../transcript-decoding/transcript-line-decoders-claude'
 import type { JournalReplacementItem } from '../context-epochs/journal-epoch-replacement'
 import type { JournalPayloadLimits } from '../item-lifecycle/journal-payload-bounds'
@@ -66,6 +68,11 @@ export async function decodeJsonlReplacementItems(input: {
       ? createCodexHistoryCollector(input.sessionId, input.limits, MAX_LEGACY_IMPORT_RETAINED_BYTES)
       : createNewestItemWindow(MAX_LEGACY_IMPORT_RETAINED_BYTES)
   let paginated = false
+  // Codex may write both the response and the corresponding event, in either
+  // order. Keep the event when present, scoped to its turn and speaker.
+  let legacyRecord: Record<string, unknown> | null = null
+  let eventRoles = new Set<string>()
+  const responses = new WeakMap<JournalReplacementItem, Set<string>>()
   const collector = input.createCollector?.(toItem, (line, lineIndex) =>
     tracker.identify(line, lineIndex)
   )
@@ -92,7 +99,8 @@ export async function decodeJsonlReplacementItems(input: {
           collector.record(line, fallbackId, currentLineIndex)
           return null
         }
-        const message = TRANSCRIPT_DECODERS[input.transcriptAgent](line, fallbackId)
+        const decoded = TRANSCRIPT_DECODERS[input.transcriptAgent](line, fallbackId)
+        const message = decoded ?? legacyCodexResponse(legacyRecord, fallbackId)
         conversation ||= !!message || mayBeClaudeConversationRecord(line)
         if (message) {
           const identity =
@@ -104,7 +112,13 @@ export async function decodeJsonlReplacementItems(input: {
                   recordId: recordId ?? message.id
                 }
               : tracker.identify(line, currentLineIndex)
-          retained.push(toItem(message, identity))
+          const item = toItem(message, identity)
+          if (!decoded) {
+            responses.set(item, eventRoles)
+          } else if (legacyRecord?.type === 'event_msg') {
+            eventRoles.add(message.role)
+          }
+          retained.push(item)
         }
         if (input.transcriptAgent === 'omp') {
           observeOmpForkTip(forkTip, line, tracker.identify(line, currentLineIndex))
@@ -114,6 +128,13 @@ export async function decodeJsonlReplacementItems(input: {
       'record' in retained
         ? (descriptor) => {
             paginated = descriptor.paginated
+            legacyRecord = paginated ? null : descriptor.record
+            if (
+              legacyRecord?.type === 'event_msg' &&
+              asRecord(legacyRecord.payload)?.type === 'task_started'
+            ) {
+              eventRoles = new Set()
+            }
             retained.record(descriptor)
           }
         : undefined
@@ -126,7 +147,10 @@ export async function decodeJsonlReplacementItems(input: {
       await collector.project(retained.push)
     }
     const sourceEmpty = consumedBytes === 0 || !conversation
-    return { items: retained.items(), sourceEmpty, forkTipItemIds: forkTip.settledItems() }
+    const items = retained
+      .items()
+      .filter((item) => item.body.kind !== 'message' || !responses.get(item)?.has(item.body.role))
+    return { items, sourceEmpty, forkTipItemIds: forkTip.settledItems() }
   } finally {
     collector?.close()
   }

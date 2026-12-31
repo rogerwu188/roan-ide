@@ -241,26 +241,65 @@ if [ -n "$existing" ] && [ "$existing" != "$NAME" ]; then   # checked before an 
   die "$ENV_FILE already belongs to worker '$existing'; pass --env-file for instance '$NAME'"
 fi
 
+CLOUD_ID=""
+if [ "$OS" = Linux ] && [ "$IS_WSL" = 0 ] && [ -n "$ENROLL" ]; then
+  CLOUD_ID="$("$PY" -I - "$INSTALL_DIR" "$SERVER" "$ENV_FILE" <<'PYEOF'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from common import config, machine
+previous = config.parse_env_file(Path(sys.argv[3])).get("AGENT_RUNTIME_CLOUD_ID", "")
+print(machine.enrollment_cloud_id(sys.argv[2], previous))
+PYEOF
+)"
+fi
+if [ -n "$CLOUD_ID" ]; then
+  [ "$(id -u)" != 0 ] || die "请切换到普通用户（例如 su - ubuntu），再用原命令接入，登记码尚未使用。"
+  case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
+fi
+
 # Finish dependency downloads before spending a one-time enrollment code.
-if [ ! -x "$VENV/bin/python" ]; then
+# On Ubuntu a missing python3-venv can leave the interpreter behind without pip.
+if [ ! -x "$VENV/bin/python" ] || { [ -n "$CLOUD_ID" ] && ! "$VENV/bin/python" -m pip --version >/dev/null 2>&1; }; then
   say "creating venv $VENV"
-  "$PY" -m venv "$VENV"
+  "$PY" -m venv "$VENV" || {
+    rc=$?
+    [ -z "$CLOUD_ID" ] || die "创建 Python 环境失败。Ubuntu 请确认已安装对应版本的 python3-venv，再运行原命令。"
+    exit "$rc"
+  }
 fi
 "$VENV/bin/python" -m pip install -q --disable-pip-version-check -r "$INSTALL_DIR/deploy/requirements-worker.txt"
 say "python deps installed"
 
+if [ -n "$CLOUD_ID" ]; then
+  # A user service must survive SSH logout and start at boot, including after a headless reboot.
+  me="$(id -un)"
+  if [ "$(loginctl show-user "$me" -p Linger --value 2>/dev/null)" != yes ]; then
+    loginctl --no-ask-password enable-linger "$me" 2>/dev/null || sudo -n loginctl enable-linger "$me" \
+      || die "请管理员运行 loginctl enable-linger $me 后再接入，登记码尚未使用。"
+  fi
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  # Enabling linger can start the user manager asynchronously (e.g. su from root).
+  for attempt in {1..11}; do
+    systemctl --user show-environment >/dev/null 2>&1 && break
+    [ "$attempt" -lt 11 ] || die "无法连接用户服务。请确认 systemd 和 dbus-user-session 可用，重新登录后再接入，登记码尚未使用。"
+    sleep 1
+  done
+fi
+
 if [ -n "$ENROLL" ]; then
   # trade the one-time code for the worker token; code and token go via env/stdout, never argv or logs
   # Python only (no curl fallback); User-Agent agent-runtime/<version> from common/version.py
-  TOKEN="$(ARI_SERVER="$SERVER" ARI_CODE="$ENROLL" ARI_NAME="$NAME" ARI_INSTALL_DIR="$INSTALL_DIR" "$PY" - <<'PYEOF'
+  TOKEN="$(ARI_SERVER="$SERVER" ARI_CODE="$ENROLL" ARI_NAME="$NAME" ARI_INSTALL_DIR="$INSTALL_DIR" AGENT_RUNTIME_CLOUD_ID="$CLOUD_ID" "$PY" -I - <<'PYEOF'
 import json, os, socket, sys, urllib.error, urllib.request
-ns = {}
-exec(open(os.path.join(os.environ["ARI_INSTALL_DIR"], "common", "version.py")).read(), ns)
+sys.path.insert(0, os.environ["ARI_INSTALL_DIR"])
+from common import machine
+from common.version import USER_AGENT
 url = os.environ["ARI_SERVER"].rstrip("/") + "/w/enroll"
 body = json.dumps({"code": os.environ["ARI_CODE"], "name": os.environ["ARI_NAME"],
-                   "host": socket.gethostname()}).encode()
+                   "host": machine.worker_host(socket.gethostname())}).encode()
 req = urllib.request.Request(url, data=body, method="POST",
-                             headers={"Content-Type": "application/json", "User-Agent": ns["USER_AGENT"]})
+                             headers={"Content-Type": "application/json", "User-Agent": USER_AGENT})
 try:
     with urllib.request.urlopen(req, timeout=30) as r:
         print(json.load(r)["worker_token"])
@@ -302,7 +341,7 @@ done
 mkdir -p "$(dirname "$ENV_FILE")"
 chmod 700 "$(dirname "$ENV_FILE")" 2>/dev/null || true
 ARI_ENV_FILE="$ENV_FILE" ARI_SERVER="$SERVER" ARI_TOKEN="$TOKEN" ARI_NAME="$NAME" ARI_MAXC="$MAXC" \
-ARI_PATH="$PATH" ARI_WORK_ROOT="$WORK_ROOT" ARI_ADAPTERS="$ADAPTERS" ARI_AUTO="$AUTO_UPGRADE" "$PY" - <<'PYEOF'
+ARI_PATH="$PATH" ARI_WORK_ROOT="$WORK_ROOT" ARI_ADAPTERS="$ADAPTERS" ARI_AUTO="$AUTO_UPGRADE" ARI_CLOUD_ID="$CLOUD_ID" "$PY" - <<'PYEOF'
 import os
 path = os.environ["ARI_ENV_FILE"]
 want = {
@@ -312,6 +351,8 @@ want = {
     "AGENT_RUNTIME_MAX_CONCURRENCY": os.environ["ARI_MAXC"],
     "AGENT_RUNTIME_WORKER_PATH": os.environ["ARI_PATH"],
 }
+if os.environ["ARI_CLOUD_ID"]:
+    want["AGENT_RUNTIME_CLOUD_ID"] = os.environ["ARI_CLOUD_ID"]
 if os.environ["ARI_WORK_ROOT"]:
     want["AGENT_RUNTIME_WORK_ROOT"] = os.path.expanduser(os.environ["ARI_WORK_ROOT"])
 if os.environ["ARI_ADAPTERS"]:
@@ -440,6 +481,8 @@ install_rustdesk() {
 if [ "$WITH_RUSTDESK" = 1 ] && ! rustdesk_present; then
   install_rustdesk || say "RustDesk was not installed (the worker is installed and runs as usual)"
 fi
-if [ "$IS_WSL" = 0 ] && ! rustdesk_present; then
+if [ -n "$CLOUD_ID" ]; then
+  say "云主机只接站点 API 任务。请安装所需的命令行工具，无需登录订阅账号或填写模型密钥。"
+elif [ "$IS_WSL" = 0 ] && ! rustdesk_present; then
   say "需要远程进入这台机器时安装 RustDesk：$RUSTDESK_DOWNLOAD"
 fi

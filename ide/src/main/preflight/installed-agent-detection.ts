@@ -1,4 +1,5 @@
 // roan skills loads detection outside Electron; exclude integration-client dependencies.
+import { usesPool } from '../roan/live/live-source'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import {
@@ -107,7 +108,9 @@ export async function detectInstalledAgents(
   options?: InstalledAgentDetectionOptions
 ): Promise<string[]> {
   const runtime = getPreflightWslTarget(context) ? 'wsl' : process.platform
-  const commands = activeDetectionCommands(options)
+  const commands = activeDetectionCommands(options).filter(
+    ({ id }) => runtime === 'wsl' || !usesPool(id)
+  )
   // Why: a CLI outside PATH (e.g. agy in a custom install dir) is reachable only through its override.
   const overrides = overrideProbeCommands(commands, options?.agentCmdOverrides, runtime)
   const probeCommands = [

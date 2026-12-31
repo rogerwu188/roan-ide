@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 
-from worker import git_safe, main_look, prep, sshkey
+from worker import git_safe, mail_look, main_look, prep, sshkey
 
 FEATURE = "repo_check"
 POLL_S = 25
@@ -136,8 +136,16 @@ async def once(worker, base=""):
         for i in range(0, len(checks), 4):
             await asyncio.gather(*(one(c) for c in checks[i:i + 4]))
 
+    async def mail(items):
+        for item in items:
+            try:
+                found = await asyncio.to_thread(mail_look.run, item, base)
+            except Exception:
+                found = {"status": "error"}
+            await worker.post("/w/letters/answer", {"worker_id": worker.worker_id, "ticket": item["ticket"], **found})
+
     checks, looks = r.json().get("checks") or [], r.json().get("looks") or []
-    await asyncio.gather(ask(), compare(looks))
+    await asyncio.gather(ask(), compare(looks), mail(r.json().get("letters") or []))
     return 0.5   # a server that is stopping answers at once
 
 

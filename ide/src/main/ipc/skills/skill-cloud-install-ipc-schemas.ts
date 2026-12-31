@@ -23,6 +23,7 @@ export const skillCloudShareInstallSchema = lazyZodSchema(() =>
   z
     .object({
       shareId: z.string().min(1).max(128),
+      origin: z.string().max(2048).optional(),
       versionId: z.string().min(1).max(128),
       ...createInstallDestinationFields()
     })
@@ -33,6 +34,7 @@ export const skillCloudBundleShareInstallSchema = lazyZodSchema(() =>
   z
     .object({
       shareId: z.string().min(1).max(128),
+      origin: z.string().max(2048).optional(),
       versionId: z.string().min(1).max(128),
       operationId: z.string().min(1).max(128).optional(),
       environmentId: skillCloudInstallEnvironmentIdSchema.optional(),

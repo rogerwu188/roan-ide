@@ -16,12 +16,12 @@ describe('a bot’s Google accounts', () => {
   })
 
   it('limits a listed bot to its accounts, case-insensitively, and nothing while off', () => {
-    const access = botGoogleAccess({ google: true, googleAccounts: ['me@gmail.com'] })
-    expect(botMayUseGoogleAccount(access, 'ME@gmail.com')).toBe(true)
+    const access = botGoogleAccess({ google: true, googleAccounts: ['me@mail.example.com'] })
+    expect(botMayUseGoogleAccount(access, 'ME@mail.example.com')).toBe(true)
     expect(botMayUseGoogleAccount(access, 'me@work.com')).toBe(false)
-    const off = botGoogleAccess({ google: false, googleAccounts: ['me@gmail.com'] })
-    expect(botMayUseGoogleAccount(off, 'me@gmail.com')).toBe(false)
-    expect(botDefaultGoogleAccount(off, 'me@gmail.com')).toBeNull()
+    const off = botGoogleAccess({ google: false, googleAccounts: ['me@mail.example.com'] })
+    expect(botMayUseGoogleAccount(off, 'me@mail.example.com')).toBe(false)
+    expect(botDefaultGoogleAccount(off, 'me@mail.example.com')).toBeNull()
   })
 
   it('defaults to the computer default when chosen, else the first chosen', () => {

@@ -372,7 +372,7 @@ it('matches the provider quoting/redaction and classification contracts', () => 
     [['Bearer abcdefghijklmnop'], "'Bearer [REDACTED_SECRET]'"],
     [['éBearer abcdefghijklmnop'], "'éBearer abcdefghijklmnop'"],
     [['sk-abcdefghijklmnopqrst'], '[REDACTED_SECRET]'],
-    [['AKIAABCDEFGHIJKLMNOP'], '[REDACTED_SECRET]'],
+    [['AKIA' + 'X'.repeat(16)], '[REDACTED_SECRET]'],
     [['token=abcdefgh'], "'token=[REDACTED_SECRET]'"],
     [['token\u0085=abcdefgh'], "'token\u0085=[REDACTED_SECRET]'"],
     [['Bearer\u00a0abcdefghijklmnop'], "'Bearer\u00a0abcdefghijklmnop'"]
@@ -696,3 +696,43 @@ it('does not regain first-terminal proof after eviction, replay or a new task st
     5
   )
 })
+
+it.each([false, true])(
+  'imports legacy Codex response text once with optional message events (events: %s)',
+  async (mirrored) => {
+    const filePath = join(root, `rollout-2026-10-27T00-00-00-${CHILD}.jsonl`)
+    const response = (role: 'user' | 'assistant', text: string) => ({
+      type: 'response_item',
+      payload: {
+        type: 'message',
+        role,
+        content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }]
+      }
+    })
+    const records = [
+      { type: 'session_meta', payload: { id: CHILD, cwd: '/workspace' } },
+      { type: 'event_msg', payload: { type: 'task_started', turn_id: 'first' } },
+      response('user', '# AGENTS.md instructions for /workspace\nPrivate context'),
+      response('user', '<environment_context>\nPrivate context\n</environment_context>'),
+      response('user', 'Garden'),
+      ...(mirrored
+        ? [
+            { type: 'event_msg', payload: { type: 'user_message', message: 'Garden' } },
+            { type: 'event_msg', payload: { type: 'agent_message', message: 'Rose' } }
+          ]
+        : []),
+      response('assistant', 'Rose'),
+      { type: 'event_msg', payload: { type: 'task_started', turn_id: 'second' } },
+      response('user', 'Garden'),
+      response('assistant', 'Lily')
+    ]
+    await writeFile(filePath, `${records.map((row) => JSON.stringify(row)).join('\n')}\n`)
+    const result = await prepareLegacyTranscriptImport(request(filePath))
+    expect(result.ok && result.items.map((item) => item.body)).toMatchObject([
+      { role: 'user', blocks: [{ text: 'Garden' }] },
+      { role: 'assistant', blocks: [{ text: 'Rose' }] },
+      { role: 'user', blocks: [{ text: 'Garden' }] },
+      { role: 'assistant', blocks: [{ text: 'Lily' }] }
+    ])
+  }
+)

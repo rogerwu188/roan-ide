@@ -80,7 +80,11 @@ export type ArtifactPublishResult = {
   item: ArtifactListItem
 }
 
+export type ArtifactDetails = ArtifactListItem & { content: string }
+export type ArtifactPatch = { id: string; title?: string; public?: boolean }
+
 export type ArtifactPublishedLink = {
+  slug: string
   shareUrl: string
 }
 

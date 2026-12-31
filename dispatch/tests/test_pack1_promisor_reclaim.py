@@ -105,7 +105,7 @@ def test_reclaims_and_resume_works(setup):
     offline_ok(repo)
     assert not (repo / ".git" / cleanup.RECLAIM_STAGE).exists()
     # the shared mirror is not touched
-    assert sorted((p.name, p.stat().st_size) for p in setup["mirror"].rglob("*") if p.is_file())\
+    assert sorted((p.name, p.stat().st_size) for p in setup["mirror"].rglob("*") if p.is_file()) \
         == setup["mirror_state"]
     # continuing: a new commit offline, then old objects come back by themselves
     (repo / "a.txt").write_text("next\n")

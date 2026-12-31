@@ -44,7 +44,7 @@ VERSION_RE = re.compile(r"[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}")
 def _version_file(install_dir: Path) -> Optional[Path]:
     if (install_dir / ".git").exists():
         mark = _mark(install_dir)                            # beside the mark: never a file in the work tree
-        return mark.with_name("ar-release-version") if mark else None
+        return mark.with_name("release-version") if mark else None
     return install_dir / ".release-version"
 
 

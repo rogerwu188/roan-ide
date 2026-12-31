@@ -51,6 +51,7 @@ import { parseBotToolPaste } from '../../../../shared/bot-tool-paste'
 import { readBotToolDetails, resolveBotToolInput } from '../../../bots/bot-tool-details'
 import { claudeConfigDirEnvPatch } from '../../../claude/structured/launch/claude-config-dir-pin'
 import { structuredAgentHostLaunchSources } from '../../agent-session/launch/structured-agent-launch-support'
+import { isDesktopAgentCommand } from '../../../agent-launch/preflight/desktop-agent-command'
 import { structuredAgentRuntimeMetadata } from '../../agent-session/installation/structured-agent-runtime-metadata'
 import type { RoanRuntimeService } from '../../roan-runtime'
 import { appendRoanChatCard } from '../../roan-chat-card'
@@ -91,20 +92,20 @@ export async function toolsHomeFor(
   try {
     const sources = await structuredAgentHostLaunchSources(agent, runtime, release.signal)
     const program = structuredAgentRuntimeMetadata(agent)?.chatProgram
-    if (!program) {
+    const cli = await program?.resolve(sources.env, sources.commandSettings)
+    if (!cli || isDesktopAgentCommand(cli.command, cli.env)) {
       throw new InvalidArgumentError(`${agent} isn't available on this computer.`)
     }
-    const { command, prefixArgs, env } = await program.resolve(sources.env, sources.commandSettings)
     const home = requireLegacyAgentSessionAccountHome(sources.accountHome).path
     // As a chat's launch pins it: only a non-default home; the CLI then reads the config dir its env names.
-    const cliEnv = agent === 'claude' ? { ...env, ...claudeConfigDirEnvPatch(home, { env }) } : env
+    const env = agent === 'claude' ? { ...cli.env, ...claudeConfigDirEnvPatch(home, cli) } : cli.env
     return {
       ...folder,
       agent,
-      command,
-      prefixArgs: [...prefixArgs],
-      env: cliEnv,
-      accountHome: agent === 'claude' ? cliEnv.CLAUDE_CONFIG_DIR?.trim() || null : home
+      command: cli.command,
+      prefixArgs: [...cli.prefixArgs],
+      env,
+      accountHome: agent === 'claude' ? env.CLAUDE_CONFIG_DIR?.trim() || null : home
     }
   } finally {
     release.abort()

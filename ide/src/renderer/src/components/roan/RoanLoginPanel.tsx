@@ -1,373 +1,332 @@
-import { RoanLanguagePicker } from './RoanLanguagePicker'
+import React, { useEffect, useRef, useState } from 'react'
+import { ChevronDown, Loader2 } from 'lucide-react'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { RoanAuthStatus } from '../../../../shared/roan/types'
-import { roanAuthHost } from './roan-auth-state'
+import type { RoanAuthStatus, RoanSiteLookup } from '../../../../shared/roan/types'
+import { schedulerOrigin } from '../../../../shared/roan/scheduler-url'
+import { roanUi } from './roan-ui-state'
+import { RoanLanguagePicker } from './RoanLanguagePicker'
 
-const DEFAULT_BASE_URL = 'http://127.0.0.1:8787'
-const WEB_AUTH_TTL_MS = 5 * 60 * 1000
-
-function normalizeServerInput(
-  raw: string
-): { ok: true; url: string } | { ok: false; message: (t: Translate) => string } {
-  const trimmed = raw.trim().replace(/\/+$/, '')
-  if (!trimmed) {
-    return {
-      ok: false,
-      message: (t) => t('roan.enterTheROANOSURL', 'Enter the ROAN OS URL')
-    }
-  }
-  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
-  try {
-    const parsed = new URL(withScheme)
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      throw new Error('unsupported protocol')
-    }
-    return { ok: true, url: parsed.toString().replace(/\/+$/, '') }
-  } catch {
-    return {
-      ok: false,
-      message: (t) =>
-        t(
-          'roan.enterAServerURLStartingWithHttpOr',
-          'Enter a server URL starting with http:// or https://'
-        )
-    }
-  }
-}
-
-type WebAuthPending = { mode: 'app' | 'loopback' }
+type Message = { message: (t: Translate) => string }
 
 export function RoanLoginPanel({
   auth,
+  loginSite,
   onAuth,
+  onCancel,
   autoFocus = false
 }: {
+  loginSite?: string
   auth: RoanAuthStatus | null
   onAuth: (status: RoanAuthStatus) => void
+  onCancel?: () => void
   autoFocus?: boolean
 }): React.JSX.Element {
   const t = useTranslate()
-
-  const initialBaseUrl = auth?.baseUrl || DEFAULT_BASE_URL
-  const [baseUrl, setBaseUrl] = useState(initialBaseUrl)
-  const [webBusy, setWebBusy] = useState(false)
-  const [webPending, setWebPending] = useState<WebAuthPending | null>(null)
-  // Resolve local validation and authorization messages again when the language changes.
-  const [error, setError] = useState<{ message: (t: Translate) => string } | null>(null)
-  const [hint, setHint] = useState<{ message: (t: Translate) => string } | null>(null)
-  const baseUrlTouched = useRef(false)
+  const [email, setEmail] = useState('')
+  const [manual, setManual] = useState(false)
+  const [address, setAddress] = useState(auth?.baseUrl ?? '')
+  const [choices, setChoices] = useState<Extract<RoanSiteLookup, { kind: 'found' }>>()
+  const [pending, setPending] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<Message>()
+  const sequence = useRef(0)
 
   useEffect(() => {
-    if (!baseUrlTouched.current && auth?.baseUrl) {
-      setBaseUrl(auth.baseUrl)
-    }
-  }, [auth?.baseUrl])
-
-  // 网页授权回调结果（roan://auth / 本机回环 / 超时 / 取消）
-  useEffect(() => {
-    const off = window.api.roan?.onWebAuthResult?.((result) => {
-      setWebBusy(false)
-      if (result.ok) {
-        setWebPending(null)
-        setError(null)
-        setHint(null)
-        if (result.auth) {
-          onAuth(result.auth)
-        }
-        return
+    let active = true
+    const off = window.api.roan.onWebAuthResult((result) => {
+      sequence.current++
+      setBusy(false)
+      setPending(undefined)
+      if (result.ok && result.auth) {
+        onAuth(result.auth)
+      } else {
+        setError({
+          message: (t) =>
+            result.errorMsg || t('roan.browserAuthorizationFailed', 'Browser authorization failed')
+        })
       }
-      setWebPending(null)
-      setHint(null)
-      setError({
-        message: (t) =>
-          result.errorMsg ||
-          result.errorCode ||
-          t('roan.browserAuthorizationFailed', 'Browser authorization failed')
-      })
     })
-    return () => off?.()
+    const started = window.api.roan.onWebAuthStarted((event) => {
+      setError(undefined)
+      setPending(event.baseUrl)
+    })
+    void window.api.roan.consumeWebAuthResult().then((result) => {
+      if (active && result && !result.ok && result.errorMsg) {
+        setError({ message: () => result.errorMsg! })
+      }
+    })
+    return () => {
+      active = false
+      off()
+      started()
+    }
   }, [onAuth])
 
-  // 主进程发起的网页授权（roan://login?server= 深链或界面按钮）：同步服务器地址并显示待授权状态。
-  useEffect(() => {
-    const off = window.api.roan?.onWebAuthStarted?.((started) => {
-      baseUrlTouched.current = false
-      setBaseUrl(started.baseUrl)
-      setWebBusy(false)
-      setWebPending({ mode: started.mode })
-      setError(null)
-      setHint({
-        message: (t) =>
-          started.mode === 'loopback'
-            ? t(
-                'roan.localCallbackOpenedSelectAuthorizeInTheBrowser',
-                'Local callback opened. Select Authorize in the browser to sign in automatically.'
-              )
-            : t(
-                'roan.selectAuthorizeOnTheROANOSPageTo',
-                'Select Authorize on the ROAN OS page to sign in automatically.'
-              )
-      })
-    })
-    return () => off?.()
-  }, [])
+  useEffect(
+    () => () => {
+      sequence.current++
+    },
+    []
+  )
 
-  // 冷启动（open-url / argv）时主进程可能已在渲染层订阅前处理完回调，取一次待提示结果。
-  useEffect(() => {
-    let alive = true
-    void window.api.roan
-      ?.consumeWebAuthResult?.()
-      .then((result) => {
-        if (!alive || !result || result.ok) {
-          return
-        }
+  async function authorize(raw: string, loopback = false): Promise<void> {
+    const value = raw.trim()
+    const base = schedulerOrigin(value.includes('://') ? value : `https://${value}`)
+    if (!base?.startsWith('https://')) {
+      setError({ message: (t) => t('roan.siteHttps', 'Enter a valid HTTPS site address.') })
+      return
+    }
+    const id = ++sequence.current
+    setBusy(true)
+    setError(undefined)
+    try {
+      const result = await window.api.roan.startWebAuth(base, { email: email.trim(), loopback })
+      if (id !== sequence.current) {
+        return
+      }
+      if (result.ok) {
+        setPending(base)
+      } else {
         setError({
           message: (t) =>
             result.errorMsg ||
-            result.errorCode ||
-            t('roan.browserAuthorizationFailed', 'Browser authorization failed')
+            t('roan.cantOpenTheAuthorizationPage', 'Can’t open the authorization page')
         })
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  // 待授权状态 5 分钟后自动清除提示（主进程同时会广播超时）。
-  useEffect(() => {
-    if (!webPending) {
-      return
-    }
-    const timer = window.setTimeout(() => {
-      setWebPending(null)
-      setError({
-        message: (t) =>
-          t(
-            'roan.authorizationTimedOutSelectAuthorizeInBrowserAgain',
-            'Authorization timed out. Select Authorize in browser again.'
-          )
-      })
-    }, WEB_AUTH_TTL_MS)
-    return () => window.clearTimeout(timer)
-  }, [webPending])
-
-  const startWebAuth = useCallback(
-    async (loopback: boolean) => {
-      if (webBusy) {
-        return
-      }
-      const server = normalizeServerInput(baseUrl)
-      if (!server.ok) {
-        setError(server)
-        return
-      }
-      setWebBusy(true)
-      setError(null)
-      setHint(null)
-      try {
-        const res = await window.api.roan.startWebAuth(
-          server.url,
-          loopback ? { loopback: true } : undefined
-        )
-        setWebBusy(false)
-        if (!res.ok) {
-          setWebPending(null)
-          setError({
-            message: (t) =>
-              res.errorMsg ||
-              res.errorCode ||
-              t('roan.cantOpenTheAuthorizationPage', 'Can’t open the authorization page')
-          })
-          return
-        }
-        setWebPending({ mode: res.mode ?? (loopback ? 'loopback' : 'app') })
-        setHint({
-          message: (t) =>
-            loopback
-              ? t(
-                  'roan.localCallbackReopenedSelectAuthorizeInTheBrowser',
-                  'Local callback reopened. Select Authorize in the browser to sign in automatically.'
-                )
-              : t(
-                  'roan.selectAuthorizeOnTheROANOSPageTo',
-                  'Select Authorize on the ROAN OS page to sign in automatically.'
-                )
-        })
-      } catch {
-        setWebBusy(false)
-        setError({
-          message: (t) =>
-            t(
-              'roan.cantOpenTheAuthorizationPageTryAgain',
-              'Can’t open the authorization page. Try again.'
-            )
-        })
-      }
-    },
-    [baseUrl, webBusy]
-  )
-
-  const cancelWebAuth = useCallback(async () => {
-    try {
-      const result = await window.api.roan.cancelWebAuth()
-      if (result.ok) {
-        setWebPending(null)
-        setHint(null)
       }
     } catch {
       setError({
         message: (t) =>
           t(
-            'roan.cantCancelBrowserAuthorizationTryAgain',
-            'Can’t cancel browser authorization. Try again.'
+            'roan.cantOpenTheAuthorizationPageTryAgain',
+            'Can’t open the authorization page. Try again.'
           )
       })
+    } finally {
+      if (id === sequence.current) {
+        setBusy(false)
+      }
     }
-  }, [])
+  }
+
+  async function findSites(): Promise<void> {
+    const id = ++sequence.current
+    setError(undefined)
+    setBusy(true)
+    const result = await window.api.roan
+      .findSites(email.trim())
+      .catch(() => ({ kind: 'manual' as const }))
+    if (sequence.current !== id) {
+      return
+    }
+    setBusy(false)
+    switch (result.kind) {
+      case 'invalid':
+        setError({ message: (t) => t('roan.siteInvalid', 'Enter a valid email address.') })
+        return
+      case 'limited':
+        setError({ message: (t) => t('roan.siteLimited', 'Too many attempts. Try again later.') })
+        return
+      case 'manual':
+        setManual(true)
+        setError({
+          message: (t) =>
+            t(
+              'roan.siteUnavailable',
+              'Unable to find your site right now. Enter the site address or try again later.'
+            )
+        })
+        return
+      case 'found':
+        if (!result.sites.length) {
+          setError({
+            message: (t) =>
+              t('roan.siteNotFound', 'This email has no access yet. Contact your administrator.')
+          })
+        } else if (result.sites.length === 1) {
+          await authorize(result.sites[0].url)
+        } else {
+          setChoices(result)
+        }
+    }
+  }
 
   return (
     <div
-      className="mx-auto flex max-h-[92vh] overflow-y-auto w-full max-w-md flex-col gap-4 rounded-xl border border-border bg-card p-6 text-card-foreground shadow-sm"
+      className="mx-auto flex max-h-[92vh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-card p-6 text-card-foreground shadow-sm"
       data-testid="roan-login-panel"
     >
       <RoanLanguagePicker />
-      <div className="space-y-1">
-        <h2 className="text-base font-semibold text-foreground">
-          {t('roan.signInToROANOS308', 'Sign in to ROAN OS')}
-        </h2>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          {t(
-            'roan.confirmInROANOSYourKeyStaysIn',
-            'Confirm in ROAN OS. Your key stays in macOS Keychain or Windows Credential Manager, outside project files and logs.'
-          )}
-        </p>
-      </div>
-      <div className="space-y-2">
-        <label className="text-xs font-medium text-foreground" htmlFor="roan-server-url">
-          {t('roan.serverURL', 'Server URL')}
-        </label>
-        <Input
-          id="roan-server-url"
-          data-testid="roan-server-url"
-          type="url"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder={DEFAULT_BASE_URL}
-          value={baseUrl}
-          onChange={(e) => {
-            baseUrlTouched.current = true
-            setBaseUrl(e.target.value)
-          }}
-          autoFocus={autoFocus}
-          disabled={webBusy || Boolean(webPending)}
-        />
-        <div className="text-[11px] text-muted-foreground">
-          {t('roan.default', 'Default')} {DEFAULT_BASE_URL}
-          {t(
-            'roan.youCanUseALocalOrSelfHosted',
-            '. You can use a local or self-hosted ROAN OS server.'
-          )}
+      <h2 className="text-base font-semibold">
+        {t('roan.signInToROANOS308', 'Sign in to ROAN OS')}
+      </h2>
+      {pending ? (
+        <div className="space-y-3 text-xs" data-testid="roan-web-auth-pending">
+          <p>
+            {t(
+              'roan.selectAuthorizeOnTheROANOSPageTo',
+              'Select Authorize on the ROAN OS page to sign in automatically.'
+            )}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="roan-web-auth-loopback"
+              disabled={busy}
+              onClick={() => void authorize(pending, true)}
+            >
+              {t('roan.browserDidntReturn', 'Browser didn’t return?')}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="roan-web-auth-cancel"
+              disabled={busy}
+              onClick={async () => {
+                if ((await window.api.roan.cancelWebAuth()).ok) {
+                  setPending(undefined)
+                  onCancel?.()
+                }
+              }}
+            >
+              {t('roan.cancel', 'Cancel')}
+            </Button>
+          </div>
         </div>
-      </div>
-
-      <div className="space-y-2 rounded-lg border border-border/70 p-3">
-        <div className="text-xs font-medium text-foreground">
-          {t('roan.authorizeInBrowser', 'Authorize in browser')}
+      ) : loginSite ? (
+        <div className="space-y-3" data-testid="roan-confirm-site">
+          <p className="text-xs text-muted-foreground">
+            {t('roan.siteConfirm', 'Check the site before continuing in your browser.')}
+          </p>
+          <p dir="ltr" className="break-all rounded-lg border p-3 text-sm font-medium">
+            {new URL(loginSite).host}
+          </p>
+          <div className="flex gap-2">
+            <Button className="flex-1" disabled={busy} onClick={() => void authorize(loginSite)}>
+              {t('roan.siteContinue', 'Continue')}
+            </Button>
+            <Button variant="outline" disabled={busy} onClick={() => roanUi.closeLogin()}>
+              {t('roan.cancel', 'Cancel')}
+            </Button>
+          </div>
         </div>
-        <div className="text-[11px] leading-relaxed text-muted-foreground">
-          {t(
-            'roan.openROANOSInYourBrowserAndSelect',
-            'Open ROAN OS in your browser and select Authorize to sign in automatically.'
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      ) : (
+        <>
+          <form
+            className="space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!busy && !choices) {
+                void findSites()
+              }
+            }}
+          >
+            <label className="block space-y-1.5 text-xs font-medium">
+              <span>{t('roan.siteEmail', 'Email')}</span>
+              <Input
+                type="email"
+                required
+                autoComplete="email"
+                maxLength={320}
+                data-testid="roan-email"
+                value={email}
+                autoFocus={autoFocus}
+                disabled={busy}
+                onChange={(event) => {
+                  setEmail(event.target.value)
+                  setChoices(undefined)
+                  setError(undefined)
+                }}
+              />
+            </label>
+            {choices ? (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  {t('roan.siteChoose', 'Choose a site')}
+                </p>
+                {choices.sites.map((site) => (
+                  <Button
+                    key={site.url}
+                    type="button"
+                    variant="outline"
+                    className="w-full justify-between"
+                    disabled={busy}
+                    onClick={() => void authorize(site.url)}
+                  >
+                    <span className="truncate">{site.name}</span>
+                    {site.url === choices.preferred && (
+                      <span className="text-xs text-muted-foreground">
+                        {t('roan.siteLast', 'Last used')}
+                      </span>
+                    )}
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <Button type="submit" className="w-full" disabled={busy}>
+                {busy && <Loader2 className="size-4 animate-spin" />}
+                {t('roan.siteContinue', 'Continue')}
+              </Button>
+            )}
+          </form>
           <Button
             type="button"
-            data-testid="roan-web-auth"
-            disabled={webBusy}
-            onClick={() => void startWebAuth(false)}
+            variant="ghost"
+            size="sm"
+            className="self-center text-muted-foreground"
+            aria-expanded={manual}
+            disabled={busy}
+            onClick={() => setManual(!manual)}
           >
-            {webBusy
-              ? t('roan.opening', 'Opening…')
-              : t('roan.authorizeInBrowser', 'Authorize in browser')}
+            {t('roan.siteManual', 'Other sign-in options')}
+            <ChevronDown className={manual ? 'size-4 rotate-180' : 'size-4'} />
           </Button>
-          {webPending ? (
-            <>
+          {manual && (
+            <form
+              className="space-y-2 border-t pt-3"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!busy) {
+                  void authorize(address)
+                }
+              }}
+            >
+              <label className="block space-y-1.5 text-xs font-medium">
+                <span>{t('roan.siteAddress', 'Site address')}</span>
+                <Input
+                  data-testid="roan-server-url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="https://"
+                  value={address}
+                  onChange={(event) => {
+                    setAddress(event.target.value)
+                    setError(undefined)
+                  }}
+                  disabled={busy}
+                  required
+                />
+              </label>
               <Button
-                type="button"
+                type="submit"
                 variant="outline"
-                size="sm"
-                data-testid="roan-web-auth-loopback"
-                disabled={webBusy}
-                onClick={() => void startWebAuth(true)}
+                className="w-full"
+                data-testid="roan-web-auth"
+                disabled={busy}
               >
-                {t('roan.browserDidntReturn', 'Browser didn’t return?')}
+                {t('roan.authorizeInBrowser', 'Authorize in browser')}
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                data-testid="roan-web-auth-cancel"
-                disabled={webBusy}
-                onClick={() => void cancelWebAuth()}
-              >
-                {t('roan.cancel', 'Cancel')}
-              </Button>
-            </>
-          ) : null}
-        </div>
-        {webPending ? (
-          <div
-            className="rounded-md border border-border bg-muted/40 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground"
-            data-testid="roan-web-auth-pending"
-          >
-            {t(
-              'roan.waitingForAuthorizationTheLinkExpiresIn5',
-              'Waiting for authorization. The link expires in 5 minutes.'
-            )}
-            {webPending.mode === 'app' ? (
-              <span>
-                {' '}
-                {t(
-                  'roan.ifTheIDEDoesntReopenSelectBrowserDidnt',
-                  'If the IDE doesn’t reopen, select “Browser didn’t return?” to retry with a local callback.'
-                )}
-              </span>
-            ) : (
-              <span>
-                {' '}
-                {t(
-                  'roan.usingALocalCallbackSelectAuthorizeOnThe',
-                  'Using a local callback. Select Authorize on the new page.'
-                )}
-              </span>
-            )}
-          </div>
-        ) : null}
-      </div>
-
-      {error ? (
-        <div
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-          role="alert"
-          data-testid="roan-login-error"
-        >
+            </form>
+          )}
+        </>
+      )}
+      {error && (
+        <div role="alert" data-testid="roan-login-error" className="text-xs text-destructive">
           {error.message(t)}
         </div>
-      ) : null}
-      {hint ? (
-        <div className="text-xs text-muted-foreground" data-testid="roan-login-hint">
-          {hint.message(t)}
-        </div>
-      ) : null}
-      <div className="text-[11px] text-muted-foreground">
-        {t('roan.currentServer', 'Current server · ')}
-        {roanAuthHost(baseUrl)}
-      </div>
+      )}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { translateMain } from '../../i18n/main-translate'
-import { guardRoanPersonalExecution } from '../../roan/roan-native-guard'
+import { guardRoanPersonalExecution, roanPoolGenerator } from '../../roan/roan-native-guard'
 import type { GenerationArgument } from '../../../shared/source-control/ai/generation/generation-argument'
 import { wslDistroForCommand } from '../../../shared/file-access/wsl-paths'
 import { mergeCommandEnvironment } from '../../../shared/shell/launch/command-environment'
@@ -9,6 +9,8 @@ import {
   withCodexHomeProcessLock
 } from '../../codex-cli/codex-home-process-lock'
 import {
+  CANCELED_GENERATION_RESULT,
+  runCancelableLocalGeneration,
   clearLocalGenerationCancelToken,
   localGenerationLaneKey,
   setLocalGenerationCancelToken
@@ -18,12 +20,48 @@ import { prepareSourceControlReadOnlyPlan } from '../policies/source-control-rea
 import { SOURCE_CONTROL_GENERATION_TIMEOUT_MS } from './source-control-generation-limits'
 import { textGenerationFailure } from '../../../shared/text-generation/text-generation-failure-copy'
 import type {
+  CommitMessageGenerationTarget,
   InternalTextGenerationResult,
   LocalGenerationTarget,
   LocalProcessExecution,
   SpawnSourceControlAgent,
   TextGenerationOperation
 } from '../source-control-text-generation-types'
+
+// Route the original prompt before CLI planning, executable lookup or local account confirmation.
+export function runPoolPlanIfEnabled(input: {
+  params: { agentId: string }
+  prompt: string
+  target: CommitMessageGenerationTarget
+  operation: TextGenerationOperation
+  shouldExecute?: () => boolean
+}): Promise<InternalTextGenerationResult> | undefined {
+  const { target, operation, prompt, params } = input
+  if (
+    target.kind !== 'local' ||
+    !['commit-message', 'pull-request-fields', 'jira-issue-summary', 'branch-name'].includes(
+      operation
+    )
+  ) {
+    return undefined
+  }
+  const generate = roanPoolGenerator()
+  if (!generate) {
+    return undefined
+  }
+  return runCancelableLocalGeneration(
+    operation,
+    target.cwd,
+    async (_, signal) => {
+      if (input.shouldExecute?.() === false) {
+        return CANCELED_GENERATION_RESULT
+      }
+      return generate(params.agentId, prompt, operation, signal)
+    },
+    target.laneId,
+    SOURCE_CONTROL_GENERATION_TIMEOUT_MS
+  )
+}
 
 export async function runLocalPlanForAgent(input: {
   agentId: string

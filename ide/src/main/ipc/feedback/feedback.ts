@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { siteAccount } from '../../roan/site-account'
 import os from 'node:os'
 import { app, ipcMain } from 'electron'
 import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
@@ -9,7 +11,7 @@ import type {
 } from '../../../shared/feedback/feedback-submit-contract'
 import {
   errorFailure,
-  FEEDBACK_API_URL,
+  type FeedbackTarget,
   messageFromError,
   postFeedback,
   responseFailure,
@@ -52,11 +54,12 @@ function buildSubmitBody(args: InternalFeedbackSubmitArgs): FeedbackSubmitBody {
 }
 
 async function retryFeedbackOnPrimary(
+  target: FeedbackTarget,
   body: FeedbackSubmitBody,
   primaryError?: unknown
 ): Promise<FeedbackSubmitResult> {
   try {
-    const retry = await postFeedback(FEEDBACK_API_URL, body)
+    const retry = await postFeedback(target, body)
     if (retry.ok) {
       return { ok: true }
     }
@@ -89,10 +92,11 @@ function shouldRetryWithoutDiagnosticBundle(status: number): boolean {
 
 /** Posts the attachment-free report; resolves to the failure, or null once it lands. */
 async function postFeedbackWithoutAttachment(
+  target: FeedbackTarget,
   body: FeedbackSubmitBody
 ): Promise<FeedbackRequestFailure | null> {
   try {
-    const response = await postFeedback(FEEDBACK_API_URL, body)
+    const response = await postFeedback(target, body)
     return response.ok ? null : responseFailure(response)
   } catch (error) {
     return errorFailure(error)
@@ -100,23 +104,25 @@ async function postFeedbackWithoutAttachment(
 }
 
 async function submitFeedbackWithoutDiagnosticBundle(
+  target: FeedbackTarget,
   body: FeedbackSubmitBody,
   diagnosticBundleFailure: FeedbackRequestFailure
 ): Promise<FeedbackSubmitResult> {
-  const failure = await postFeedbackWithoutAttachment(body)
+  const failure = await postFeedbackWithoutAttachment(target, body)
   return failure
     ? { ok: false, ...failure, diagnosticBundleFailure }
     : { ok: true, diagnosticBundleFailure }
 }
 
 async function submitFeedbackWithImages(
+  target: FeedbackTarget,
   body: FeedbackSubmitBody,
   bodyWithoutImages: FeedbackSubmitBody
 ): Promise<FeedbackSubmitResult> {
   try {
     let imagesDelivered = true
     const response = await postFeedback(
-      FEEDBACK_API_URL,
+      target,
       body,
       FEEDBACK_ATTACHMENT_REQUEST_TIMEOUT_MS,
       async (nextResponse) => {
@@ -128,7 +134,7 @@ async function submitFeedbackWithImages(
     }
     const imagesFailure = responseFailure(response)
     if (ATTACHMENT_JSON_RETRY_STATUSES.has(response.status)) {
-      const failure = await postFeedbackWithoutAttachment(bodyWithoutImages)
+      const failure = await postFeedbackWithoutAttachment(target, bodyWithoutImages)
       return failure
         ? {
             ok: false,
@@ -145,28 +151,29 @@ async function submitFeedbackWithImages(
 }
 
 async function submitFeedbackWithDiagnosticBundle(
+  target: FeedbackTarget,
   body: FeedbackSubmitBody,
   bodyWithoutDiagnosticBundle: FeedbackSubmitBody | null
 ): Promise<FeedbackSubmitResult> {
   try {
     // Large diagnostic bundles need longer upload deadlines than small JSON reports.
-    const response = await postFeedback(
-      FEEDBACK_API_URL,
-      body,
-      FEEDBACK_ATTACHMENT_REQUEST_TIMEOUT_MS
-    )
+    const response = await postFeedback(target, body, FEEDBACK_ATTACHMENT_REQUEST_TIMEOUT_MS)
     if (response.ok) {
       return { ok: true }
     }
     const failure = responseFailure(response)
     if (bodyWithoutDiagnosticBundle && shouldRetryWithoutDiagnosticBundle(response.status)) {
-      return await submitFeedbackWithoutDiagnosticBundle(bodyWithoutDiagnosticBundle, failure)
+      return await submitFeedbackWithoutDiagnosticBundle(
+        target,
+        bodyWithoutDiagnosticBundle,
+        failure
+      )
     }
     return { ok: false, ...failure }
   } catch (error) {
     const failure = errorFailure(error)
     return bodyWithoutDiagnosticBundle
-      ? submitFeedbackWithoutDiagnosticBundle(bodyWithoutDiagnosticBundle, failure)
+      ? submitFeedbackWithoutDiagnosticBundle(target, bodyWithoutDiagnosticBundle, failure)
       : { ok: false, ...failure }
   }
 }
@@ -181,9 +188,15 @@ export async function submitFeedback(
       return { ok: false, status: null, error: imageError }
     }
   }
+  const account = await siteAccount().catch(() => null)
+  if (!account) return { ok: false, status: null, error: 'Account unavailable' }
+  const target: FeedbackTarget = { ...account, requestId: randomUUID() }
   const body = buildSubmitBody(args)
+  if (body.diagnosticBundle && Buffer.byteLength(body.diagnosticBundle.content) > 4 * 1024 * 1024) {
+    return { ok: false, status: 413, error: 'Diagnostic bundle too large' }
+  }
   if (body.images?.length) {
-    return submitFeedbackWithImages(body, buildSubmitBody({ ...args, images: undefined }))
+    return submitFeedbackWithImages(target, body, buildSubmitBody({ ...args, images: undefined }))
   }
   if (body.diagnosticBundle) {
     const bodyWithoutDiagnosticBundle =
@@ -194,20 +207,19 @@ export async function submitFeedback(
             diagnosticBundle: undefined
           })
         : null
-    return submitFeedbackWithDiagnosticBundle(body, bodyWithoutDiagnosticBundle)
+    return submitFeedbackWithDiagnosticBundle(target, body, bodyWithoutDiagnosticBundle)
   }
   try {
-    const res = await postFeedback(FEEDBACK_API_URL, body)
+    const res = await postFeedback(target, body)
     if (res.ok) {
       return { ok: true }
     }
-    // Retry the owning endpoint; api.agents.roan.example.com serves a different product.
     if (res.status >= 500) {
-      return await retryFeedbackOnPrimary(body, new Error(`status ${res.status}`))
+      return await retryFeedbackOnPrimary(target, body, new Error(`status ${res.status}`))
     }
     return { ok: false, status: res.status, error: `status ${res.status}` }
   } catch (error) {
-    return retryFeedbackOnPrimary(body, error)
+    return retryFeedbackOnPrimary(target, body, error)
   }
 }
 

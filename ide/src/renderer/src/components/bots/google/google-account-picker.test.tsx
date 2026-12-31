@@ -29,15 +29,15 @@ describe('a Google account row', () => {
     const onReconnect = vi.fn()
     render(
       <GoogleAccountPickerRow
-        account={{ email: 'me@gmail.com', status: 'reconnect', services: [], connectedAt: 0 }}
+        account={{ email: 'me@mail.example.com', status: 'reconnect', services: [], connectedAt: 0 }}
         on
         onToggle={onToggle}
         onReconnect={onReconnect}
       />
     )
     const user = userEvent.setup()
-    const toggle = screen.getByRole('checkbox', { name: 'me@gmail.com' })
-    const reconnect = screen.getByRole('button', { name: 'Reconnect me@gmail.com' })
+    const toggle = screen.getByRole('checkbox', { name: 'me@mail.example.com' })
+    const reconnect = screen.getByRole('button', { name: 'Reconnect me@mail.example.com' })
     expect(toggle.contains(reconnect)).toBe(false)
 
     await act(async () => user.tab())
@@ -63,11 +63,11 @@ describe('giving an agent an account signed in for it', () => {
 
   it('says so and reports false when adding it to the list fails', async () => {
     setBotGoogle.mockRejectedValueOnce(new Error('Host unreachable'))
-    await expect(giveBotGoogleAccount(bot, 'me@gmail.com', vi.fn(), async (b) => b)).resolves.toBe(
+    await expect(giveBotGoogleAccount(bot, 'me@mail.example.com', vi.fn(), async (b) => b)).resolves.toBe(
       false
     )
     expect(setBotGoogle).toHaveBeenCalledWith(bot, true, {
-      accounts: ['me@work.com', 'me@gmail.com'],
+      accounts: ['me@work.com', 'me@mail.example.com'],
       basedOn: { on: true, accounts: ['me@work.com'] }
     })
     expect(toastError).toHaveBeenCalledTimes(1)
@@ -76,10 +76,10 @@ describe('giving an agent an account signed in for it', () => {
   it('turns Google on with only that account for an agent without it', async () => {
     const turnOn = vi.fn(async () => true)
     const off = { ...bot, google: false, googleAccounts: undefined }
-    await expect(giveBotGoogleAccount(off, 'me@gmail.com', turnOn, async (b) => b)).resolves.toBe(
+    await expect(giveBotGoogleAccount(off, 'me@mail.example.com', turnOn, async (b) => b)).resolves.toBe(
       true
     )
-    expect(turnOn).toHaveBeenCalledWith(off, ['me@gmail.com'], { on: false })
+    expect(turnOn).toHaveBeenCalledWith(off, ['me@mail.example.com'], { on: false })
     expect(setBotGoogle).not.toHaveBeenCalled()
   })
 })
@@ -126,11 +126,11 @@ describe('turning Google on for an agent', () => {
     })
     const bot = { id: 'scout', name: 'Scout', hostId: 'local' as const, members: [] }
     await act(async () => {
-      await expect(result.current(bot, ['me@gmail.com'], { on: false })).resolves.toBe(true)
+      await expect(result.current(bot, ['me@mail.example.com'], { on: false })).resolves.toBe(true)
     })
     // What the caller read goes along, so a change made while confirming is refused.
     expect(setBotGoogle).toHaveBeenCalledWith(bot, true, {
-      accounts: ['me@gmail.com'],
+      accounts: ['me@mail.example.com'],
       confirmedAskers: [],
       basedOn: { on: false }
     })

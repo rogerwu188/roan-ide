@@ -6,7 +6,7 @@ import { MessageMarkdown, RoanTaskProcess, useProcess } from './RoanTaskProcess'
 import type { TaskFeed } from './use-task-events'
 import { serverText } from './server-text'
 import { useTranslate } from '@/i18n/use-translate'
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isRunning } from './task-progress'
 import { RoanTaskOutputs } from './RoanTaskOutputs'
 import { authorized } from './roan-chat-scope'
@@ -17,6 +17,7 @@ import { isTransferUrl } from '../../../../shared/roan/transfer-url'
 import { getRoanAuthState } from './roan-auth-state'
 import { additionStatus, mergeAdditions } from './project-chat-additions'
 import { loadParents, type Scope } from './project-chat'
+import { withoutWorkspaceFiles } from '../../../../shared/roan/workspace-result'
 
 function field(value: unknown, key: string): string {
   if (!value || typeof value !== 'object') {
@@ -133,14 +134,17 @@ function TaskMore({ task }: { task: RoanTaskDetail }) {
 }
 
 export function Turn({
-  task,
+  task: record,
   scope,
   events,
   feed,
   onReadEarlier,
-  recovery
+  recovery,
+  note
 }: {
   recovery?: React.ReactNode
+  /** Shown under the reply. */
+  note?: React.ReactNode
   task: RoanTaskDetail
   scope: Scope
   events?: RoanTaskEvent[]
@@ -149,6 +153,11 @@ export function Turn({
 }): React.JSX.Element {
   const t = useTranslate()
 
+  // A chat tab writes the code to the folder itself, so the bundles aren't files to download.
+  const task = useMemo(
+    () => (scope.inTab ? withoutWorkspaceFiles(record) : record),
+    [record, scope.inTab]
+  )
   const outputs = <RoanTaskOutputs task={task} scope={scope} />
   const result = task.result
   const answer =
@@ -205,6 +214,7 @@ export function Turn({
       {messages}
       {answer && (!adopted || task.finishing) && <MessageMarkdown text={answer} />}
       {!isRunning(task) && outputs}
+      {note}
       <TaskMore task={task} />
     </article>
   )
@@ -216,9 +226,11 @@ export function Transcript({
   events,
   feed,
   single = false,
-  recovery
+  recovery,
+  note
 }: {
   recovery?: React.ReactNode
+  note?: (task: RoanTaskDetail, latest: boolean) => React.ReactNode
   task: RoanTaskDetail
   scope: Scope
   events: RoanTaskEvent[]
@@ -315,7 +327,7 @@ export function Transcript({
           </div>
         )}
         {parents.map((parent) => (
-          <Turn key={parent.id} task={parent} scope={scope} />
+          <Turn key={parent.id} task={parent} scope={scope} note={note?.(parent, false)} />
         ))}
         <Turn
           key={id}
@@ -324,6 +336,7 @@ export function Transcript({
           events={events}
           feed={feed}
           recovery={recovery}
+          note={note?.(task, true)}
           onReadEarlier={() => {
             follow.current = false
             setAway(true)

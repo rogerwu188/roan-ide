@@ -1,0 +1,31 @@
+import { expect, it } from 'vitest'
+import { currentLiveWait, stopLiveWait, trackLiveWait } from './live-wait'
+
+it('a late stop or exit can never affect the next wait in the same chat', () => {
+  const sent: string[] = []
+  const first = trackLiveWait('a', (line) => sent.push(line))
+  const second = trackLiveWait('b', (line) => sent.push(line))
+  expect(first.capture('worker output', false)).toBe(false)
+  first.capture(`${first.prefix}queue:position 2`, false)
+  second.capture(`${second.prefix}other:starting`, false)
+  expect(currentLiveWait('a')).toEqual({ id: 'queue', reason: 'position 2' })
+  first.capture(`${first.prefix}queue:position 1`, false)
+  expect(currentLiveWait('a')?.reason).toBe('position 1')
+  first.capture(`${first.prefix}:`, false)
+  expect(currentLiveWait('a')).toBeNull()
+  stopLiveWait('a', 'queue')
+  first.capture(`${first.prefix}move:resuming`, false)
+  stopLiveWait('a', 'queue')
+  expect(sent).toEqual([])
+  stopLiveWait('a', 'move')
+  expect(sent).toEqual([`${first.prefix}move\n`])
+  const next = trackLiveWait('a', (line) => sent.push(line))
+  next.capture(`${next.prefix}new:starting`, false)
+  first.capture(`${first.prefix}:`, false)
+  first.dispose()
+  expect(currentLiveWait('a')?.id).toBe('new')
+  expect(currentLiveWait('b')?.id).toBe('other')
+  next.dispose()
+  second.dispose()
+  expect(currentLiveWait('a')).toBeNull()
+})

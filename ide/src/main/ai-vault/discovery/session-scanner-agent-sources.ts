@@ -124,6 +124,7 @@ export const AI_VAULT_AGENT_SOURCES: AiVaultAgentSourceTable = {
       // Linked roots keep their first spelling, so it must be the home listing prefers.
       return uniqueCodexSessionsDirs([
         options.codexSessionsDir ?? codexHomeSessionsDir(),
+        ...(options.codexSessionsDir ? [] : [join(defaultHome, 'sessions')]),
         ...wslHomeSessionDirs('codex', wslHomeDirs),
         ...(options.additionalCodexSessionsDirs ?? [])
       ]).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0))

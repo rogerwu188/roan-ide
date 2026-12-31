@@ -58,7 +58,7 @@ def make_lab(tmp_path, monkeypatch, film_size):
     origin, seed, co = tmp_path / "origin.git", tmp_path / "seed", tmp_path / "agent-runtime"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
     git(origin, "config", "uploadpack.allowFilter", "true")
-    subprocess.run(["git", "init", "-q", "-b", "ar-release", str(seed)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "release", str(seed)], check=True)
     git(seed, "remote", "add", "origin", origin.as_uri())
     for part in ("worker", "adapters", "common", "deploy", "server"):
         (seed / part).mkdir()
@@ -71,11 +71,11 @@ def make_lab(tmp_path, monkeypatch, film_size):
         git(seed, "add", "-A")
         git(seed, "commit", "-qm", text)
         if push:
-            git(seed, "push", "-q", "origin", "ar-release")
+            git(seed, "push", "-q", "origin", "release")
         return git(seed, "rev-parse", "HEAD")
 
     v = [release("v1"), release("v2")]
-    git(tmp_path, "clone", "-q", "-b", "ar-release", origin.as_uri(), str(co))
+    git(tmp_path, "clone", "-q", "-b", "release", origin.as_uri(), str(co))
     git(co, "config", "user.name", "t")
     git(co, "config", "user.email", "t@example.invalid")
     git(seed, "checkout", "-q", "-b", "media")
@@ -89,7 +89,7 @@ def make_lab(tmp_path, monkeypatch, film_size):
     git(seed, "tag", "old-tag", "HEAD~1")
     git(seed, "push", "-q", "origin", "old-tag")
     git(co, "fetch", "-q", "--tags")
-    git(seed, "checkout", "-q", "ar-release")
+    git(seed, "checkout", "-q", "release")
     return SimpleNamespace(origin=origin, seed=seed, co=co, v=v, media=media, release=release, tmp=tmp_path)
 
 
@@ -128,7 +128,7 @@ def test_only_the_needed_commits_stay_and_the_next_upgrade_works(media_lab):
     git(co, "fsck", "--strict")
     git(co, "gc", "-q", "--prune=now")
     assert git(co, "config", "--get-all", "remote.origin.fetch") == \
-        "+refs/heads/ar-release:refs/remotes/origin/ar-release"
+        "+refs/heads/release:refs/remotes/origin/release"
     dropped = (co / ".git" / repo_slim.DROPPED).read_text()
     assert f"{lab.media} refs/remotes/origin/media" in dropped and "refs/tags/old-tag" in dropped
 
@@ -143,7 +143,7 @@ def test_only_the_needed_commits_stay_and_the_next_upgrade_works(media_lab):
 
 def test_upgrade_fetches_one_commit_without_tags_or_branches(lab):
     co = lab.tmp / "fresh"
-    git(lab.tmp, "clone", "-q", "--depth=1", "-b", "ar-release", lab.origin.as_uri(), str(co))
+    git(lab.tmp, "clone", "-q", "--depth=1", "-b", "release", lab.origin.as_uri(), str(co))
     lab.release("v3", push=False)
     middle = git(lab.seed, "rev-parse", "HEAD")
     git(lab.seed, "tag", "v3-tag")
@@ -211,7 +211,7 @@ def test_work_that_is_nowhere_else_and_other_work_trees_survive(media_lab):
     mine = git(co, "rev-parse", "HEAD")
     (co / "mine.txt").write_text("stashed\n")
     git(co, "stash", "-q")
-    git(co, "checkout", "-q", "ar-release")
+    git(co, "checkout", "-q", "release")
     watcher, engine = lab.tmp / "site-ops", lab.tmp / "engine"
     git(co, "worktree", "add", "-q", "--detach", str(watcher), lab.v[0])
     git(co, "worktree", "add", "-q", "--no-checkout", "--detach", str(engine), "origin/media~2")
@@ -235,7 +235,7 @@ def test_work_that_is_nowhere_else_and_other_work_trees_survive(media_lab):
     assert git(co, "show", f"{mine}:mine.txt") == "never pushed" and git(co, "rev-parse", "mine") == mine
     assert git(co, "show", "stash@{0}:mine.txt") == "stashed"
     assert git(watcher, "show", ":server/f.py") == "staged only here"
-    assert git(watcher, "log", "--format=%H", "origin/ar-release").split() == lab.v[::-1]   # the watcher's history
+    assert git(watcher, "log", "--format=%H", "origin/release").split() == lab.v[::-1]   # the watcher's history
     assert not has(co, git(engine, "rev-parse", "HEAD:film.bin"))
     git(engine, "read-tree", "--reset", "-u", "HEAD")
     assert len(subprocess.run(["git", "-C", str(engine), "show", "HEAD:film.bin"], capture_output=True,
@@ -353,7 +353,7 @@ def test_exclusive_repository_keeps_the_commits_and_expires_reflogs(lab):
     co = lab.co
     git(co, "commit", "-q", "--allow-empty", "-m", "base of mine")
     lost = amended(co, "mine.txt")
-    git(co, "reset", "-q", "--hard", "origin/ar-release")
+    git(co, "reset", "-q", "--hard", "origin/release")
     assert len(reflog(co)) > 3
     repo_slim.slim(co, MIB)
     assert reflog(co) == [] and git(co, "show", f"{lost}:mine.txt") == "mine.txt" * 50
@@ -378,12 +378,12 @@ def fetches(co):
     return git(co, "config", "--get-all", "remote.origin.fetch").splitlines()
 
 
-def branch(lab, name, start="ar-release"):
+def branch(lab, name, start="release"):
     """A branch of origin with one commit of its own."""
     git(lab.seed, "checkout", "-q", "-B", "tmp", start)
     git(lab.seed, "commit", "-q", "--allow-empty", "-m", name)
     git(lab.seed, "push", "-q", "origin", f"tmp:refs/heads/{name}")
-    git(lab.seed, "checkout", "-q", "ar-release")
+    git(lab.seed, "checkout", "-q", "release")
     return git(lab.seed, "rev-parse", "tmp")
 
 
@@ -441,7 +441,7 @@ def test_upstreams_and_branches_somebody_named_stay_and_every_setting_has_its_re
     git(lab.seed, "push", "-q", "origin", ":refs/heads/gone")
     repo_slim.slim(co, MIB)
     refs = git(co, "for-each-ref", "--format=%(refname)", "refs/remotes").splitlines()
-    assert refs == [f"refs/remotes/origin/{b}" for b in ("ar-release", "by-hand", "gone", "up")]
+    assert refs == [f"refs/remotes/origin/{b}" for b in ("release", "by-hand", "gone", "up")]
     assert sorted(x.split(":")[1].rstrip("*") for x in fetches(co)) == [r for r in refs if not r.endswith("/gone")]
     git(co, "fetch", "-q", "origin")
     repo_slim.MIN_GAIN, gain = -1, repo_slim.MIN_GAIN                 # and a second round takes none of them away

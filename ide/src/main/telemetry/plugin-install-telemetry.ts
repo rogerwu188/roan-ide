@@ -4,11 +4,14 @@
  */
 import { COMMUNITY_MARKETPLACE_GIT_SOURCE } from '../../shared/plugins/catalog/plugin-install-link'
 import {
+  isSiteCatalog,
+  siteCatalogSource,
   isOfficialMarketplaceGitSource,
   isSameGitRepository
 } from '../../shared/plugins/catalog/plugin-marketplace'
 import type { EventProps } from '../../shared/telemetry/telemetry-event-classification'
-import { track } from './client'
+import { telemetrySettings, track } from './client'
+import { resolveConsent } from './consent'
 
 export type PluginInstallTelemetryProps = EventProps<'plugin_installed'>
 export type PluginInstallTrigger = PluginInstallTelemetryProps['trigger']
@@ -38,10 +41,30 @@ export function trackPluginInstalled(
   input: Omit<PluginInstallTelemetryProps, 'catalog'> & { marketplaceUrl: string }
 ): void {
   const { marketplaceUrl, ...rest } = input
+  if (isSiteCatalog(marketplaceUrl)) {
+    void reportSiteInstall(marketplaceUrl, rest.plugin_key).catch(() => undefined)
+    return
+  }
   const catalog = pluginTelemetryCatalog(marketplaceUrl)
   if (catalog) {
     safeTrack(() => track('plugin_installed', { ...rest, catalog }))
   }
+}
+
+async function reportSiteInstall(marketplaceUrl: string, pluginKey: string): Promise<void> {
+  const telemetry = telemetrySettings()
+  if (!telemetry?.optedIn || resolveConsent({ telemetry }).effective !== 'enabled') return
+  const { siteAccount, siteUrl } = await import('../roan/site-account')
+  const account = await siteAccount()
+  if (!account || !account.current() || siteCatalogSource(account.baseUrl).url !== marketplaceUrl)
+    return
+  await fetch(siteUrl(account.baseUrl, '/v1/plugins/installs'), {
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(5000),
+    headers: { Authorization: 'Bearer ' + account.key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pluginKey })
+  })
 }
 
 function safeTrack(emit: () => void): void {

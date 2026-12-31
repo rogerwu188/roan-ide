@@ -6,7 +6,7 @@ import re
 from fastapi import HTTPException
 
 from common import push_policy
-from common.dispatch_tools import FEATURE, PREFIX, TOKEN, TOOLS
+from common.dispatch_tools import CONTROLLER, FEATURE, PREFIX, TOKEN, TOOLS
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS dispatch_grants(
@@ -97,17 +97,20 @@ def principal(s, t):
 def active(s, tid, lease, digest=None):
     row = s.db.one("""SELECT t.id, t.worker_id, t.project, t.submitter, t.submitter_email,
         t.submitter_member_id, t.client_key_id, t.dispatch_parent, t.allow_dispatch_tools,
-        g.digest, w.status worker_status, w.last_heartbeat_at beat
+        t.controller_job, g.digest, w.status worker_status, w.last_heartbeat_at beat
         FROM dispatch_grants g JOIN tasks t ON g.task_id=t.id JOIN workers w ON g.worker=w.id
         WHERE t.id=? AND g.lease=? AND t.worker_id=g.worker AND g.project=coalesce(t.project,'default')
-          AND t.status='running' AND t.lease_expires_at>? AND t.adapter IN ('codex','claude_code')
+          AND t.status='running' AND t.lease_expires_at>? AND (t.adapter IN ('codex','claude_code') OR (t.controller_job AND t.adapter='gemini'))
           AND NOT EXISTS (SELECT 1 FROM task_finishing f WHERE f.task_id=t.id AND f.leased_at=t.leased_at
                            AND f.attempt=t.attempt)""", tid, lease, s.now())
     if (not row or row["worker_status"] == "offline" or (row["beat"] or "") < s.now(-s.WORKER_ONLINE_SECONDS)
             or s.worker_token_kind(row["worker_id"]) == "revoked"
             or (digest is not None and row["digest"] != digest)):
         reject("DISPATCH_EXPIRED", "执行租约已失效。", 401)
-    return principal(s, row)
+    user = principal(s, row)
+    if row["controller_job"]:
+        user["auto_controller"] = True
+    return user
 
 
 def issue(s, tid, body):
@@ -121,6 +124,10 @@ def issue(s, tid, body):
         active(s, tid, body.lease)
         token = PREFIX + secrets.token_urlsafe(32)
         s.db.run("UPDATE dispatch_grants SET digest=? WHERE task_id=? AND lease=?", s.token_hash(token), tid, body.lease)
+        if t.get("controller_job"):
+            # Bind the seat and issue its lease capability atomically. No general tool window.
+            packet = s.controller_watch.begin(s, authenticate(s, token), t)
+            return {"token": token, "controller": packet}
         return {"token": token}
 
 
@@ -165,7 +172,7 @@ def audit(s, user, name, result):
 
 def branches(p):
     if p.get("inbox_branches") is None:
-        return ["pm-inbox"] if p["name"] in ("multiagent", "sampleproject") else []
+        return ["project-inbox"] if p["name"] in ("multiagent", "sampleproject") else []
     return json.loads(p["inbox_branches"])
 
 

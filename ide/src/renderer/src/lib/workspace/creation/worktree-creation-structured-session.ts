@@ -1,5 +1,8 @@
+import { rememberEmptyWorktreeChat } from '@/components/native-chat/session/structured/read/structured-agent-session-read-owner-registry'
 import { useAppStore } from '@/store/index'
 import { translate } from '@/i18n/i18n'
+import { getRoanAuthState } from '@/components/roan/roan-auth-state'
+import { canRunRoanNative } from '../../../../../shared/roan/execution-policy'
 import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
 import type { ActivateAndRevealResult } from '@/lib/workspace/activation/worktree-activation-outcome'
 import { adoptAgentSessionLaunchVerdict } from '@/lib/agent-session/launch/routing/agent-session-launch-plan'
@@ -145,7 +148,12 @@ export async function launchStructuredWorktreeSession(
             )
         }
       : {}),
-    ...(request.promptDelivery ? { promptDelivery: request.promptDelivery } : {})
+    // With no agent on this computer, the first message stays in the composer for the compute pool.
+    ...(!canRunRoanNative(getRoanAuthState().status)
+      ? { promptDelivery: 'draft' as const }
+      : request.promptDelivery
+        ? { promptDelivery: request.promptDelivery }
+        : {})
   })
   let layoutRefused = false
   const abandoned = new AbortController()
@@ -202,6 +210,12 @@ export async function launchStructuredWorktreeSession(
       beforeOpen: () => !abandoned.signal.aborted && !isCancelled(),
       onTabOpenSettled: (tabId, reason) => {
         layoutRefused = reason === 'layout-refused'
+        if (tabId && !plan.prompt?.trim() && !needsChat()) {
+          const tab = useAppStore.getState().getTab(tabId)
+          if (tab?.contentType === 'agent-session') {
+            rememberEmptyWorktreeChat(tab.entityId)
+          }
+        }
         void handOffDraft(tabId).then(
           () => tabOpen.resolve(tabId),
           (error: unknown) => {
