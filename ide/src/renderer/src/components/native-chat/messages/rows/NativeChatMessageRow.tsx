@@ -1,3 +1,4 @@
+import { QuotaNotice, isQuotaFailure } from '@/components/roan/PoolQuota'
 import { memo, useRef } from 'react'
 import type { AgentSessionAccountKind } from '../../../../../../shared/agent-session/failures/agent-session-availability'
 import type { AgentType } from '../../../../../../shared/agent-status/contracts/agent-status-types'
@@ -170,6 +171,15 @@ function MessageRowContent(props: MessageRowProps): React.JSX.Element | null {
   // Return after all hooks to preserve hook order when content disappears.
   if (run === undefined && !rowHasContent(content) && !isNativeChatRoanCard(message)) {
     return null
+  }
+
+  const refusal = isSystem && message.blocks.find(isQuotaFailure)
+  if (refusal && refusal.type === 'text' && refusal.failure?.detail) {
+    return (
+      <div ref={rowRef} data-native-chat-message-id={message.id}>
+        <QuotaNotice message={refusal.failure.detail.text} />
+      </div>
+    )
   }
 
   if (message.automationSaved?.automation.once) {

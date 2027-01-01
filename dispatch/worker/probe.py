@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Optional
 
 from common import check_text, config, trust
-from common.executors import CLOUD_PLATFORMS
+from common.executors import CLOUD_PLATFORMS, PROBE_AUTH, PROBE_EXIT, PROBE_MISSING, WAIT_TIMEOUT
 from worker import probe_process
 
 PROBE_TIMEOUT = 40
@@ -305,7 +305,8 @@ def account_info(adapter: str, api_key_source: Optional[str] = None) -> dict:
     out: dict = {}
     if adapter == "claude_code":
         try:
-            conf = json.loads((Path.home() / ".claude" / "settings.json").read_text())
+            home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+            conf = json.loads((home / "settings.json").read_text())
         except (OSError, ValueError):
             conf = {}
         settings = conf.get("env") if isinstance(conf, dict) else None
@@ -336,6 +337,49 @@ def account_info(adapter: str, api_key_source: Optional[str] = None) -> dict:
     if out:
         out["exec_mode"] = "cli"
     return out
+
+
+class CloudLoginRequired(Exception):
+    def __init__(self, adapter):
+        super().__init__(f"No active local subscription login for {adapter} on this cloud worker")
+
+
+def cloud_report_ready(worker, adapter):
+    report = getattr(worker, "last_probe", {}).get(adapter) or {}
+    return (report.get("health") == "ok" and report.get("account_type") == "subscription"
+            and not report.get("base_host"))
+
+
+async def cloud_ready(worker, adapter):
+    return cloud_report_ready(worker, adapter) and await asyncio.to_thread(cloud_login, adapter)
+
+
+def cloud_login(adapter: str) -> bool:
+    """Check the Linux CLI's own login again at handoff. Never fall back to a key or a relay."""
+    try:
+        if adapter == "codex":
+            home = codex_home()
+            settings = home / "config.toml"
+            conf = codex_config(settings.read_text()) if settings.exists() else {}
+            if (conf.get("model_provider") not in (None, "openai") or conf.get("openai_base_url")
+                    or "openai" in conf.get("providers", {}) or os.environ.get("OPENAI_BASE_URL")
+                    or os.environ.get("OPENAI_API_KEY") or os.environ.get("CODEX_API_KEY")):
+                return False
+            auth = json.loads((home / "auth.json").read_text())
+            token = (auth.get("tokens") or {}).get("access_token")
+            if auth.get("OPENAI_API_KEY") or auth.get("auth_mode") not in (None, "chatgpt"):
+                return False
+        elif adapter == "claude_code":
+            if account_info(adapter) or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+                return False
+            home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+            auth = json.loads((home / ".credentials.json").read_text())
+            token = (auth.get("claudeAiOauth") or {}).get("accessToken")
+        else:
+            return False
+        return isinstance(token, str) and bool(token.strip())
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
 
 
 def command(adapter: str, workdir: str = ".") -> Optional[list]:
@@ -437,12 +481,12 @@ def classify(adapter: str, lines: list, stderr: str, code: Optional[int]) -> dic
         return {**out, "health": "model", "health_reason": "模型不可用" + (f"：{name}" if name else "") +
                 "（检查该执行器的模型配置）"}
     if AUTH_RE.search(blob):
-        return {**out, "health": "auth", "health_reason": "未登录或登录已失效"}
+        return {**out, "health": "auth", "health_reason": PROBE_AUTH}
     miss = MISSING_RE.search(stderr or "")
     if miss or code == 127:
-        return {"health": "missing", "health_reason": "找不到命令 " + ((miss.group(1) or miss.group(2)) if miss else "")}
+        return {"health": "missing", "health_reason": PROBE_MISSING.format((miss.group(1) or miss.group(2)) if miss else "")}
     line = next((s.strip() for s in reversed((stderr or "").splitlines() + texts) if s.strip()), "")
-    out |= {"health": "error", "health_reason": private(line, check_text.SHORT) or f"退出码 {code}"}
+    out |= {"health": "error", "health_reason": private(line, check_text.SHORT) or PROBE_EXIT.format(code)}
     if detail := private(check_text.best(adapter, said + (stderr or "").splitlines())):
         out["health_detail"] = detail
     return out
@@ -496,7 +540,7 @@ async def _probe_once(adapter: str, model=None) -> Optional[dict]:
     if result and result.get("health") == "timeout":
         result.pop("volume", None)
         if result.pop("output_seen", False):
-            return {"health": "error", "health_reason": "自检已启动，等待结果超时"}
+            return {"health": "error", "health_reason": WAIT_TIMEOUT}
     return result
 
 
@@ -521,7 +565,7 @@ async def _run_cli(adapter, model, timeout, deadline):
                 *cmd, cwd=work, env=agent_env(), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE, limit=4 * 1024 * 1024)
         except FileNotFoundError:
-            return {"health": "missing", "health_reason": f"找不到命令 {os.path.basename(cmd[0])}"}
+            return {"health": "missing", "health_reason": PROBE_MISSING.format(os.path.basename(cmd[0]))}
         output_seen = False
 
         async def read(stream):

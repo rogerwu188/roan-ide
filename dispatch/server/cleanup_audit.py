@@ -3,7 +3,7 @@ import json
 import re
 from collections import defaultdict
 
-from common import dedicated
+from common import cleanup_text, dedicated
 
 UID = re.compile(r"[a-f0-9]{32}")
 TASK = re.compile(r"(?:^|/)(t_[a-f0-9]{16})(?:-retry-[0-9]+)?(?:/|$)")
@@ -44,6 +44,8 @@ def checked(raw, labels):
         row["path"] = "[已隐藏]"
     reason = raw["reason"]
     row["reason"] = REASONS.get(reason) or labels.get(reason) or (reason if reason in WORDS else "需要进一步确认")
+    if reason == "directory_open" and cleanup_text.valid_program(raw.get("program")):
+        row["reason"] = cleanup_text.open_by(raw["program"])
     row["locations"] = []
     if row["scope"] == "dedicated":
         receipt = raw.get("receipt")

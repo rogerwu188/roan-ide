@@ -1,3 +1,4 @@
+import { liveQuotaFailure } from '../../../roan/live/live-quota'
 // Only queued work or provider operations start children. Run waits outside serialization;
 // fence each state commit so concurrent sends remain immediately acceptable.
 
@@ -264,6 +265,10 @@ export function structuredAgentSessionStartRefused(
   error: unknown,
   { aborted, expired }: { aborted: boolean; expired: boolean }
 ): StructuredAgentSessionResumeOutcome {
+  const quota = liveQuotaFailure(error)
+  if (quota && !aborted && !expired) {
+    return { ok: false, refusal, failure: quota, retry: false }
+  }
   const diagnostic = startFailureDiagnosticOf(error)
   const argumentProblem = argumentProblemOf(error)
   const failure =

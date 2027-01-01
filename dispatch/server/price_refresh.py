@@ -5,7 +5,7 @@ import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
-from server import token_usage, usage_costs, usage_maintenance, usage_owners
+from server import background, token_usage, usage_costs, usage_maintenance, usage_owners
 
 # First try at startup/midnight. Only unobserved sources are fetched on retries.
 BACKOFF = (60, 300, 1800, 7200, 21600)
@@ -20,13 +20,17 @@ def catalog(conn, day):
         return prices.catalog(conn, day, exhausted=bool(row and row[0] > len(BACKOFF)))
 
 
-def refresh_once(conn, day):
+def refresh_once(conn, day, stop=None):
     prices = usage_costs.official_prices
     if prices is None:
         return
     prices.init_prices(conn)
+    # The legacy single-source provider has no cancellable batch.
+    options = {"stop": stop} if stop is not None and hasattr(prices, "rechecks_due") else {}
     if hasattr(prices, "rechecks_due") and prices.rechecks_due(conn, day):
-        prices.refresh_prices(conn, day, recheck_only=True)
+        prices.refresh_prices(conn, day, recheck_only=True, **options)
+    if stop is not None and stop.is_set():
+        return
     # The legacy day flag was written BEFORE the fetch. Trust snapshots instead.
     live = catalog(conn, day)
     if live and live["status"] == "ready":
@@ -45,7 +49,7 @@ def refresh_once(conn, day):
     conn.commit()
     if claimed:
         try:
-            prices.refresh_prices(conn, day)
+            prices.refresh_prices(conn, day, **options)
             conn.commit()
             if not live or catalog(conn, day)["status"] == "ready":
                 conn.execute("INSERT OR IGNORE INTO usage_refresh_days(day) VALUES(?)", (day,))
@@ -405,13 +409,16 @@ def backfill(conn, stop, *, until=None, day=None):
 
 
 def _run(path, stop):
+    background.lower_priority()
     reviewed_day = None
     while not stop.is_set():
         today = datetime.now(timezone.utc).date()
         try:
             with usage_maintenance.connection(path) as conn:
                 prices = usage_costs.official_prices
-                retry = refresh_once(conn, today.isoformat())
+                retry = refresh_once(conn, today.isoformat(), stop)
+                if stop.is_set():
+                    return
                 # Search for absent legacy projections on startup and daily.
                 # Same-day feed retries need only the indexed outstanding rows.
                 if reviewed_day != today:
@@ -454,8 +461,25 @@ def _run(path, stop):
             poll_at = time.monotonic() + 5
 
 
+class Refresh(threading.Event):
+    """Stop signal for maintenance, owning the one thread that can be inside OpenSSL."""
+    thread = None
+
+    def set(self):
+        super().set()
+        wake = getattr(usage_costs.official_prices, "recheck_requested", None)
+        if wake is not None:
+            wake.set()
+
+
 def start(path):
-    stop = threading.Event()
+    stop = Refresh()
     if path and path != ":memory:":  # a private in-memory DB is not shared across connections
-        threading.Thread(target=_run, args=(path, stop), name="official-prices", daemon=True).start()
+        stop.thread = threading.Thread(target=_run, args=(path, stop), name="official-prices", daemon=True)
+        stop.thread.start()
     return stop
+
+
+def finish(stop):
+    if isinstance(stop, Refresh) and stop.thread is not None:
+        stop.thread.join()

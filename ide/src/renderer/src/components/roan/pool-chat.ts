@@ -151,7 +151,7 @@ export async function sendToPool(input: PoolSend): Promise<string | null> {
   if (getPoolChat(scope).sending) {
     return translate('roan.sending548', 'Sending…')
   }
-  update(scope, { sending: true })
+  update(scope, { sending: true, quotaRefusal: undefined })
   try {
     return await deliver(input)
   } catch {
@@ -270,7 +270,10 @@ async function deliver({ scope, local, adapter, handoff }: PoolSend): Promise<st
     } else {
       unconfirmed.delete(key)
     }
-    const { error, blockedTurn } = draft.snapshot()
+    const { error, blockedTurn, quotaRefusal } = draft.snapshot()
+    if (quotaRefusal && current()) {
+      update(scope, { quotaRefusal })
+    }
     if (blockedTurn) {
       update(scope, { closed: true })
     }

@@ -1,3 +1,4 @@
+import { liveChatSite, onChatSite } from './live/live-site'
 import { registerProjectHandlers } from './roan-project-ipc'
 import { currentLiveWait, onLiveWaitChanged, stopLiveWait } from './live/live-wait'
 import { translateMain } from '../i18n/main-translate'
@@ -28,9 +29,11 @@ import {
   getTaskEvents,
   listEvents,
   listWorkers,
+  readPool,
   listModels,
   cancelTask
 } from './roan-client'
+import { getMemberQuota } from './member-quota'
 import { installRoanSiteProvider } from './roan-service-site'
 import { loadRoanKey } from './roan-keychain'
 import { readAccountSettings } from './roan-settings'
@@ -52,6 +55,14 @@ export function registerRoanIpcHandlers(): void {
     current: () => readAccountSettings(),
     credential: (origin) => loadRoanKey(origin)
   })
+  ipcMain.handle('roan:chatSite', (_event, id: string, providerId?: string) =>
+    liveChatSite(id, providerId)
+  )
+  onChatSite((id, site) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('roan:chatSiteChanged', id, site)
+    }
+  })
   registerTaskStreams()
   registerProjectHandlers()
   registerAccountHandlers()
@@ -66,6 +77,9 @@ export function registerRoanIpcHandlers(): void {
       }
     }
   })
+  ipcMain.handle('roan:getMemberQuota', (_event, owner: string, afterTurn?: boolean) =>
+    getMemberQuota(owner, afterTurn === true)
+  )
   ipcMain.handle('roan:getPoolChatSupport', async () => {
     const { liveAccess } = await import('./live/live-client')
     return (await liveAccess()).support()
@@ -182,7 +196,8 @@ export function registerRoanIpcHandlers(): void {
     }
   )
 
-  ipcMain.handle('roan:listWorkers', async () => {
+  ipcMain.handle('roan:listWorkers', async (_event, view?: 'pool') => {
+    if (view === 'pool') return readPool()
     const res = await listWorkers()
     if (!res.ok) {
       return { ok: false, errorCode: res.errorCode, errorMsg: res.errorMsg }

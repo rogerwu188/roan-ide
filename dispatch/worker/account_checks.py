@@ -4,7 +4,7 @@ import re
 import time
 
 from adapters.gemini import GeminiAdapter, task_settings
-from common import config
+from common import config, machine
 from worker import gemini, openai_entry as entry, probe
 
 FEATURE = "account_test_v1"
@@ -116,6 +116,9 @@ async def run(worker, job):
     result = dict(worker_id=worker.worker_id, id=job["id"])
     try:
         if adapter not in worker.adapters or model and not MODEL.fullmatch(model):
+            code = "disabled"
+        elif machine.is_cloud_host(getattr(worker, "host", None)) and (
+                adapter not in machine.CLOUD_ADAPTERS or not await asyncio.to_thread(probe.cloud_login, adapter)):
             code = "disabled"
         else:
             work = (check_gemini(activity, result) if adapter == "gemini"

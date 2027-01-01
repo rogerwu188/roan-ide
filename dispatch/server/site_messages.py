@@ -38,6 +38,8 @@ class Reports:
         # even from the local administrator's audit view.
         data = json.loads(body)
         op = data["op"]
+        if op == wire.HOSTS:
+            return
         if op == wire.IDE_MEMBERS:
             data = dict(op=op)  # no membership fingerprints in the activity log
         elif op == wire.EVENTS:

@@ -106,6 +106,54 @@ def test_zero_byte_git_does_not_block_uv(tmp_path, monkeypatch):
     assert not uv.exists(), (policy.reasons, policy.notes)
 
 
+def test_shared_worker_only_reclaims_idle_local_uv_cache_under_pressure(root, tmp_path, monkeypatch):
+    from worker import deps, homecache, main
+
+    home = tmp_path / "home"
+    (home / ".cache").mkdir(parents=True)
+    original = home / ".cache/uv"
+    original.symlink_to(tmp_path / "missing/uv")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(home / ".cache"))
+    monkeypatch.delenv("UV_CACHE_DIR", raising=False)
+    uv = deps.uv_cache(root)
+    assert uv == root / ".cache/uv"
+    (uv / "sdists-v11").mkdir()
+    (uv / "sdists-v11/.git").touch()
+    other = uv.parent / "other"
+    other.touch()
+    paths = {item["name"]: item["paths"] for item in homecache.items(root, home)}
+    assert paths["uv 缓存"] == [uv] and paths["工作目录其他"] == [other]
+
+    Usage = namedtuple("Usage", "free")
+    free = cleanup.disk_goal.MIN_FREE
+    monkeypatch.setattr(cleanup.shutil, "disk_usage", lambda _: Usage(free))
+    assert cleanup.caches(root, home) == 0 and uv.exists()
+    free -= 1
+    busy = Policy(root)
+    busy.in_use.add(uv)
+    assert cleanup.caches(root, home, busy) == 0 and uv.exists()
+    preview = Policy(root, dry_run=True)
+    assert cleanup.caches(root, home, preview) == 1 and preview.planned == [uv] and uv.exists()
+    worker = main.Worker.__new__(main.Worker)
+    worker.work_root, worker.tasks_only = root, True
+    worker.cleanup_tasks = lambda: asyncio.sleep(0, [])
+    removed, _ = asyncio.run(worker.regular_sweep(Policy(root), home))
+    assert removed == 1 and not uv.exists()
+    assert original.readlink() == tmp_path / "missing/uv" and other.exists()
+
+
+@pytest.mark.parametrize("component", [".cache", ".cache/uv"])
+def test_worker_cache_sweep_does_not_follow_links(root, tmp_path, monkeypatch, component):
+    linked = root / component
+    linked.parent.mkdir(exist_ok=True)
+    outside = tmp_path / "external"
+    (outside / "uv").mkdir(parents=True)
+    linked.symlink_to(outside)
+    monkeypatch.setattr(cleanup.shutil, "disk_usage", lambda _: namedtuple("Usage", "free")(1))
+    assert cleanup.caches(root) == 0
+    assert linked.is_symlink() and (outside / "uv").exists()
+
+
 def test_hard_linked_pack_survives_in_main_repo(root, tmp_path):
     main = tmp_path / "agent-runtime/.git/objects/pack"
     main.mkdir(parents=True)

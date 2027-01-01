@@ -1,3 +1,5 @@
+import { rememberPoolDraft } from '../../host-access/use-live-quota-return'
+import { getStructuredAgentSessionPendingSends } from '../../session/structured/delivery/structured-agent-session-pending-sends'
 import { openNativeChatAccountUsageModal } from '@/components/native-chat/usage/native-chat-account-usage-modal'
 import { useNativeChatMcpTray } from '@/components/native-chat/mcp/use-native-chat-mcp-tray'
 import { useStructuredAgentSessionHostCapabilityState } from '@/runtime/native-chat/host-capabilities/structured-agent-session-host-capability'
@@ -183,7 +185,13 @@ export function useNativeChatStructuredComposerTransport(args: {
           onError(nativeChatSessionAttachmentNotReadyNotice(props.agent, true))
           return false
         }
-        return sendThroughLaunch(text, requiresSession, () =>
+        // Both an opening prompt and a normal send reserve a slot synchronously.
+        // The opening prompt bypasses controller.send and its onCreated callback.
+        const track = props.target.kind === 'local' && !request[0]?.callerKeepsText
+        const last = () =>
+          getStructuredAgentSessionPendingSends(props.sessionId).at(-1)?.clientMessageId
+        const previous = track ? last() : undefined
+        const result = sendThroughLaunch(text, requiresSession, () =>
           controller.send(
             text,
             attachments.map(({ path, connectionId }) => ({
@@ -194,6 +202,13 @@ export function useNativeChatStructuredComposerTransport(args: {
             ...request
           )
         )
+        if (track && result) {
+          const id = last()
+          if (id && id !== previous) {
+            rememberPoolDraft(props.sessionId, props.agent, id)
+          }
+        }
+        return result
       },
       dispatchCommand: (
         text: string,

@@ -1,4 +1,7 @@
 import type { PromptCatalog } from './local-prompt'
+// Both the CLI (no .ts imports) and plain Node (no extensionless ones) load this file, so it imports no values.
+const MEMBER_QUOTA_EXHAUSTED = 'MEMBER_QUOTA_EXHAUSTED'
+
 export type LiveAdapter = 'claude_code' | 'codex'
 
 export type LiveModels = {
@@ -28,6 +31,7 @@ export function liveEffort(catalog: LiveModels, requested?: string): string | un
 export type LiveSetup = {
   baseUrl: string
   channel?: string
+  language?: string
   worktree?: string
   prompts?: PromptCatalog
   progressToken?: string
@@ -43,6 +47,22 @@ export type LiveSetup = {
     instructions: string
     catalog: LiveModels
   }
+}
+
+// Both wires hold a reference to the launch catalog. Replace its contents before the next control.
+export function applyLiveCatalog(setup: LiveSetup, line: string): boolean {
+  const prefix = `${setup.progressToken}catalog:`
+  if (!setup.progressToken || !line.startsWith(prefix)) {
+    return false
+  }
+  const current = setup.claude?.catalog ?? setup.codex?.catalog
+  if (current) {
+    const catalog: LiveModels = JSON.parse(line.slice(prefix.length))
+    current.models = catalog.models
+    current.default_model = catalog.default_model
+    current.efforts = catalog.efforts
+  }
+  return true
 }
 
 // The signed-in site owns both transports. A response must never redirect the bearer key.
@@ -86,6 +106,19 @@ function sequence(value: unknown): value is number {
 export function parseLiveFrame(frame: unknown): LiveFrame {
   if (record(frame) && sequence(frame.seq) && sequence(frame.ack)) {
     const { seq, ack, dir, data } = frame
+    // A socket cannot return HTTP 402. The site sends this out of band without
+    // advancing either cursor. Other zero-sequence errors remain invalid.
+    if (
+      seq === 0 &&
+      dir === 'err' &&
+      frame.status === 402 &&
+      frame.error_code === MEMBER_QUOTA_EXHAUSTED &&
+      typeof data === 'string' &&
+      data.trim() &&
+      data === frame.error_msg
+    ) {
+      return { seq, ack, dir, data }
+    }
     if (seq === 0 && !(dir === 'ctl' && record(data) && Object.keys(data).length === 0)) {
       throw new Error('Invalid live heartbeat')
     }

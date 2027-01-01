@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
-from server import design_rules, mirror_models, receipts, routing, source_policy
+from server import mirror_models, receipts, routing, source_policy
 
 TaskType = Literal["coding", "other", "design", "video"]
 WorkerType = Literal["coding", "other", "design"]
@@ -58,6 +58,7 @@ def classify(title=None, prompt="", repo=None, push=None, image=False, design=Tr
         return task_type, "提交人指定类别"
     if repo or push not in (None, False, "", "false", "0"):
         return "coding", "任务带有仓库或推送要求"
+    from server import design_rules
     kind, rule = design_rules.classify(title, prompt, image, design)
     if rule in ("default", "long_request", "no_media"):
         return kind, "未指定媒体生成，按普通工位任务处理"

@@ -1,4 +1,7 @@
-import { record } from './live-protocol.ts'
+import { quotaResponse } from '../../../shared/roan/member-quota.ts'
+import { record, parseLiveFrame, type LiveFrame } from './live-protocol.ts'
+
+export class QuotaPostRefusal extends Error {}
 
 // Both long polling and frame delivery must use the channel validated for this login.
 export function channelHttp(
@@ -6,7 +9,8 @@ export function channelHttp(
   headers: { Authorization: string },
   signal: AbortSignal,
   acknowledge: (ack: unknown) => void,
-  end: (reason: string) => void
+  end: (reason: string) => void,
+  language?: string
 ) {
   function delay(attempt: number) {
     return new Promise<void>((resolve) => {
@@ -35,6 +39,12 @@ export function channelHttp(
       body
     })
     if (!response.ok && response.status !== 409) {
+      if (response.status === 402 && body) {
+        const quota = quotaResponse(402, await response.json().catch(() => null), language)
+        if (quota) {
+          throw new QuotaPostRefusal(quota)
+        }
+      }
       if ([400, 401, 403, 404, 410, 422].includes(response.status)) {
         end(`Live request rejected (${response.status})`)
       }
@@ -49,5 +59,47 @@ export function channelHttp(
     return value
   }
 
-  return { http, delay }
+  async function pollFrames(
+    cursor: () => number,
+    receive: (frame: LiveFrame) => boolean,
+    flush: () => void
+  ) {
+    let errors = 0
+    while (!signal.aborted) {
+      try {
+        const result = await http({ lastSeq: cursor() })
+        if (signal.aborted) {
+          return
+        }
+        if (!Array.isArray(result.frames)) {
+          throw new Error('Missing live frames')
+        }
+        let gap = false
+        for (const raw of result.frames) {
+          if (!receive(parseLiveFrame(raw))) {
+            gap = true
+            break
+          }
+          if (signal.aborted) {
+            return
+          }
+        }
+        flush()
+        if (gap) {
+          throw new Error('Live sequence gap')
+        }
+        errors = 0
+      } catch {
+        if (signal.aborted) {
+          return
+        }
+        if (++errors > 10) {
+          return end('Live channel disconnected')
+        }
+        await delay(errors)
+      }
+    }
+  }
+
+  return { http, delay, pollFrames }
 }

@@ -48,7 +48,7 @@ from pydantic import BaseModel, Field
 
 from common import content_block
 from server import attach, channel_budget, console_batch, key_vault, model_policy, project_repositories, routing, task_times
-from server import settlement_admission
+from server import member_quota, settlement_admission
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS media_providers(
@@ -720,6 +720,10 @@ class SpeechIn(BaseModel):
 
 
 def op_speech(user: Optional[dict] = None) -> dict:
+    if getattr(_S.db, "quota_enabled", False):
+        with _S.db.conn.transaction():
+            _S.require_settlement_balance(_S.db)
+            _S.member_quota.require(_S.db, _S.member_instance(_S.pool_actor(user)))
     if not _S.model_channels.media_rows():
         raise err(409, "MEDIA_NOT_CONFIGURED", NOT_CONFIGURED)
     if not catalog()["audio"]:
@@ -1033,6 +1037,7 @@ def op_generate(kind: str, body: ImageIn, user: Optional[dict]) -> dict:
         provider, model = pick(kind, body.model, s.dispatch.for_order(s.db, project))
         req["images"] = _ref_images(body.images, user)
         s.require_settlement_balance(s.db)
+        s.member_quota.require(s.db, member_id)
         s.db.run("""INSERT INTO tasks(id, title, prompt, priority, status, attempt, max_attempts, created_by, created_at,
                     started_at, adapter_auto, kind, source, submitter, client, client_app, submitter_email,
                     submitter_member_id, client_key_id, project, project_from)
@@ -1076,6 +1081,9 @@ def decorate(rows: list[dict]) -> None:
         r["media"] = job_view(j)
         if j["phase"] == "create" and r["status"] == "running" and j["reason"] in settlement_admission.WAIT_TEXT:
             r.update(wait_reason=j["reason"], wait_reason_text=settlement_admission.WAIT_TEXT[j["reason"]])
+        elif j["phase"] == "create" and r["status"] == "running" and j["reason"] == member_quota.WAIT:
+            r.update(waiting_reason=member_quota.WAIT, wait_reason=member_quota.WAIT,
+                     wait_reason_text=member_quota.word("wait"))
 
 
 def job_view(j: dict) -> dict:
@@ -1444,13 +1452,15 @@ def _provider_payload(j, response):
 
 def _defer_create(tid: str) -> bool:
     """Check again after input preparation. A cancelled or timed-out create must stay closed."""
-    if getattr(_S.db, "settlement_admission", None) is None:
+    if getattr(_S.db, "settlement_admission", None) is None and not _S.db.quota_enabled:
         return False
     with _S.db.conn.transaction():
-        if not _S.db.one("""SELECT 1 FROM media_jobs j JOIN tasks t ON t.id=j.task_id
-                            WHERE j.task_id=? AND j.phase='create' AND t.kind='media' AND t.status='running'""", tid):
+        if not (order := _S.db.one("""SELECT t.submitter_member_id FROM media_jobs j JOIN tasks t ON t.id=j.task_id
+                            WHERE j.task_id=? AND j.phase='create' AND t.kind='media' AND t.status='running'""", tid)):
             return True
         reason = settlement_admission.balance_reason(_S.db)
+        if not reason and member_quota.blocked(_S.db, order["submitter_member_id"]):
+            reason = member_quota.WAIT
         if not reason:
             return False
         # Return only the pre-submit reservations. Re-entering the channel resets the acceptance deadline.
@@ -1671,7 +1681,8 @@ async def _run_step(tid: str) -> None:
                     await asyncio.wait_for(asyncio.to_thread(_do_create, j), max(0, left))
                 except asyncio.TimeoutError:
                     current = _job(tid)
-                    if current and current["phase"] == "create" and current["reason"] not in settlement_admission.WAIT_TEXT:
+                    if (current and current["phase"] == "create" and current["reason"] != member_quota.WAIT
+                            and current["reason"] not in settlement_admission.WAIT_TEXT):
                         finish(tid, False, "MEDIA_UNREACHABLE", "视频通道接收任务超时，请检查模型接入。")
             else:
                 await asyncio.to_thread(_do_create, j)

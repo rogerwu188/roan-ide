@@ -210,8 +210,12 @@ def op_members(user: Optional[dict], project: str) -> dict:
                 "role": "owner" if r["email"] == lead else "member"} for r in rows]
     if lead and not any(m["role"] == "owner" for m in members):   # an admin may lead without a share row
         members.insert(0, (member_ref(s, lead) or {}) | {"role": "owner"})
+    if mid := s.trial_caller(user):
+        members = [m for m in members if m["member_id"] == mid]
+        if lead != caller_email(user):
+            lead = None
     return {"project": name, "lead": member_ref(s, lead), "lead_missing": lead is None, "members": members,
-            "can_manage": is_admin(s, user) or is_lead(user, name)}
+            "can_manage": not mid and (is_admin(s, user) or is_lead(user, name))}
 
 
 def target_member(member_id: Optional[str] = None, email: Optional[str] = None) -> dict:
@@ -228,6 +232,8 @@ def target_member(member_id: Optional[str] = None, email: Optional[str] = None) 
 
 def op_share(user: Optional[dict], project: str, member_id: Optional[str], email: Optional[str]) -> dict:
     name = require_manager(user, project)
+    if s.trial_caller(user):
+        raise HTTPException(403, {"error_code": "PROJECT_LEAD_REQUIRED"})
     m = target_member(member_id, email)
     if not project_member(m["email"], name):
         s.db.run("INSERT INTO member_projects(project,email,pname,created_at,created_by) VALUES(?,?,?,?,?)",
@@ -237,6 +243,8 @@ def op_share(user: Optional[dict], project: str, member_id: Optional[str], email
 
 def op_unshare(user: Optional[dict], project: str, member_id: str) -> dict:
     name = require_manager(user, project)
+    if s.trial_caller(user):
+        raise HTTPException(403, {"error_code": "PROJECT_LEAD_REQUIRED"})
     m = target_member(member_id)
     if m["email"] == lead_email(s.db, name):
         raise HTTPException(409, {"error_code": "LEAD_CANNOT_LEAVE", "error_msg": "请先转让项目负责人权限，再移除该成员。"})
@@ -256,6 +264,11 @@ def op_lead(user: Optional[dict], project: str) -> dict:
            "my_role": "owner" if lead_here else "member", "can_edit": admin or lead_here,
            "can_resolve": admin or lead_here, "can_reopen": admin,
            "pending": s.db.one("SELECT count(*) n FROM merge_requests WHERE project=? AND state='pending'", name)["n"]}
+    if s.trial_caller(user):
+        if not lead_here:
+            out["lead"] = None
+        out["can_edit"] = False
+        out["candidates"] = []
     if out["can_edit"]:
         rows = s.db.all("""SELECT m.name, m.email, m.instance_id FROM members m
                            WHERE m.project=? AND (m.email=? OR EXISTS(SELECT 1 FROM member_projects mp
@@ -276,7 +289,7 @@ def op_set_lead(user: Optional[dict], project: str, member_id: str) -> dict:
     name = s.project_key(project) or ""
     s.project_get(name)
     admin = is_admin(s, user)
-    if not admin and not is_lead(user, name):
+    if s.trial_caller(user) or (not admin and not is_lead(user, name)):
         raise HTTPException(403, {"error_code": "PROJECT_LEAD_REQUIRED", "error_msg": "只有该项目负责人或管理员可以更换负责人"})
     m = target_member(member_id)
     if not (project_member(m["email"], name) or (admin and m["role"] == "admin")):

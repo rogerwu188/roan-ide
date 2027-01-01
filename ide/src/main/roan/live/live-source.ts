@@ -12,9 +12,11 @@ export type LiveStart = {
   instructions?: string
 }
 
+export type StartedLive = LiveSetup & { confirmClaude?: () => Promise<void> }
+
 export type LiveAccess = {
   catalog: (adapter: LiveAdapter) => Promise<LiveModels>
-  start: (input: LiveStart) => Promise<LiveSetup>
+  start: (input: LiveStart) => Promise<StartedLive>
   release: (id: string) => Promise<void>
   check: () => Promise<void>
   signal: AbortSignal
@@ -46,12 +48,29 @@ export function poolAcquisition(provider: PoolProvider): LiveAccess | undefined 
 
 export async function withLiveSource<T>(
   provider: PoolProvider | null,
-  acquire: () => Promise<T>
+  acquire: () => Promise<T>,
+  onStarted: (
+    catalog: LiveModels,
+    refresh: () => Promise<LiveModels>,
+    input: LiveStart,
+    signal: AbortSignal
+  ) => void
 ): Promise<T> {
   if (!provider || !desktop) {
     return acquisition.run(null, acquire)
   }
-  const access = await desktop.access()
+  const client = await desktop.access()
+  const access: LiveAccess = {
+    ...client,
+    async start(input) {
+      const setup = await client.start(input)
+      const catalog = setup.claude?.catalog ?? setup.codex?.catalog
+      if (catalog) {
+        onStarted(catalog, () => client.catalog(input.adapter), input, client.signal)
+      }
+      return setup
+    }
+  }
   return acquisition.run({ provider, access }, acquire)
 }
 

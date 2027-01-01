@@ -14,6 +14,7 @@ def test_recovery_red_dot_and_space_text():
     html = (STATIC / "admin.html").read_text()
     start = html.index("  function terminalStatus(")
     status = html[start:html.index("\n  }", html.index("  function terminalState(", start))] + "\n  }"
+    status += html[html.index("  function preparingTerminal("):].split("\n  }", 1)[0] + "\n  }"
     preview = html[html.index("  function recoveryText("):].split("\n  }", 1)[0] + "\n  }"
     summary = html[html.index("  function cleanupReport("):].split("\n  }", 1)[0] + "\n  }"
     summary += html[html.index("  function cleanupState("):].split("\n  }", 1)[0] + "\n  }"

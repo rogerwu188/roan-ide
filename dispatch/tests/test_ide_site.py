@@ -57,6 +57,21 @@ def test_scheduler_hosts(client):
         assert response.status_code == 200 and response.json() == server.SERVER_VERSION | server.current_version()
 
 
+def test_discovery(client, monkeypatch):
+    for path in ("/robots.txt", "/sitemap.xml"):
+        assert client.get(path, headers=IDE).status_code == 404
+    assert 'rel="canonical"' not in client.get("/", headers=IDE).text
+    monkeypatch.setenv("AGENT_RUNTIME_PUBLIC_HOST", "agents.roan.example.com")
+    monkeypatch.setenv("AGENT_RUNTIME_PROJECT", "main")
+    page = client.get("/", headers=IDE).text
+    assert '<link rel="canonical" href="https://ide.roan.example.com/">' in page and '<meta name="description"' in page
+    assert "Sitemap: https://ide.roan.example.com/sitemap.xml" in client.get("/robots.txt", headers=IDE).text
+    xml = client.get("/sitemap.xml", headers=IDE).text
+    for path in ("/", "/changelog"):
+        assert f"<loc>https://ide.roan.example.com{path}</loc>" in xml
+        assert client.get(path, headers=IDE).status_code == 200
+
+
 @pytest.mark.skipif(not os.getenv("IDE_SHOTS"), reason="set IDE_SHOTS to regenerate design screenshots")
 def test_ide_screenshots(client, monkeypatch):
     from playwright.sync_api import sync_playwright

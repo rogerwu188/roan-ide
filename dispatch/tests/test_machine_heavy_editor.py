@@ -45,6 +45,7 @@ def page(browser):
         const repoWarnings = () => [], machineName = () => null, leaseInfo = () => null;
         const cleanBox = () => null, canPin = () => false, OFFLINE_AFTER_S = 90;
         const poolLabel = s => s, dedicatedButton = () => null, machineTypeLabel = () => "";
+        const poolHostText = (row, fallback = row.host) => fallback;
         async function api(path, opts) {
           calls.push({path, ...opts});
           if (reply === "error") throw Error("模拟失败");
@@ -59,6 +60,7 @@ def page(browser):
     """ + "function el(" + between("function el(", "const dot =")
         + "let workersFetchedAt = 0;" + between("let workersFetchedAt = 0;", "const onlineSig =")
         + "const diskClass =" + between("const diskClass =", "const diskGB =")
+        + "const liveTotal =" + between("const liveTotal =", "function publicTotal(")
         + "function machinePanel(" + between("function machinePanel(", "function renderSlots(")
         + "function devActions(" + between("function devActions(", "// ---- example-change")
         + "const heavyChecks =" + between("const heavyChecks =", "function editReserved(") + "refresh();")
@@ -160,6 +162,21 @@ def test_admin_script_syntax(browser):
     page = browser.new_page(offline=True)
     page.evaluate("script => { new Function(script); }", between("<script>", "</script>"))
     page.close()
+
+
+def test_task_details_explain_the_machine_choice(page):
+    note = f"{4:d}# 高负载任务已满 3/3，改用 GPT 订阅，{2:d}#"
+    task = dict(resource_class="heavy", resource_class_from="code_change",
+                dispatch_note=note, source_why=note, source_name="GPT 订阅账号")
+    show = """([t, mirrorSite]) => {
+      const meta = [], inbox = false;
+      if (t.resource_class)""" + between("if (t.resource_class)", 'if (!inbox && t.kind !== "media")') + """
+      return meta;
+    }"""
+    for mirror in (False, True):
+        fields = page.evaluate(show, [task, mirror])
+        assert ["资源等级", "高负载任务（修改仓库代码）"] in fields
+        assert [row for row in fields if row[1] == note] == [["为什么在这台机器", note]]
 
 
 def test_rules_only_after_concurrent_limit_change(page):

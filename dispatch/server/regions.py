@@ -20,7 +20,7 @@ def _table():
 
 
 def names(codes) -> dict:
-    """{code: {zh, en, ko, es}} for the codes that stand for a place (not XX, T1 or an empty one)."""
+    """{code: {zh, en, ja, es, ko}} for the codes that stand for a place (not XX, T1 or an empty one)."""
     return {code: _table()[code] for code in sorted({c for c in codes if c in _table()})}
 
 

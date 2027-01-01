@@ -194,7 +194,7 @@ def test_worker_sh_end_to_end() -> None:
         assert p.returncode != 0 and "git checkout" in p.stderr
         p = run(script, "--download-only")
         assert p.returncode != 0 and "--enroll CODE is required" in p.stderr
-        print(f"worker.sh end to end (server on :{port}): code {mask(k)} in a header file, sha256 ok, unpacked "
+        print(f"worker.sh end to end (server on :{port}): code {mask(k)} via stdin, sha256 ok, unpacked "
               "ar.py/worker/adapters/common/deploy + .package, no server/tests, code not in the output; a wrong "
               "sha256 installs nothing; unknown code -> 'expired or already used'; a git checkout dir is refused; "
               "no --enroll -> usage error")
@@ -210,6 +210,8 @@ def test_tunnel_retry() -> None:
     class Tunnel(BaseHTTPRequestHandler):
         def do_GET(self):
             attempts.append(self.path)
+            if self.path == "/install/worker.tar.gz":
+                assert self.headers.get("Authorization") == "Bearer enr_test"
             if attempts.count(self.path) == 1:
                 self.send_error(530)
                 return

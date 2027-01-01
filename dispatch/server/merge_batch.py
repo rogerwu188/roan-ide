@@ -503,8 +503,7 @@ def order(t, spec):
         work, _ = s.create_task(s.TaskIn(
             project=t["project"], repo=t["repo"], base_ref=t["base_ref"], task_type="coding", require_changes=False,
             push=False, no_auto_retry=True, max_attempts=1, created_by="merge-pool", priority=t["priority"],
-            title="合并检查 · " + t["title"].removeprefix("合并 · "), prompt=prompt(spec)))
-        s.db.run("UPDATE tasks SET internal_job=? WHERE id=?", JOB, work["id"])
+            title="合并检查 · " + t["title"].removeprefix("合并 · "), prompt=prompt(spec)), merge_work=JOB)
         s.db.run("INSERT INTO merge_tests VALUES(?,?,?,?)", work["id"], t["id"], t["leased_at"],
                  json.dumps(spec, ensure_ascii=False))
         return work["id"]

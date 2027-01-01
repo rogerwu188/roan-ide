@@ -2,6 +2,7 @@
 
 import {
   abortedDispatch,
+  isSignalAborted,
   dispatchSafely,
   effectiveHandoverExecutionOptions,
   runPreDispatchBaseline
@@ -292,7 +293,9 @@ export async function beginSubmissionHandover(
           if (outcome?.state === 'accepted' || outcome?.state === 'admitted') {
             await ctx.recordRanOptions?.({
               message: executionOptions,
-              executed: outcome.ranOptions
+              executed: outcome.ranOptions,
+              replacedLiveModel: outcome.replacedLiveModel,
+              resetLiveEffort: outcome.resetLiveEffort
             })
             await rideAlong.taken(ctx.fence)
           }
@@ -307,8 +310,4 @@ export async function beginSubmissionHandover(
       }
     }
   }
-}
-
-function isSignalAborted(signal: AbortSignal | undefined): boolean {
-  return signal?.aborted === true
 }

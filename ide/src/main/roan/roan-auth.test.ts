@@ -1,3 +1,8 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { installRoanSiteProvider } from './roan-service-site'
+import { loadRoanKey } from './roan-keychain'
 import type * as fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -9,7 +14,7 @@ import {
   resetNativeExecution,
   executionSettings
 } from './roan-execution-session'
-import { writeRoanSettings } from './roan-settings'
+import { readAccountSettings, writeRoanSettings } from './roan-settings'
 import { getRoanAuthStatus } from './roan-auth-status'
 import { roanBaseUrl, submitTask } from './roan-client'
 import { consumeLoginSite } from './roan-auth-links'
@@ -22,6 +27,7 @@ import {
 } from './roan-web-auth'
 
 const mock = vi.hoisted(() => ({
+  dir: '',
   key: '',
   /** 凭据签发服务器；null 表示任何服务器都能读到（旧测试的默认行为）。 */
   keyServer: null as string | null,
@@ -33,7 +39,7 @@ const mock = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
   shell: { openExternal: vi.fn() },
-  app: { getPath: () => 'memory' },
+  app: { getPath: () => mock.dir },
   BrowserWindow: { getAllWindows: () => [] }
 }))
 vi.mock('node:fs', async (importOriginal) => ({
@@ -58,7 +64,9 @@ vi.mock('./roan-keychain', () => ({
   redactKey: () => 'unavailable'
 }))
 
-beforeEach(() => {
+beforeEach(async () => {
+  mock.dir = await mkdtemp(join(tmpdir(), 'roan-auth-'))
+  installRoanSiteProvider({ current: readAccountSettings, credential: loadRoanKey })
   mock.key = randomUUID()
   mock.keyServer = null
   mock.beforeSave = null
@@ -69,6 +77,7 @@ beforeEach(() => {
 afterEach(async () => {
   resetNativeExecution()
   await cancelRoanWebAuth()
+  await rm(mock.dir, { recursive: true, force: true })
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })

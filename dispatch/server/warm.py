@@ -160,4 +160,8 @@ def start(path):
 
 
 if __name__ == "__main__":
+    try:
+        os.nice(19)  # just this separate reader and its threads
+    except (AttributeError, OSError):
+        pass
     print(run(sys.argv[1], float(sys.argv[2])))

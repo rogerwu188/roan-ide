@@ -15,6 +15,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from common import deployment
 from worker import occupancy, pace
 from worker.kept import Kept, Sizes
 
@@ -246,7 +247,7 @@ def process_scan(*, strict=False, state_dir=None):
     return scan
 
 
-def opened(path, *, strict=False, initial=False, state_dir=None):
+def opened(path, *, strict=False, initial=False, state_dir=None, programs=None):
     path = Path(path)
     chain = _path_chain(path) if strict else None
     cached = getattr(CURRENT.get(), "process_scan", None)
@@ -264,6 +265,8 @@ def opened(path, *, strict=False, initial=False, state_dir=None):
     scan.checked.add(path)
     if strict and chain != _path_chain(path):
         raise Keep("unknown", "检查期间清理路径的身份或权限发生变化")
+    if result and not scan.linux and programs is not None:
+        programs.update(scan.mac_holders(path))
     return result
 
 
@@ -374,6 +377,29 @@ def snapshot_keep(policy, path):
     return Keep("snapshot_pending", snapshot_marks.reason(policy, path) or "")
 
 
+def pinned(work, task):
+    """Read again at the final guard. A bad local list must never release a task."""
+    if task in deployment.CLEAN_KEEP_TASKS:
+        return True
+    try:
+        fd = os.open(work / "cleanup-keep.txt", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    try:
+        with os.fdopen(fd, encoding="utf-8-sig") as file:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return True
+            for line in file:
+                tid = line.strip()
+                if tid and (tid == task or not re.fullmatch(r"t_[a-f0-9]{16}", tid)):
+                    return True
+    except (OSError, UnicodeError):
+        return True
+    return False
+
+
 class Policy:
     def __init__(self, work, busy=(), *, dry_run=False):
         self.dry_run = dry_run
@@ -418,6 +444,7 @@ class Policy:
         self.remembered = set()    # a retained verdict already checked this round
         self.changed_bytes = {}   # from Git status, for the ordering of rescues
         self.in_use = set()       # active or queued on the server, including fixed sessions
+        self.open_programs = {}   # finished task path -> program still holding it open
         self.task_round = self.defer_rescue = False
         self.trusted_repos = set()   # checkouts whose own config passed (cached, per policy)
         try:
@@ -551,6 +578,9 @@ class Policy:
         return False
 
     def protected(self, p):
+        if (p.name.startswith("t_") and (p.parent == self.work or p.parent.parent == self.work / "projects")
+                and (task := occupancy.TASK.fullmatch(p.name)) and pinned(self.work, task[1])):
+            return True
         return any(str(p) == pat or fnmatch.fnmatchcase(str(p), pat) or fnmatch.fnmatchcase(p.name, pat)
                    or (not pat.startswith("/") and fnmatch.fnmatchcase(str(p), "*/" + pat))
                    for pat in self.patterns)
@@ -560,7 +590,7 @@ class Policy:
             raise Keep("unsafe_path", f"{self.rel(p)}: outside the work root and the configured roots")
         for node in (p, *p.parents):
             if self.protected(node):
-                raise Keep("protected", f"{self.rel(node)}: AGENT_RUNTIME_CLEAN_PROTECT")
+                raise Keep("protected", f"{self.rel(node)}: 已列入清理保护名单")
             if node in self.in_use or (node.name in self.busy and node.name not in idle and node.is_relative_to(self.work)):
                 raise Keep("running", f"{self.rel(node)}: in use by a running task")
             if SECRET.search(node.name) and not dependency(node):

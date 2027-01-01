@@ -42,9 +42,12 @@ def site(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_RUNTIME_PUBLIC_HOST", SITE + ",alias.example.test")
     db = s.DB(str(tmp_path / "trial.db"))
     monkeypatch.setattr(s, "db", db)
-    mailbox = {}
+    mailbox, notices = {}, []
 
     def capture(to, kind, parts):
+        if kind in ("trial waiting", "trial approved"):
+            notices.append((to, kind, parts))
+            return
         assert kind in ("trial code", "login code")
         mailbox[to] = re.search(r"\b\d{6}\b", parts[1]).group()
 
@@ -57,7 +60,7 @@ def site(tmp_path, monkeypatch):
     membership(ADMIN_EMAIL, "admin")
     membership(MEMBER)
     try:
-        yield SimpleNamespace(c=client, db=db, mail=mailbox, admin=session(ADMIN_EMAIL), member=session(MEMBER))
+        yield SimpleNamespace(c=client, db=db, mail=mailbox, notices=notices, admin=session(ADMIN_EMAIL), member=session(MEMBER))
     finally:
         client.close()
         db.conn.close()
@@ -318,7 +321,7 @@ def test_in_flight_recheck(site, change):
     if change == "disable":
         assert not t.c.put(ADMIN, headers=t.admin, json={"enabled": False}).json()["enabled"]
         assert not t.c.get(INFO, params={"ref": root}).json()["enabled"]
-        assert enable(t) != root
+        assert enable(t) == root
     elif change == "rotate":
         assert ref_of(t.c.post(ADMIN + "/rotate", headers=t.admin)) != root
     elif change == "deny_referrals":
@@ -334,10 +337,11 @@ def test_in_flight_recheck(site, change):
     else:
         t.db.run("INSERT INTO worker_tokens(token_hash,worker_id,revoked_at) VALUES(?,?,?)",
                  s.token_hash(secrets.token_urlsafe()), "w", s.now())
-    assert not t.c.get(INFO, params={"ref": personal}).json()["enabled"]
-    assert t.c.post(CODE, json=dict(email="other@example.test", ref=personal)).status_code == 409
+    resumed = change in ("disable", "deny_referrals")
+    assert t.c.get(INFO, params={"ref": personal}).json()["enabled"] is resumed
+    assert t.c.post(CODE, json=dict(email="other@example.test", ref=personal)).status_code == (200 if resumed else 409)
     result = t.c.post(VERIFY, json=body)
-    assert result.status_code == 409 and result.json()["error_msg"]
+    assert result.status_code == (400 if resumed else 409) and result.json()["error_msg"]
     assert not overview(t)["used"] and not s.member_instance(NEW)
     assert not t.db.one("SELECT 1 FROM trial_registrations")
 

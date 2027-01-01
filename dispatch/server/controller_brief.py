@@ -20,51 +20,63 @@ MESSAGES = {
     "CONTROLLER_FORBIDDEN": (
         "仅管理员或项目负责人本人的客户端可操作。", "Use the administrator's or project lead's own client.",
         "관리자 또는 프로젝트 책임자 본인의 클라이언트만 사용할 수 있습니다.",
-        "Usa el cliente personal del administrador o responsable del proyecto."),
+        "Usa el cliente personal del administrador o responsable del proyecto.",
+        "管理者またはプロジェクト責任者本人のクライアントから操作してください。"),  # i18n-skip
     "CONTROLLER_DISABLED": (
         "此项目未开启主控换班。", "Controller handover is disabled for this project.",
-        "이 프로젝트의 담당 AI 인계가 꺼져 있습니다.", "El relevo de IA está desactivado en este proyecto."),
+        "이 프로젝트의 담당 AI 인계가 꺼져 있습니다.", "El relevo de IA está desactivado en este proyecto.",
+        "このプロジェクトでは管理 AI の引き継ぎが無効です。"),  # i18n-skip
     "CONTROLLER_BUSY": (
         "已有主控，请等交班或报到期限届满。", "A controller is active. Wait for handover or expiry.",
-        "담당 AI가 있습니다. 인계 또는 만료를 기다리세요.", "Hay una IA activa. Espera el relevo o el vencimiento."),
+        "담당 AI가 있습니다. 인계 또는 만료를 기다리세요.", "Hay una IA activa. Espera el relevo o el vencimiento.",
+        "管理 AI が稼働中です。引き継ぎまたは応答期限までお待ちください。"),  # i18n-skip
     "CONTROLLER_STALE": (
         "主控已更换或席位已过期。请停止操作，查看最新交接记录。",
         "The AI in charge has changed or the seat has expired. Stop and check the latest handover.",
         "담당 AI가 바뀌었거나 권한이 만료되었습니다. 작업을 멈추고 최신 인계 기록을 확인하세요.",
-        "La IA responsable ha cambiado o el turno ha caducado. Detente y consulta el último relevo."),
+        "La IA responsable ha cambiado o el turno ha caducado. Detente y consulta el último relevo.",
+        "管理 AI が交代したか、担当期限が切れました。操作を中止し、最新の引き継ぎ記録を確認してください。"),  # i18n-skip
     "CONTROLLER_SCOPE": (
         "主控不能执行此操作。请记入等负责人处理。", "The AI cannot do this. Leave it for the project lead.",
         "담당 AI가 할 수 없는 작업입니다. 책임자 처리 대기 목록에 적으세요.",
-        "La IA no puede hacerlo. Anótalo para el responsable del proyecto."),
+        "La IA no puede hacerlo. Anótalo para el responsable del proyecto.",
+        "管理 AI はこの操作を実行できません。責任者の対応待ちとして記録してください。"),  # i18n-skip
     "CONTROLLER_INVALID": (
         "请检查请求字段和格式。", "Check the request fields and format.",
-        "요청 필드와 형식을 확인하세요.", "Revisa los campos y el formato de la solicitud."),
+        "요청 필드와 형식을 확인하세요.", "Revisa los campos y el formato de la solicitud.",
+        "リクエストの項目と形式を確認してください。"),  # i18n-skip
     "CONTROLLER_TASK": (
-        "此任务不可用。", "This task is unavailable.", "이 작업을 사용할 수 없습니다.", "Esta tarea no está disponible."),
+        "此任务不可用。", "This task is unavailable.", "이 작업을 사용할 수 없습니다.", "Esta tarea no está disponible.",
+        "このタスクは利用できません。"),  # i18n-skip
     "CONTROLLER_AUTO_REQUIRED": (
         "项目须先开启自动合并发布。", "Enable automatic merge and release for this project first.",
-        "먼저 프로젝트 자동 병합 및 배포를 켜세요.", "Activa primero la integración y publicación automáticas."),
+        "먼저 프로젝트 자동 병합 및 배포를 켜세요.", "Activa primero la integración y publicación automáticas.",
+        "先にこのプロジェクトの自動マージとリリースを有効にしてください。"),  # i18n-skip
     "CONTROLLER_ACTION_FAILED": (
         "操作未完成，请检查权限和任务状态。", "Action failed. Check permissions and task state.",
-        "작업에 실패했습니다. 권한과 작업 상태를 확인하세요.", "La operación falló. Revisa los permisos y el estado de la tarea."),
+        "작업에 실패했습니다. 권한과 작업 상태를 확인하세요.", "La operación falló. Revisa los permisos y el estado de la tarea.",
+        "操作が完了しませんでした。権限とタスクの状態を確認してください。"),  # i18n-skip
     "BRIEF_CONFLICT": (
         "档案已更新，请核对当前内容后重试。", "The brief changed. Review the current version before retrying.",
         "기록이 변경되었습니다. 최신 내용을 확인하고 다시 시도하세요.",
-        "La ficha cambió. Revisa la versión actual antes de volver a intentarlo."),
+        "La ficha cambió. Revisa la versión actual antes de volver a intentarlo.",
+        "記録が更新されました。最新の内容を確認してから再試行してください。"),  # i18n-skip
     "BRIEF_SECRET": (
         "该栏疑似含有密钥、令牌或密码，请移除。", "Remove the possible key, token or password from this field.",
         "이 필드에서 키, 토큰 또는 비밀번호로 보이는 내용을 제거하세요.",
-        "Retira de este campo la posible clave, token o contraseña."),
+        "Retira de este campo la posible clave, token o contraseña.",
+        "この欄にキー、Token、パスワードが含まれている可能性があります。削除してください。"),  # i18n-skip
     "BRIEF_TOO_LARGE": (
         "该栏或整份档案超出大小限制。", "Field or brief size limit exceeded.",
-        "필드 또는 전체 기록의 크기 제한을 초과했습니다.", "El campo o la ficha supera el tamaño máximo."),
+        "필드 또는 전체 기록의 크기 제한을 초과했습니다.", "El campo o la ficha supera el tamaño máximo.",
+        "入力欄または記録全体のサイズが上限を超えています。"),  # i18n-skip
 }
 
 
 def error(status, code, **extra):
-    zh, en, ko, es = MESSAGES[code]
+    zh, en, ko, es, ja = MESSAGES[code]
     return HTTPException(status, dict(error_code=code, error_msg=zh, error_msg_en=en,
-                                      error_msg_ko=ko, error_msg_es=es, **extra))
+                                      error_msg_ko=ko, error_msg_es=es, error_msg_ja=ja, **extra))
 
 
 def require(condition, field=None):

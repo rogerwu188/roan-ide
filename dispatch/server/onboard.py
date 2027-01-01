@@ -21,7 +21,7 @@ import re
 import time
 from typing import Any, Callable, Optional
 
-from common import autofix, config, deployment
+from common import autofix, config, deployment, machine
 from server import console_batch, isolation
 
 TOKEN_VAR = "AGENT_RUNTIME_GITHUB_ADMIN_TOKEN"
@@ -40,6 +40,8 @@ INSTALLABLE = ("python", "engine", "tesseract", "blender", "age", "whisper_model
 INSTALL_STATES = ("installing", "installed", "failed", "needs_login")
 LOGIN_HINT = {"claude_code": "请通过 RustDesk 在终端执行 claude 并登录。",
               "codex": "请通过 RustDesk 在终端执行 codex login。"}
+CLOUD_LOGIN_HINT = {"claude_code": "用安装终端的用户连接云主机，运行 claude 登录自己的 Claude 账号。",
+                    "codex": "用安装终端的用户连接云主机，运行 codex login --device-auth 登录自己的 ChatGPT 账号。"}
 # Windows (WSL): the tools are inside its Linux, so the bare command fails in PowerShell. The page has the whole one.
 WSL_LOGIN_HINT = {"claude_code": "请在「模型接入」点击「接入订阅账号」，选择这台终端和 Claude，复制登录命令到 Windows 的 PowerShell 中运行。",
                   "codex": "请在「模型接入」点击「接入订阅账号」，选择这台终端和 Codex，复制登录命令到 Windows 的 PowerShell 中运行。"}
@@ -331,7 +333,8 @@ def blocked_view(caps: Optional[dict], host: str, os_name: Optional[str] = None)
         bad = [(repo, rr) for repo, rr in (r.get("repos") or {}).items() if isinstance(rr, dict) and not rr.get("ok")]
         for repo, rr in bad or [(None, r)]:
             code = (inst.get("code") if status == "failed" else None) or rr.get("code") or r.get("code")
-            step = (WSL_LOGIN_HINT if os_name == "wsl" else LOGIN_HINT)[item] if status == "needs_login" else human_step(code, host, repo)
+            hints = CLOUD_LOGIN_HINT if machine.is_cloud_host(host) else WSL_LOGIN_HINT if os_name == "wsl" else LOGIN_HINT
+            step = hints[item] if status == "needs_login" else human_step(code, host, repo)
             line = {"item": item, "repo": repo, "code": code,
                     "detail": (inst.get("detail") if status == "failed" else None) or rr.get("detail"),
                     "step": step, "status": status, "install": inst or None,

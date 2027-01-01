@@ -8,6 +8,7 @@ import stat
 import struct
 import subprocess
 import sys
+from functools import cache
 from pathlib import Path
 
 from worker import cleanup_proc, pace
@@ -15,6 +16,60 @@ from worker import cleanup_proc, pace
 TASK = re.compile(r"(t_[a-f0-9]{16})(?:-retry-\d+)?")
 UNKNOWN = "有进程的占用情况无法核实，下轮重新检查"
 SHARED = "无法检查其他用户的进程，路径上没有本用户独占的目录（如 0700），下轮重新检查"
+
+# Exact executable names only. In particular, never match "docker" in a path,
+# a command-line argument, a truncated name or a file opened by another program.
+MAC_VM_SHARES = frozenset({
+    "com.apple.Virtualization.VirtualMachine",
+    "colima", "lima", "limactl", "lima-hostagent", "virtiofsd",
+    "com.docker.virtualization", "com.docker.vmm", "com.docker.hyperkit",
+    "com.docker.driver.amd64-linux", "com.docker.driver.arm64-linux",
+    "com.docker.backend", "com.docker.osxfs", "com.docker.grpcfuse", "com.docker.virtiofsd",
+})
+ARGUMENT = re.compile(r"\s+(?=[-/]|\w+=)")
+
+
+@cache
+def mac_pidpath():
+    try:
+        return ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidpath if sys.platform == "darwin" else None
+    except (OSError, AttributeError):
+        return None
+
+
+def display_program(command):
+    # lsof's c field is not argv. If it nevertheless looks like a command
+    # line, never show options or paths and never exempt it as a VM.
+    return os.path.basename(ARGUMENT.split(command, 1)[0])
+
+
+def mac_command(pid, raw):
+    if ARGUMENT.search(raw):
+        return raw
+    name = os.path.basename(raw) if raw.startswith("/") else raw
+    # +c 0 removes lsof's column limit. Darwin can still supply a short
+    # kernel name. A prefix alone is never enough to grant an exception.
+    if len(os.fsencode(name)) >= 15 and (resolve := mac_pidpath()):
+        buf = ctypes.create_string_buffer(4096)
+        if resolve(pid, buf, len(buf)) > 0:
+            full = os.path.basename(os.fsdecode(buf.value))
+            if full.startswith(name):
+                return full
+    return name
+
+
+def mac_files(output):
+    """Each p starts a new process, even when two PIDs hold the very same file."""
+    pid, command = None, None
+    for line in output.splitlines():
+        if line.startswith(b"p"):
+            value = line[1:]
+            pid = int(value) if value.isdigit() and len(value) <= 9 else None
+            command = None
+        elif line.startswith(b"c") and pid is not None:
+            command = mac_command(pid, os.fsdecode(line[1:]))
+        elif line.startswith(b"n/"):
+            yield os.fsdecode(line[1:]), command
 
 
 def birth(path):
@@ -185,8 +240,18 @@ class Scan:
         self.checked = set()
         self.linux = (root / "self/fd").is_dir()
         if not self.linux:
-            result = subprocess.run(pace.gently(["lsof", "-nP", "-Fn"]), check=strict, capture_output=True, timeout=pace.left(30))
-            self.names = {os.fsdecode(line[1:]) for line in result.stdout.splitlines() if line.startswith(b"n/")}
+            try:
+                result = subprocess.run(pace.gently(["lsof", "-nP", "+c", "0", "-Fpcn"]),
+                                        check=strict, capture_output=True, timeout=pace.left(30))
+            except (OSError, subprocess.SubprocessError):
+                if not strict:
+                    raise
+                from worker.clean_policy import Keep
+                raise Keep("unknown", UNKNOWN) from None
+            self.holders = {}
+            for name, command in mac_files(result.stdout):
+                self.names.add(name)  # cache and non-task checks still see every reference
+                self.holders.setdefault(command, set()).add(name)
             if result.returncode and not result.stdout:
                 raise subprocess.CalledProcessError(result.returncode, "lsof")
             self.unknown = bool(result.returncode or result.stderr or not self.names)
@@ -206,6 +271,15 @@ class Scan:
 
     def registry(self):
         self.records, self.pgids = records(self.state_dir)
+
+    def mac_holders(self, path):
+        from worker.clean_policy import Keep
+        target, prefix = str(path), str(path) + "/"
+        programs = {program for program, names in self.holders.items()
+                    if target in names or any(n.startswith(prefix) for n in names)}
+        if self.unknown or not programs or not all(programs):
+            raise Keep("unknown", UNKNOWN)
+        return programs
 
     def cache_paths(self):
         if not self.linux and self.commands is None:

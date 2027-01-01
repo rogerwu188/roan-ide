@@ -2,13 +2,14 @@ import { getAppEnvironment, hasAppEnvironment } from '../../shared/app-lifecycle
 import { ROAN_DEFAULT_SCHEDULER_URL, schedulerOrigin } from '../../shared/roan/scheduler-url'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { RoanKeychainSource } from './roan-keychain'
 
 export const ROAN_SETTINGS_FILE = 'roan-settings.json'
 
 type Site = { baseUrl: string; activeOwner?: string | null }
 type DesktopProvider = {
   current(): Site
-  credential(baseUrl: string): Promise<{ key: string | null }>
+  credential(baseUrl: string): Promise<{ key: string | null; source?: RoanKeychainSource }>
 }
 
 // The same services also run on Node hosts, where Electron's keychain is unavailable.
@@ -36,29 +37,32 @@ export function serviceSite(): Site {
   return { baseUrl: ROAN_DEFAULT_SCHEDULER_URL }
 }
 
-export async function siteCredential(origin: string) {
+export async function siteCredential(origin: string, usage?: 'pool') {
   const current = serviceSite()
-  // Only an unbound, first-party profile can use the older cloud session.
-  if (
-    !current.activeOwner &&
-    current.activeOwner !== null &&
-    current.baseUrl === ROAN_DEFAULT_SCHEDULER_URL
-  ) {
+  const unbound = current.activeOwner === undefined
+  // Keep the legacy cloud fallback for non-pool callers.
+  if (usage !== 'pool' && unbound && current.baseUrl === ROAN_DEFAULT_SCHEDULER_URL) {
     return null
   }
-  if (!desktop || !current.activeOwner || origin !== current.baseUrl) {
+  const allowed = current.activeOwner || (usage === 'pool' && unbound)
+  if (!desktop || origin !== current.baseUrl || !allowed) {
     throw new Error('ROAN_ACCOUNT_CHANGED')
   }
+  const testKey = process.env.ROAN_TEST_KEY
   const assertCurrent = () => {
     const next = serviceSite()
-    if (current.activeOwner !== next.activeOwner || current.baseUrl !== next.baseUrl) {
+    if (
+      current.activeOwner !== next.activeOwner ||
+      current.baseUrl !== next.baseUrl ||
+      (usage === 'pool' && testKey !== process.env.ROAN_TEST_KEY)
+    ) {
       throw new Error('ROAN_ACCOUNT_CHANGED')
     }
   }
-  const { key } = await desktop.credential(origin)
+  const { key, source } = await desktop.credential(origin)
   assertCurrent()
   if (!key) {
     throw new Error('ROAN_NOT_LOGGED_IN')
   }
-  return { key, owner: current.activeOwner, assertCurrent }
+  return { key, source, owner: current.activeOwner, assertCurrent }
 }

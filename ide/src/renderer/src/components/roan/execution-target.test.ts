@@ -7,6 +7,17 @@ import { handoff, poolInfo, validDestination, type CheckedTarget } from './execu
 
 beforeAll(() => setRendererUiLanguage('zh'))
 
+it('shows quota holds on queued tasks and pending media, clearing them once the hold ends', () => {
+  const task = { id: 'sample', status: 'queued', waiting_reason: 'member_quota' }
+  assert.equal(poolInfo(task), '等待额度')
+  assert.equal(
+    poolInfo({ ...task, status: 'running', wait_reason_text: '正在等待额度' }),
+    '正在等待额度'
+  )
+  assert.equal(poolInfo({ ...task, waiting_reason: undefined }), '排队中')
+  assert.equal(poolInfo({ ...task, status: 'succeeded' }), '')
+})
+
 const scope = { expectedOwner: 'server-user-digest', project: 'alpha' }
 const ssh: CheckedTarget = {
   mode: 'ssh',

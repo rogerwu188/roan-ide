@@ -209,6 +209,7 @@ export type AgentSessionFailureFact = {
   agentSwitch?: AgentSessionAgentSwitchFailure
   /** On `providerRejected`: classified before truncation as Google's exact 403 prediction denial. */
   predictionPermissionDenied?: true
+  memberQuota?: true
 }
 
 export type AgentSessionBackgroundStop = 'task' | 'all'
@@ -237,6 +238,7 @@ export function agentSessionFailureFact<TKind extends AgentSessionFailureKind>(
   kind: TKind,
   extra: Omit<AgentSessionFailureFact, 'kind'> = {}
 ): AgentSessionFailureFact & { kind: TKind } {
+  const rejected = kind === 'providerRejected'
   // Re-bounded here, so no writer can store more than the cap however it built the detail.
   const detail = extra.detail
     ? providerDiagnostic(extra.detail.text, extra.detail.audience)
@@ -261,7 +263,8 @@ export function agentSessionFailureFact<TKind extends AgentSessionFailureKind>(
       ? { agentUpdate: extra.agentUpdate }
       : {}),
     ...(extra.agentSwitch ? { agentSwitch: extra.agentSwitch } : {}),
-    ...(kind === 'providerRejected' && extra.predictionPermissionDenied === true
+    ...(rejected && extra.memberQuota === true ? { memberQuota: true as const } : {}),
+    ...(rejected && extra.predictionPermissionDenied === true
       ? { predictionPermissionDenied: true as const }
       : {})
   }
@@ -321,9 +324,7 @@ export function readAgentSessionFailureFact(value: unknown): AgentSessionFailure
   const requestTimeout = readAgentSessionRequestTimeout(value.requestTimeout)
   const agentSwitch = readAgentSwitchFailure(value.agentSwitch)
   return agentSessionFailureFact(value.kind, {
-    ...(value.account === 'managed' || value.account === 'system'
-      ? { account: value.account }
-      : {}),
+    account: value.account === 'managed' || value.account === 'system' ? value.account : undefined,
     ...(isProviderDiagnostic(value.detail) ? { detail: value.detail } : {}),
     ...(refusal ? { refusal } : {}),
     ...(attachment ? { attachment } : {}),
@@ -339,9 +340,8 @@ export function readAgentSessionFailureFact(value: unknown): AgentSessionFailure
     failedMcpServer: readFailedMcpServer(value.failedMcpServer),
     ...(readAgentUpdate(value.agentUpdate) ? { agentUpdate: value.agentUpdate } : {}),
     ...(agentSwitch ? { agentSwitch } : {}),
-    ...(value.kind === 'providerRejected' && value.predictionPermissionDenied === true
-      ? { predictionPermissionDenied: true as const }
-      : {})
+    memberQuota: value.memberQuota === true ? true : undefined,
+    predictionPermissionDenied: value.predictionPermissionDenied === true ? true : undefined
   })
 }
 

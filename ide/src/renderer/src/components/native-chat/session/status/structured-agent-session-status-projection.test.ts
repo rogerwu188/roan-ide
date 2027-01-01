@@ -104,3 +104,17 @@ it('accepts an authoritative harness switch on reconnect within 30 minutes witho
   expect(switched.get(paneKey)?.agentType).toBe('codex')
   expect(switched.projection.tabBar().tabAgentTypesByTabId[tab.id]).toBe('codex')
 })
+
+it('does not carry a failure across sites, but keeps the original verdict when returning', () => {
+  const failed = summary({ status: 'idle', turnOutcome: 'failure', latestPrompt: 'Question' })
+  expect(project(failed).get(paneKey)?.mainAgent?.outcome).toBe('failure')
+  useAppStore
+    .getState()
+    .transactAgentStatuses((transaction) =>
+      projectStatus(transaction, tab, failed, 'live', null, 'Example')
+    )
+  const away = useAppStore.getState().agentStatusByPaneKey.get(paneKey)
+  expect(away?.mainAgent?.outcome).toBeUndefined()
+  expect(away?.lastAssistantMessage).toContain('Example')
+  expect(project(failed).get(paneKey)?.mainAgent?.outcome).toBe('failure')
+})

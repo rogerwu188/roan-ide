@@ -184,6 +184,8 @@ def refresh(db, site, first=None, last=None):
 
 def apply(conn, query, result):
     """Do not disclose a site-wide amount to a filtered project/member view."""
+    from server import usage_report
+
     if query.filters or query.scope.projects is not None or query.scope.member is not None:
         return
     origin = conn.execute("SELECT owner FROM internal_origin WHERE primary_site=0").fetchone()
@@ -211,6 +213,13 @@ def apply(conn, query, result):
                 target.update(dict.fromkeys(MONEY, Decimal(0)))
             for k in MONEY:
                 target[k] += Decimal(amounts[k])
+    # An empty statement day may predate the first local booking. Check each
+    # period's own counters after applying any actual amounts, even offline.
+    for target in (result['today'], result['month'], result['total']):
+        usage_report.zero_empty_prices(target)
+    for by in ('day', 'month'):
+        for target in groups.get(by, {}).values():
+            usage_report.zero_empty_prices(target)
 
 
 def budget(conn, result):

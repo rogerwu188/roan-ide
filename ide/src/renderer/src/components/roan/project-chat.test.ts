@@ -451,3 +451,33 @@ it('rechecks the bytes and scope after reading, before crossing IPC', async () =
     assert.ok(draft.snapshot().error)
   }
 })
+
+it('keeps a refused continuation and sends it once on the same conversation after a top-up', async () => {
+  const draft = new ChatDraft(scope, 'first')
+  draft.edit('  再补一份英文版。\n')
+  const errorMsg = '额度已用完。总额度 $50.00（官方计价），请联系管理员增加额度。'
+  const requests: Parameters<ChatApi['submitTask']>[0][] = []
+  const api: ChatApi = {
+    submitTask: async (input) => {
+      requests.push(input)
+      return requests.length === 1
+        ? { ok: false, status: 402, errorCode: 'MEMBER_QUOTA_EXHAUSTED', errorMsg }
+        : { ok: true, task: run('next', 'first') }
+    }
+  }
+  assert.equal(await draft.send(api, () => 'one'), undefined)
+  assert.equal(requests.length, 1)
+  assert.equal(draft.snapshot().quotaRefusal, errorMsg)
+  assert.equal(draft.snapshot().text, '  再补一份英文版。\n')
+  assert.equal((await draft.send(api, () => 'two'))?.id, 'next')
+  assert.deepEqual(
+    requests.map((r) => [r.continueFrom, r.idempotencyKey]),
+    [
+      ['first', 'one'],
+      ['first', 'two']
+    ]
+  )
+  assert.equal(requests[1].prompt, requests[0].prompt)
+  assert.equal(draft.snapshot().quotaRefusal, undefined)
+  assert.equal(draft.snapshot().text, '')
+})

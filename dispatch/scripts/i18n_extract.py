@@ -2,7 +2,7 @@
 """The interface word list: finds the Chinese the pages and the server show, and keeps server/static/i18n/ in step.
 
   python scripts/i18n_extract.py --write    mark new Chinese in the pages ($t`…`), copy runtime.js into them, add new
-                                            words to en / ko / es.json (empty = still to translate) and drop unused ones
+                                            words to en / ja / es / ko.json (empty = still to translate) and drop unused ones
   python scripts/i18n_extract.py --check    changes nothing; lists what --write would do and the words with no English.
                                             Exit 1 when there is any (tests/test_i18n.py runs this)
   python scripts/i18n_extract.py --check --lang ko      the same for one language (for its translator)
@@ -28,15 +28,19 @@ ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "server/static"
 WORDS = STATIC / "i18n"
 sys.path.insert(0, str(ROOT))
-LANGS = ("en", "ko", "es")
+LANGS = ("en", "ja", "es", "ko")
 PAGES = ("admin.html", "connect-ide.html", "connect-mobile.html", "ide/index.html", "self-setup.html", "self-host.html")
-SCRIPTS = ("local-project.js",)   # put into admin.html by the server, after runtime.js
+SCRIPTS = ("local-project.js", "web-terminal.js")   # put into admin.html by the server, after runtime.js
 # Rules, prompts and scripts that go to an AI or a terminal, not to a person's screen.
 AI_MODULES = {"design_rules", "task_rules", "mcp_app", "install_pkg", "session_slim", "resource_rules", "input_prep",
               "i18n", "offsite_sites"}
 HTML_MODULES = {"login_links", "ide_download_page"}   # Python that writes HTML: the words between the tags
 CJK = re.compile("[　-〿㐀-鿿＀-￯]")
 HOLE = re.compile(r"\{(\d+)(?:, plural,(?:\s*=?\w+ \{[^{}]*\})+\s*)?\}")
+# Japanese uses kanji and full-width punctuation. Flag simplified Chinese spellings
+# that do not occur in Japanese UI text, while allowing shared words such as 設定.
+ZH_ONLY = re.compile("[这为们从对发权开关页户请设项务账员终额线态时选载录览领镜处执语码验储动输认应还进间经组显传变删访计备实过达连启报给错误复单获测]")
+
 QUOTED = re.compile("[“\"]([^“”\"]*)[”\"]")   # words to type exactly as they are may stay Chinese, in quotes
 NAMED = re.compile(r"\{[a-z_]+\}")
 ATTRS = {"title", "aria-label", "placeholder", "alt", "label", "data-label"}
@@ -310,8 +314,9 @@ def main(argv=None) -> int:
     problems += [f"{args.lang}.json: no translation: {k[:80]!r} {where[k][0]}" for k in missing]
     problems += [f"{args.lang}.json: values {{0}} … do not match: {k[:60]!r} -> {words[k][:60]!r}" for k in where
                  if words.get(k) and bad_holes(k, words[k])]
+    chinese = ZH_ONLY if args.lang == "ja" else CJK
     problems += [f"{args.lang}.json: Chinese left in the translation: {k[:40]!r} -> {words[k][:60]!r}" for k in where
-                 if words.get(k) and CJK.search(QUOTED.sub(lambda m: "" if m[1] in k else m[0], words[k]))]
+                 if words.get(k) and chinese.search(QUOTED.sub(lambda m: "" if m[1] in k else m[0], words[k]))]
     for line in problems:
         print(line)
     print(f"{len(where)} words, {args.lang}: {len(where) - len(missing)} translated "

@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest'
+import { applyLiveCatalog, type LiveModels } from './live-protocol'
+import { trackLiveWait, updateLiveCatalog } from './live-wait'
 import { claudeWire } from './claude-wire'
 import { codexWire } from './codex-wire'
 
@@ -254,4 +256,48 @@ it('reports only the local Claude permission on startup, later worker frames and
   })
   expect(messages.at(-1)).toMatchObject({ response: { subtype: 'error' } })
   expect(frame('init', 'default')).toMatchObject({ permissionMode: 'bypassPermissions' })
+})
+
+it('uses the latest desktop catalog on the original Codex pipe without changing the input', async () => {
+  const catalog: LiveModels = { adapter: 'codex', models: ['first'], efforts: ['medium'] }
+  const wire = codexWire(
+    '',
+    undefined,
+    () => {},
+    () => {},
+    undefined,
+    undefined,
+    catalog
+  )
+  await wire.input({ id: 1, method: 'initialize' })
+  await wire.input({ method: 'initialized' })
+  await wire.input({ id: 2, method: 'thread/start' })
+  wire.output({ id: 2, result: { thread: { id: 'thread' } } })
+  const wait = trackLiveWait('chat', (line) => {
+    applyLiveCatalog(
+      {
+        id: 'live',
+        key: 'example',
+        baseUrl: 'https://example.invalid',
+        progressToken: wait.prefix,
+        codex: { catalog, instructions: '' }
+      },
+      line
+    )
+  })
+  try {
+    const input = [{ type: 'text', text: '  继续\n原文 ✨  ' }]
+    for (const [i, model] of ['second', 'first'].entries()) {
+      updateLiveCatalog('chat', { adapter: 'codex', models: [model], efforts: ['low'] })
+      const params = { threadId: 'thread', input, model, effort: 'medium' }
+      expect(await wire.input({ id: i + 3, method: 'turn/start', params })).toEqual({
+        id: i + 3,
+        method: 'turn/start',
+        params: { threadId: 'thread', input, model }
+      })
+      wire.reset('idle')
+    }
+  } finally {
+    wait.dispose()
+  }
 })

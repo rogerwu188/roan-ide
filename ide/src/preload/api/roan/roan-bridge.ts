@@ -22,9 +22,7 @@ import type {
   RoanTask,
   RoanTaskDetail,
   RoanTaskEventsResponse,
-  RoanTaskStreamUpdate,
-  RoanWorker,
-  RoanWorkersResponse
+  RoanTaskStreamUpdate
 } from '../../../shared/roan/types'
 
 let subscription = 0
@@ -36,7 +34,16 @@ export const roanApi: RoanApi = {
     return () => ipcRenderer.removeListener('roan:controllerChanged', receive)
   },
   automation: (request) => ipcRenderer.invoke('roan:automation', request),
+  getMemberQuota: (owner, afterTurn) => ipcRenderer.invoke('roan:getMemberQuota', owner, afterTurn),
   getPoolChatSupport: () => ipcRenderer.invoke('roan:getPoolChatSupport'),
+  chatSite: (id, providerId) => ipcRenderer.invoke('roan:chatSite', id, providerId),
+  onChatSite(listener) {
+    const receive = (_event: unknown, ...args: Parameters<typeof listener>) => listener(...args)
+    ipcRenderer.on('roan:chatSiteChanged', receive)
+    return () => {
+      ipcRenderer.removeListener('roan:chatSiteChanged', receive)
+    }
+  },
   consumeLoginSite: () => ipcRenderer.invoke('roan:consumeLoginSite'),
   onLoginSuggested(listener) {
     const receive = (): void => listener()
@@ -146,9 +153,7 @@ export const roanApi: RoanApi = {
     limit?: number
   }): Promise<RoanActionResult & Pick<RoanEventsResponse, 'events' | 'next'>> =>
     ipcRenderer.invoke('roan:listEvents', options),
-  listWorkers: (): Promise<
-    RoanActionResult & { workers?: RoanWorker[]; server?: RoanWorkersResponse['server'] }
-  > => ipcRenderer.invoke('roan:listWorkers'),
+  listWorkers: (view) => ipcRenderer.invoke('roan:listWorkers', view),
   cancelTask: (taskId: string): Promise<RoanActionResult & { task?: RoanTask }> =>
     ipcRenderer.invoke('roan:cancelTask', taskId),
   listModels: () => ipcRenderer.invoke('roan:listModels'),

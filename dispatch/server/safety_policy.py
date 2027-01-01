@@ -144,8 +144,8 @@ _ASCII_CHECKS = {
 def _index_rules():
     patterns, latin, mixed, stems = [], {}, {}, {}
     for rule in safety_rules.RULES:
-        for lang in ("zh", "en", "es", "ko"):
-            pattern = getattr(rule, lang)
+        for lang in ("zh", "en", "ja", "es", "ko"):
+            pattern = getattr(rule, lang, safety_rules.NEVER)
             if pattern == safety_rules.NEVER:
                 continue
             n = len(patterns)
@@ -162,7 +162,7 @@ def _index_rules():
                     # piece, then check the full Unicode spelling in the regex.
                     anchor = max(re.findall("[a-z]+", anchor), key=len)
                 if not anchor.isascii():
-                    if lang in ("zh", "ko"):
+                    if lang in ("zh", "ja", "ko"):
                         stems.setdefault(anchor, set()).add(n)
                 elif lang in ("en", "es"):
                     latin.setdefault(anchor.encode(), set()).add(n)

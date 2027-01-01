@@ -100,11 +100,21 @@ def test_another_process_is_noticed(db, monkeypatch):
     assert ask(db, "x_c") == 2
 
 
+def test_first_request_after_health_needs_no_build(monkeypatch):
+    index = s.app.router.middleware_stack
+    monkeypatch.setattr(index, "snapshot", None)
+    monkeypatch.setattr(index, "build", lambda: pytest.fail("cold route index"))
+    client = TestClient(s.app)
+    assert client.get("/healthz").status_code == 200
+    assert client.get("/w/none/such").status_code == 404
+
+
 def test_the_index_leaves_every_route_that_matches():
     index, rng = route_index.RouteIndex(s.app.router), random.Random(1)
     index.build()
+    snapshot = index.snapshot
     paths = {"/", "//", "/nothing", "/healthz/", "/v1//tasks"}
-    for route in index.routes:
+    for route in snapshot.routes:
         for c in (route.effective_route_contexts() if hasattr(route, "effective_route_contexts") else [route]):
             path = re.sub(r"\{[^}]*\}", rng.choice(("abc", "tasks", "a/b")), (getattr(c, "starlette_route", None) or c).path)
             paths |= {path, path + "/", path + "/x", path.rsplit("/", 1)[0] or "/"}
@@ -114,18 +124,23 @@ def test_the_index_leaves_every_route_that_matches():
         for r in routes:
             match, _ = r.matches(dict(scope))
             if match.value:
-                out.append((id(r), match))
+                # Cold and indexed includes have private locks but retain
+                # the same inclusion context and matching order.
+                out.append((id(getattr(r, "include_context", r)), match))
         return out
     sizes = []
     for path in paths:
         for method in ("GET", "POST"):
             scope = dict(type="http", method=method, path=path, headers=[], query_string=b"", root_path="")
-            few = index.view(path).routes
+            few = snapshot.view(index.router, path).routes
             sizes.append(len(few))
-            assert found(few, scope) == found(index.routes, scope), (method, path)
+            expected = found(snapshot.routes, scope)
+            assert found(few, scope) == expected, (method, path)
+            cold = route_index._scan(index.router, scope)
+            assert found(cold.routes, scope) == expected, (method, path)
     scope = dict(type="http", method="GET", path="/healthz", headers=[], query_string=b"", root_path="")
-    assert found(index.health().routes, scope) == found(index.routes, scope) != []
-    assert sum(sizes) / len(sizes) < len(index.routes) / 4
+    assert found(snapshot.view(index.router, "/healthz").routes, scope) == found(snapshot.routes, scope) != []
+    assert sum(sizes) / len(sizes) < len(snapshot.routes) / 4
     c = TestClient(s.app)
     assert c.get("/healthz").status_code == 200 and c.put("/healthz").status_code == 405
     assert c.get("/w/none/such").status_code == 404
@@ -219,3 +234,78 @@ def test_the_sessions_of_many_orders_as_one_by_one(rt):  # noqa: F811
     together = s.sessions_keep(rows)
     answers = [s.session_keeps(t) for t in rows]
     assert [together(t) for t in rows] == answers and {True, False} == set(answers)
+
+
+def test_nested_routes_remain_live_until_atomic_switch(monkeypatch):
+    from fastapi import APIRouter, Depends, FastAPI, Header, WebSocket
+    from server import background
+
+    def mark(x_mark: str = Header()):
+        return x_mark
+
+    app = FastAPI()
+    parent, child = APIRouter(), APIRouter()
+
+    @child.get("/item/{n}")
+    def item(n: int, m=Depends(mark)):
+        return [n, m]
+
+    @child.websocket("/ws")
+    async def events(websocket: WebSocket):
+        await websocket.accept()
+        await websocket.send_text("ok")
+        await websocket.close()
+
+    @child.get("/unrelated")
+    def other():
+        return "other"
+
+    parent.include_router(child, prefix="/v1")
+    app.include_router(parent, prefix="/tenant/{tenant}", dependencies=[Depends(mark)])
+
+    @app.post("/tenant/{tenant}/v1/item/{n}")
+    def later():
+        return "post"
+
+    def observe():
+        with TestClient(app, follow_redirects=False) as client:
+            answers = []
+            for method, path, headers in (
+                ("GET", "item/2", {}), ("GET", "item/2", {"x-mark": "m"}),
+                ("GET", "item/2/", {}), ("GET", "item/abc", {}),
+                ("GET", "bad", {}), ("PUT", "item/2", {}), ("POST", "item/2", {})
+            ):
+                r = client.request(method, "/tenant/t/v1/" + path, headers=headers)
+                answers.append((r.status_code, r.content, r.headers.get("allow"), r.headers.get("location")))
+            with client.websocket_connect("/tenant/t/v1/ws", headers={"x-mark": "m"}) as ws:
+                answers.append(ws.receive_text())
+            return answers
+
+    expected = observe()
+    route_index.install(app)
+    index = app.router.middleware_stack
+    assert index.snapshot is None and observe() == expected
+    entered, release, stop = threading.Event(), threading.Event(), threading.Event()
+    original = route_index._resolve
+
+    def pause(branch, checkpoint):
+        if branch.original_router is child:
+            entered.set()
+            assert release.wait(15)
+        original(branch, checkpoint)
+
+    monkeypatch.setattr(route_index, "_resolve", pause)
+    job = background._pool.submit(index.build, stop)
+    try:
+        assert entered.wait(10)
+        assert observe() == expected and index.snapshot is None
+    finally:
+        release.set()
+        job.result(15)
+    assert index.snapshot is not None and observe() == expected
+
+    @child.get("/more")
+    def added():
+        return True
+
+    assert TestClient(app).get("/tenant/t/v1/more", headers={"x-mark": "m"}).json() is True

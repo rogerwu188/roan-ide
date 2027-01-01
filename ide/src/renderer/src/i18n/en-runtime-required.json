@@ -237,13 +237,25 @@
           "name": "Name",
           "size": "Size"
         },
+        "ArtifactPublishButton": {
+          "sharing": "Sharing…"
+        },
         "ArtifactsPage": {
           "deleteBatchStopped_one": "Could not delete “{{name}}”. {{count}} more was not deleted.",
           "deleteBatchStopped_other": "Could not delete “{{name}}”. {{count}} more were not deleted.",
-          "deleteManyDescription_one": "{{count}} artifact will no longer be available at its public link.",
-          "deleteManyDescription_other": "{{count}} artifacts will no longer be available at their public links.",
+          "deleteManyDescription_one": "Delete {{count}} artifact? Any shared links will stop working.",
+          "deleteManyDescription_other": "Delete {{count}} artifacts? Any shared links will stop working.",
           "deleted_one": "{{count}} artifact deleted",
-          "deleted_other": "{{count}} artifacts deleted"
+          "deleted_other": "{{count}} artifacts deleted",
+          "emptyCopy": "Open an HTML or Markdown file and select Share as artifact, or ask your agent to share it.",
+          "openAccountSettings": "Open account settings",
+          "signIn": "Sign in to ROAN IDE",
+          "signInAgainAction": "Sign in again",
+          "unconfiguredCopy": "ROAN IDE account sign-in is not configured on this machine yet."
+        },
+        "artifact-publish-flow": {
+          "9a078a0c65": "Artifact sharing is unavailable",
+          "bba20daa6d": "Sign in to ROAN IDE and try again."
         }
       },
       "automations": {
@@ -464,6 +476,14 @@
             "teamCount_one": "{{count}} team",
             "teamCount_other": "{{count}} teams"
           }
+        }
+      },
+      "mobile": {
+        "MobilePage": {
+          "3c1f7168bb": "Pairing code copied",
+          "6a66e38943": "Failed to copy pairing code",
+          "diagnosticsCopied": "Diagnostics copied",
+          "diagnosticsCopyFailed": "Failed to copy diagnostics"
         }
       },
       "onboarding": {
@@ -775,6 +795,12 @@
           "detectedServers_one": "{{detected}} detected · {{count}} server",
           "detectedServers_other": "{{detected}} detected · {{count}} servers"
         },
+        "MobileSettingsPane": {
+          "174f4a3c6d": "Control terminals and agents from your phone.",
+          "e7a3ae8c4e": "Mobile",
+          "installIntro": "Install ROAN IDE Mobile from the",
+          "installOutro": ", then pair below."
+        },
         "OrchestrationSkillAgentCoverage": {
           "fullCoverage_one": "All 1 detected agent has the skill.",
           "fullCoverage_other": "All {{value0}} detected agents have the skill."
@@ -888,9 +914,42 @@
           "permissionsRequired_one": "{{value0}} permission required before agents can operate app windows.",
           "permissionsRequired_other": "{{value0}} permissions required before agents can operate app windows."
         },
+        "mobile": {
+          "settings": {
+            "search": {
+              "671eb4173c": "Control terminals and agents from your phone."
+            }
+          }
+        },
         "restartServer": {
           "terminalsRunning_one": "{{count}} terminal is still running on this host. Close it, then restart ROAN IDE’s server.",
           "terminalsRunning_other": "{{count}} terminals are still running on this host. Close them, then restart ROAN IDE’s server."
+        },
+        "roanAccount": {
+          "artifactsDescription": "Publish HTML and Markdown files, then manage every shared link from ROAN IDE.",
+          "artifactsTitle": "Artifact sharing",
+          "benefitsTitle": "Included with your account",
+          "deviceReportNamedViewers": "Owners and admins at {{teams}} can view reports from this device.",
+          "deviceReportViewers": "Team owners and admins can view reports from this device.",
+          "keywordAccount": "account",
+          "keywordCloud": "cloud",
+          "keywordLogin": "login",
+          "keywordLogout": "logout",
+          "keywordRelay": "relay",
+          "keywordSignIn": "sign in",
+          "keywordSignOut": "sign out",
+          "managed": "Your team manages some ROAN IDE settings.",
+          "mdmManaged": "Sign-in is required on this device by your organization.",
+          "relayDescription": "Connect ROAN IDE Mobile to this desktop across cellular or any Wi-Fi.",
+          "relayTitle": "ROAN IDE Relay",
+          "reportingDetails": "Device reporting details",
+          "reportingDisclosure": "The Devices view shows your ROAN IDE version, release channel, device name, platform, update status, required plugins ROAN IDE couldn’t install, and when the device last reported.",
+          "searchDescription": "Sign in or out of the account used by Artifacts and ROAN IDE Relay.",
+          "signIn": "Sign in to ROAN IDE",
+          "signInAgain": "Sign in again",
+          "signOut": "Sign out",
+          "skillsDescription": "Share one skill or a whole set behind an unlisted link, and install them on any machine you use.",
+          "skillsTitle": "Skill sharing"
         },
         "serverList": {
           "sharedLinks_one": "Shared · {{count}} link",
@@ -944,10 +1003,6 @@
         }
       },
       "sidebar": {
-        "AddProjectMenu": {
-          "browseFolder": "Browse folder…",
-          "createNewProject": "Create new project…"
-        },
         "AddRemoteHostDialog": {
           "sshImportSynced": "Added {{value0}} host{{value1}} to ROAN IDE.",
           "sshImportSynced_one": "Added {{count}} host to ROAN IDE.",
@@ -1025,24 +1080,20 @@
         "SidebarFeedbackDialog": {
           "26108d3699": "Join Discord",
           "3460258a54": "Follow on X",
+          "5b120b9634": "Submit anonymously",
+          "8de03e23c5": "Submit with your typed feedback only, or connect `gh` to include GitHub identity.",
           "9b33530b3d": "Other ways to reach us",
+          "c9e5ea0791": "GitHub:",
+          "d20439c560": "Checking GitHub identity…",
           "d245c4ef6c": "GitHub issues"
-        },
-        "SidebarHeader": {
-          "addProject": "Add project"
         },
         "SidebarRepositoryFilterSection": {
           "selectedProjects_one": "{{count}} project",
           "selectedProjects_other": "{{count}} projects"
         },
         "SidebarSettingsHelpMenu": {
-          "4cf5b868d7": "Send Feedback",
-          "5687ab246a": "GitHub",
-          "5f83d86d92": "Changelog",
           "c4f8e1b72a": "X",
-          "cdc87f897e": "Docs",
-          "eb9884e55b": "Discord",
-          "f8a2c91d4e": "Milestones"
+          "eb9884e55b": "Discord"
         },
         "SidebarWorkspaceOptionsMenu": {
           "optionsActiveFilters_one": "Workspace options ({{count}} filter active)",
@@ -1149,6 +1200,10 @@
         "SkillInstallReviewContent": {
           "placementsChecked_one": "{{count}} placement checked.",
           "placementsChecked_other": "{{count}} placements checked."
+        },
+        "SkillShareDialog": {
+          "reconnect": "Reconnect your ROAN IDE account before sharing.",
+          "unconfigured": "Connect an ROAN IDE Cloud account before sharing."
         },
         "count": {
           "deleteFolder_one": "{{count}} folder",
@@ -1609,6 +1664,12 @@
         "slackWorkspace_other": "{{count}} Slack workspaces"
       }
     },
+    "botTarget": {
+      "channelLabel": "Channel",
+      "channelPlaceholder": "#channel or a Slack link",
+      "resultsToChannel": "A channel",
+      "resultsToChannelNeedsSlack": "A channel (connect Slack first)"
+    },
     "extraAgentArgs": {
       "errors": {
         "controlCharacters": "Extra arguments cannot contain control characters or line breaks.",
@@ -1838,6 +1899,7 @@
       "showMoreWorkers_other": "Show {{count}} more workers"
     },
     "connectors": {
+      "emptyNote": "Let people reach {{name}} on GitHub and Linear or connect other apps.",
       "needYou_one": "{{count}} needs you",
       "needYou_other": "{{count}} need you"
     },
@@ -1969,6 +2031,11 @@
       "remoteUnknown": "Delivery unknown",
       "unavailableBot": "Unavailable bot"
     },
+    "host": {
+      "notice": {
+        "notReaching": "Linear and GitHub can’t reach {{name}}."
+      }
+    },
     "hover": {
       "itemsNeedYou_one": "{{count}} item it flagged for you",
       "itemsNeedYou_other": "{{count}} items it flagged for you",
@@ -2076,6 +2143,8 @@
       "youAndOthers_other": "You and {{count}} others"
     },
     "share": {
+      "cancelSignIn": "Cancel sign-in",
+      "description": "Anyone with the link can make a copy.",
       "ownersComputer": "{{name}}’s computer",
       "review": {
         "files_one": "{{count}} file",
@@ -3558,9 +3627,11 @@
     "terminalsNotMeasured_other": "{{count}} terminals not measured"
   },
   "roan": {
+    "authenticationFailed": "Authentication failed",
     "autoModel": "{{value0}} · Auto model",
     "autoTerminalDefault": "Auto (terminal default)",
     "autoTimeToFirstToken": "Auto · Time to first token",
+    "cantCancelBrowserAuthorizationTryAgain": "Can’t cancel browser authorization. Try again.",
     "cantDetermineWhichExecutorSupportsThisModel": "Can’t determine which executor supports this model",
     "cantReachROANOSCheckTheConnectionAnd": "Can’t reach ROAN OS. Check the connection and server URL.",
     "cantReachTheUpdateServerCheckYourConnection": "Can’t reach the update server. Check your connection and retry.",
@@ -3572,21 +3643,27 @@
     "clickAChangedLineInTheDiffTo": "Click a changed line in the diff to comment. Check the file, line number and suggestion before sending.",
     "clickAFileInTheTreeToEdit": "Click a file in the tree to edit it. Drag reference files into the agent input.",
     "computePoolEndpointNotFoundCheckTheROAN": "Compute pool endpoint not found. Check the ROAN OS URL and version.",
+    "computePoolReadOnly": "Compute pool (read-only)",
     "computePoolReturnedNoTextCheckTheResult": "Compute pool returned no text. Check the result in the workbench.",
     "computePoolUnavailableTryAgainLater": "Compute pool unavailable. Try again later.",
+    "confirmInROANOSYourKeyStaysIn": "Confirm in ROAN OS. Your key stays in macOS Keychain or Windows Credential Manager, outside project files and logs.",
     "continueContinueFrom": "Continue (continue_from)",
     "couldntLoadAccountSelection": "Couldn’t load account selection",
+    "couldntLoadComputePool": "Couldn’t load compute pool",
     "couldntLoadRetry": "Couldn’t load. Retry",
     "couldntSaveComputePoolAccountTryAgain": "Couldn’t save compute pool account. Try again.",
+    "currentServer": "Current server · ",
+    "default": "Default",
+    "defaultROANOSServerHttpsAgentsRoanLife": "Default ROAN OS server http://127.0.0.1:8787",
     "downloadedPreparingToInstallUpdateNotYetApplied": "Downloaded. Preparing to install. Update not yet applied.",
     "editFilesInAWorkspaceGroupTasksIn": "Edit files in a workspace. Group tasks in ROAN OS projects. Use the folder plus button in the sidebar to create one.",
     "effort": "Effort",
+    "enterAServerURLStartingWithHttpOr": "Enter a server URL starting with http:// or https://",
     "errorAttachmentNotReady": "Attachment isn’t ready",
     "errorBadContinuation": "This conversation can’t be resumed",
     "errorBadRequest": "Invalid request",
     "errorCancelled": "Task canceled",
     "errorCode": "Error code",
-    "errorFailed": "Task failed",
     "errorNoUsableExecutor": "No executor available",
     "errorNotFound": "Resource not found",
     "errorProjectBusy": "Project busy. Try again later.",
@@ -3598,29 +3675,46 @@
     "event": "Event",
     "events": "Events",
     "firstTokenInMs": "First token in {{value0}} ms",
+    "free": "Free",
+    "freeSlots": "Free slots",
     "freeUpDiskSpaceAndTryAgain": "Free up disk space and try again.",
+    "heartbeat": "Heartbeat · ",
+    "ifTheIDEDoesntReopenSelectBrowserDidnt": "If the IDE doesn’t reopen, select “Browser didn’t return?” to retry with a local callback.",
     "inSettingsKeyboardShortcutsCustomizeKeysToOpen": "In Settings → Keyboard shortcuts, customize keys to open files, search or create workspaces.",
     "invalidCredentialsAuthorizeAgainInYourBrowser": "Invalid credentials. Authorize again in your browser.",
     "invalidModelName": "Invalid model name",
     "invalidReasoningEffort": "Invalid reasoning effort",
     "invalidRequestSelectAnAvailableProjectInThe": "Invalid request. Select an available project in the workbench and retry.",
+    "keyExpiredReconnectToROANOS": "Key expired. Reconnect to ROAN OS.",
+    "label": "/",
     "loadingAccounts": "Loading accounts…",
+    "localCallbackOpenedSelectAuthorizeInTheBrowser": "Local callback opened. Select Authorize in the browser to sign in automatically.",
+    "localCallbackReopenedSelectAuthorizeInTheBrowser": "Local callback reopened. Select Authorize in the browser to sign in automatically.",
     "modelAndExecutorDontMatch": "Model and executor don’t match",
     "modelErrorWithReason": "{{prefix}}: {{reason}}",
     "modelProviderChangedStartANewChatBefore": "Model provider changed. Start a new chat before sending.",
     "noEventsYet": "No events yet",
+    "noExecutorsAvailable": "No executors available",
     "noTerminalAvailableTaskWillBeQueued": "No terminal available. Task will be queued.",
     "noTokenReceivedTryAgain": "No token received. Try again.",
     "notSavedTryAgain": "Not saved. Try again.",
+    "onlineTerminals": "Online terminals",
+    "onlineTerminals345": "(online terminals)",
     "openAPageInTheBuiltInBrowser": "Open a page in the built-in browser. Enter design mode and pick an element. Check the screenshot and page before sending.",
     "openATerminalTabAndSplitItTo": "Open a terminal tab and split it to see commands and logs together. Search the terminal for earlier output.",
     "openAgentSettings": "Open agent settings",
     "openLinkedGitHubOrLinearIssuesInTasks": "Open linked GitHub or Linear issues in Tasks. Reuse their details when creating a workspace.",
     "openLinkedIssuesInTasksToSendA": "Open linked issues in Tasks. To send a task to the compute pool, select New task and choose a ROAN OS project.",
+    "openROANOSInYourBrowserAndSelect": "Open ROAN OS in your browser and select Authorize to sign in automatically.",
     "openTerminalsFilesAndBrowserTabsInOne": "Open terminals, files and browser tabs in one workspace. Close the ROAN workbench to return to the editor.",
     "openWorkbench": "Open workbench",
+    "openingBrowser": "Opening browser…",
+    "poolQuotaHint": "Out of personal quota? Continue this conversation in the ROAN compute pool.",
+    "readOnlyDataFromROANOSV1Workers": "Read-only data from ROAN OS /v1/workers. Terminal status can’t be changed here.",
     "reviewEachFileInSourceControlOrganizeYour": "Review each file in Source Control. Organize your comments and confirm the changes to commit.",
+    "revoked": "Revoked",
     "roanOSCouldntProcessTheRequest": "ROAN OS couldn’t process the request.",
+    "roanOSDiskSpaceLeftMB": " · ROAN OS disk space left {{value0}} MB",
     "runRoanHelpInATerminalWithThe": "Run roan --help in a terminal with the CLI configured to list available commands.",
     "saveYourWorkAndQuitROANIDEOpen": "Save your work and quit ROAN IDE. Open the DMG, drag the app to Applications and confirm replacement. Stop if the system blocks the installation.",
     "saving": "Saving…",
@@ -3628,11 +3722,15 @@
     "selectAnImagePDFCSVOrMarkdownFile": "Select an image, PDF, CSV or Markdown file in the tree to preview it.",
     "selectInTheSidebarThenChooseAProject": "Select + in the sidebar, then choose a project and branch. Use separate workspaces for parallel changes.",
     "selectTheProjectAgainInTheWorkbench": "Select the project again in the workbench.",
-    "selectedModelUnavailable": "Selected model unavailable",
     "sendTasksToTheROANComputePoolFrom": "Send tasks to the ROAN compute pool from the workbench.",
+    "serverURL": "Server URL",
+    "slots": "Slots · ",
     "startPoolTaskInSidebar": "Select New task in the sidebar to start a conversation in the ROAN compute pool.",
     "stepFiles": "Changed {{n}} files",
     "stepTools": "Other actions: {{n}}",
+    "switchServer": "Switch server",
+    "switchServerOrAccount": "Switch server or account",
+    "terminals": "terminals",
     "testFailedCheckYourROANOSConnection": "Test failed. Check your ROAN OS connection.",
     "testLatency": "Test latency",
     "timedOutWaitingForAResponseCheckTask": "Timed out waiting for a response. Check task progress in the workbench.",
@@ -3643,14 +3741,11 @@
     "unsupportedProvider": "Unsupported provider",
     "updateIncompleteRetryOrDownloadTheOfficialInstaller": "Update incomplete. Retry or download the official installer.",
     "usagePoolHint": "Check remaining quota and reset times in Usage. If your personal quota runs out, continue with the ROAN compute pool.",
+    "usingALocalCallbackSelectAuthorizeOnThe": "Using a local callback. Select Authorize on the new page.",
     "verificationFailedDontInstallThisUpdateCheckThe": "Verification failed. Don’t install this update. Check the official release again.",
+    "waitingForAuthorizationTheLinkExpiresIn5": "Waiting for authorization. The link expires in 5 minutes.",
     "waitingForFirstToken": "Waiting for first token…",
-    "workspaceApplyFailed": "Couldn’t write the changes to your local folder. Try again.",
-    "workspaceNotGit": "This folder isn’t a Git repository on this computer, so its code can’t be sent.",
-    "workspaceResultFailed": "The code changes couldn’t be brought back.",
-    "workspaceSnapshotFailed": "Couldn’t read the code in this folder.",
-    "workspaceTooLarge": "The code is larger than {{value0}} MiB. Add large files to .gitignore and send again.",
-    "workspaceUnsupported": "This ROAN OS site can’t work on local code yet. Try again after the site is updated."
+    "youCanUseALocalOrSelfHosted": ". You can use a local or self-hosted ROAN OS server."
   },
   "runtime": {
     "remoteServerPairingErrors": {
@@ -3730,6 +3825,7 @@
       "connectorRequests": "{{count}} requests",
       "connectorRequests_one": "{{count}} request",
       "connectorRequests_other": "{{count}} requests",
+      "googleNotConnected": "Not connected yet",
       "lookAround": {
         "suggestions_one": "{{count}} suggestion",
         "suggestions_other": "{{count}} suggestions"
@@ -3755,6 +3851,8 @@
         "tidyUp": "Tidy-up · Undo puts back all of its MEMORY.md changes",
         "undo": "Undo"
       },
+      "noSlackWorkspaces": "No Slack workspaces yet",
+      "queueFollowUpsDescription": "When on, new messages wait until the bot finishes. When off, the bot reads them at its next step.",
       "skills": {
         "count_one": "{{count}} skill",
         "count_other": "{{count}} skills"
@@ -3786,6 +3884,15 @@
         "imported_other": "Imported {{count}} passwords",
         "neverHeading_one": "Never saved for {{count}} site",
         "neverHeading_other": "Never saved for {{count}} sites"
+      }
+    },
+    "cloudConsole": {
+      "manageInBrowser": "Manage in browser",
+      "signInFailed": "Couldn’t sign you in to the console",
+      "signInFailedDetail": "Your browser opened it anyway. Sign in there to continue.",
+      "teamAdmin": {
+        "description": "Manage your team in your browser.",
+        "title": "Team & admin"
       }
     },
     "deleteAccount": {

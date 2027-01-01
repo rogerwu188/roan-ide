@@ -90,6 +90,12 @@ def agent_env(extra: Optional[dict] = None) -> dict:
     ever handed to the worker's own push step, never to an executor."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("AGENT_RUNTIME_")
            and k != "sampleproject_STATION"} | (extra or {})
+    if os.environ.get("AGENT_RUNTIME_CLOUD_ID"):
+        # Only model_gateway.environment may install a grant. Neither a probe nor a subscription
+        # inherits an endpoint or a bearer, including those for the other executor.
+        for key in ("sampleproject_MODEL_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL",
+                    "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY"):
+            env.pop(key, None)
     env.pop(dispatch_tools.TOKEN_ENV, None)
     for key in PUSH_CREDENTIAL_VARS:
         env.pop(key, None)
@@ -143,12 +149,17 @@ class CliAdapter:
         if getattr(self, "dispatch_url", None):
             env[dispatch_tools.TOKEN_ENV] = self.dispatch_token
         command = await asyncio.to_thread(self.command, workdir, resume)   # writes files, may ask the CLI its version
-        self.proc = await asyncio.create_subprocess_exec(
-            *command, cwd=workdir,
-            # what the worker prepared for this task (the tests' environment first on PATH)
-            env=env,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            start_new_session=True, limit=1024 * 1024)
+        options = dict(stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                       stderr=asyncio.subprocess.PIPE, start_new_session=True, limit=1024 * 1024)
+        if scope := getattr(self, "trial_scope", None):
+            from worker.trial_sandbox import Launch
+            files = [getattr(self, field, None) for field in ("settings_file", "catalog_file")]
+            launch = Launch(*scope, workdir)
+            if getattr(self, "dispatch_url", None):
+                launch.broker.dispatch = self.dispatch_token
+            self.proc = await launch.spawn(command, workdir, files=files, **options)
+        else:
+            self.proc = await asyncio.create_subprocess_exec(*command, cwd=workdir, env=env, **options)
         self.started_monotonic = time.monotonic()
         shield.order(self.proc.pid, low=self.low_priority)
         self._group = self.proc.pid  # owned only after our start_new_session spawn
@@ -294,6 +305,8 @@ class CliAdapter:
         finally:
             wait.cancel()
             await self.close_group()
+        if release := getattr(self.proc, "trial_release", None):
+            await release
         res = await asyncio.to_thread(self.final_result)     # codex reads its rollout and last-message files
         res["ok"] = bool(res.get("ok")) and self.proc.returncode == 0 and not self.cancelled
         res["exit_code"] = self.proc.returncode

@@ -7,11 +7,14 @@ import sqlite3
 import threading
 from contextlib import closing
 
+from server import background
+
 EVERY_S = 10
 LIMIT_PAGES = 16000     # 64 MB: if this thread falls behind or has died, a commit does it after all
 
 
 def keep(db, stop, every=EVERY_S):
+    background.lower_priority()
     done = None
     with closing(sqlite3.connect(db.path, isolation_level=None)) as conn:
         while not stop.wait(every):

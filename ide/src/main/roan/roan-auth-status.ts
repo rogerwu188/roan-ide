@@ -1,3 +1,4 @@
+import { rememberLiveIdentity } from './live/live-site'
 import { roanRequest } from './roan-http'
 import { translateMain } from '../i18n/main-translate'
 import {
@@ -149,7 +150,7 @@ export async function verifyRoanIdentity(
         via: identity.via
       }
     : null
-  return {
+  const status = {
     configured: true,
     source,
     keyPrefix: null,
@@ -158,6 +159,8 @@ export async function verifyRoanIdentity(
     siteName,
     reviewOwner: me ? reviewOwner(baseUrl, me.email) : undefined
   }
+  rememberLiveIdentity(status)
+  return status
 }
 
 // Earlier sites advertise neither feature on /v1/me. Probe with this login only, never by creating work.

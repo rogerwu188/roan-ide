@@ -16,6 +16,7 @@ git push is denied: only the worker publishes. The prompt goes in on stdin. Cont
 per-session dir).
 """
 import json
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -98,7 +99,13 @@ class ClaudeCodeAdapter(CliAdapter):
         limits = cli_policy.claude_settings(policy, self.requested_model) if policy else {}
         trusted = getattr(self, "trusted", False)
         merge = getattr(self, "merge_order", False)
-        if trusted and (limits or merge):
+        trial = bool(getattr(self, "trial_scope", None))
+        if trial:
+            # All tools including Read are already inside the outer sandbox.
+            trusted = False
+            rules = {"permissions": {"allow": ["Bash", "Read", "Write", "Edit", "Glob", "Grep"],
+                                      "deny": NO_PUSH if merge else []}}
+        elif trusted and (limits or merge):
             rules = {"permissions": {"deny": NO_PUSH}} if merge else {}
         else:
             rules = task_settings(workdir, getattr(self, "test_bin", "") or "", getattr(self, "dev_domains", None), merge)
@@ -123,7 +130,7 @@ class ClaudeCodeAdapter(CliAdapter):
         extra = (config.get("AGENT_RUNTIME_CLAUDE_ALLOWED_TOOLS") or "").strip()
         if not getattr(self, "controller_only", False) and extra and extra != config.DEFAULTS["AGENT_RUNTIME_CLAUDE_ALLOWED_TOOLS"]:
             cmd.append("--allowedTools=" + extra)
-        if getattr(self, "gateway_url", None) or getattr(self, "dispatch_url", None):
+        if trial or os.environ.get("AGENT_RUNTIME_CLOUD_ID") or getattr(self, "gateway_url", None) or getattr(self, "dispatch_url", None):
             # Keep repository hooks and environment overrides out of the credential-bearing CLI.
             cmd += ["--setting-sources", ""]
         if self.requested_model:

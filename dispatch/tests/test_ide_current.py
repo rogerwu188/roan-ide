@@ -39,11 +39,24 @@ def client(monkeypatch, tmp_path):
 
 
 def test_current_versions_per_platform():
-    assert (MAC_VERSION, WIN_VERSION) == ("0.1.33", "0.1.33")
-    assert CURRENT_VERSION == "0.1.33"  # the newer of the two
+    assert (MAC_VERSION, WIN_VERSION) == ("0.1.39", "0.1.39")
+    assert CURRENT_VERSION == "0.1.39"  # the newer of the two
 
 
-@pytest.mark.parametrize("old", ["0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.0.9"])  # 发布前的 0.1.6、更早的主站 0.1.5、0.1.4、samplesite 镜像 0.1.3
+@pytest.mark.parametrize("version", sorted({MAC_VERSION, WIN_VERSION}))
+def test_current_versions_have_release_notes_in_every_language(version):
+    """A new version is not published without saying what changed: ide_catalog.NOTES, and its words in en / ko / es."""
+    from server import i18n, ide_catalog
+    assert version in ide_catalog.NOTES, f"ide_catalog.NOTES has no {version}"
+    note = ide_catalog.NOTES[version]
+    assert len(note) == 2 and all(text.strip() for text in note)
+    for lang in ("en", "ko", "es"):
+        own = json.loads((i18n.WORDS / f"{lang}.json").read_text(encoding="utf-8"))   # not the English fallback
+        for text in note:
+            assert own.get(text, "").strip(), f"{lang}.json: no translation of the {version} note: {text}"
+
+
+@pytest.mark.parametrize("old", ["0.1.37", "0.1.36", "0.1.33", "0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.0.9"])  # 发布前的 0.1.6、更早的主站 0.1.5、0.1.4、samplesite 镜像 0.1.3
 def test_older_official_follows_current(old):
     cfg = official(old, version=old, note="keep-me")
     cfg["mac"]["sha"] = "synthetic"
@@ -63,9 +76,9 @@ def test_without_version_fields_only_links_move():
 
 
 def _bad_configs():
-    yield "equal", official("0.1.33")
+    yield "equal", official("0.1.39")
     yield "already-split", {"mac": official("0.1.7")["mac"], "win": official("0.1.8")["win"]}
-    yield "higher", official("0.1.34")
+    yield "higher", official("0.1.40")
     yield "higher-major", official("1.0.0")
     yield "empty", {}
     yield "not-dict", ["x"]
@@ -105,7 +118,7 @@ def test_everything_else_unchanged(name, cfg):
     assert ide_current.follow_current(cfg) == before
 
 
-@pytest.mark.parametrize("old", ["0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.8", "0.1.7", "0.1.6", "0.1.4", "0.1.3"])
+@pytest.mark.parametrize("old", ["0.1.37", "0.1.36", "0.1.33", "0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.8", "0.1.7", "0.1.6", "0.1.4", "0.1.3"])
 @pytest.mark.parametrize("host", ["agents.example", "samplesite.example"])
 def test_scheduler_json_html_and_connect_line(client, monkeypatch, old, host):
     monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(official(old)))
@@ -120,7 +133,7 @@ def test_scheduler_json_html_and_connect_line(client, monkeypatch, old, host):
     assert CUR["win"]["url"] in line and CUR["mac"]["url"] in line and f"{old}-win" not in line
 
 
-@pytest.mark.parametrize("old", ["0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.4"])
+@pytest.mark.parametrize("old", ["0.1.37", "0.1.36", "0.1.33", "0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.4"])
 def test_official_site(client, monkeypatch, old):
     monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(official(old)))
     page = client.get("/", headers={"Host": "ide.roan.example.com"}).text
@@ -128,7 +141,7 @@ def test_official_site(client, monkeypatch, old):
     assert f"下载 {MAC_VERSION}" in page and f"下载 {WIN_VERSION}" in page and old not in page
 
 
-@pytest.mark.parametrize("cfg", [official("0.1.34"), {"mac": {"url": "https://dl.example/a.dmg", "version": "0.1.3"},
+@pytest.mark.parametrize("cfg", [official("0.1.40"), {"mac": {"url": "https://dl.example/a.dmg", "version": "0.1.3"},
                                                       "win": {"url": "https://dl.example/w.exe", "version": "0.1.3"}}])
 def test_custom_or_newer_served_as_configured(client, monkeypatch, cfg):
     monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(cfg))
@@ -254,86 +267,39 @@ def test_versions_compare_by_number_not_text(monkeypatch):
 
 
 REPO = "https://github.com/rogerwu188/roan-ide"
-SOURCE_LABEL = "在 GitHub 上查看 ROAN IDE"
+SOURCE_LABEL, LICENCE = "源代码 · GitHub", "MIT 许可"
+IDE_SITE = {"Host": "ide.roan.example.com"}
 
 
-def test_trial_source_only_on_manual_download_page(client, monkeypatch):
-    from server import app as server
-    set_current(monkeypatch, "0.1.6", "0.1.6")
+@pytest.mark.parametrize("cfg", [official(MAC_VERSION), official("0.1.6"), {"win": CUR["win"]}, {}])
+def test_source_link_on_both_download_pages(client, monkeypatch, cfg):
+    """Beside the downloads, whichever version is offered."""
     monkeypatch.delenv("ROAN_IDE_SOURCE_URL", raising=False)
-    monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(PREVIOUS_TRIAL))
-    path = "/v1/ide/downloads"
-    page = client.get(path, headers=CHROME, follow_redirects=False)
-    assert page.status_code == 200 and "location" not in page.headers
-    assert "default-src 'none'" in page.headers["content-security-policy"]
-    assert page.headers["referrer-policy"] == "no-referrer"
-    assert page.text.count(REPO) == page.text.count(SOURCE_LABEL) == 1
-    assert f'href="{REPO}" target="_blank" rel="noopener noreferrer">{SOURCE_LABEL}</a>' in page.text
-    assert page.text.index("当前版本 0.1.6") < page.text.index(SOURCE_LABEL) < page.text.index("Mac · Apple")
-    assert '<script' not in page.text and "refresh" not in page.text
-    assert page.text.count("下载 ↓") == 3 and 'id="mac-install"' in page.text
-    assert client.get(path).json() == PREVIOUS_TRIAL | {"configured": True, "version": "0.1.6"}
-    assert SOURCE_LABEL not in client.get("/", headers={"Host": "ide.roan.example.com"}).text
-    assert SOURCE_LABEL not in server.ide_downloads_html()
-
-
-def test_github_source_hint_not_applied_to_0_1_7(client, monkeypatch):
-    from server import app as server
-    set_current(monkeypatch, "0.1.7", "0.1.7")
-    monkeypatch.delenv("ROAN_IDE_SOURCE_URL", raising=False)
-    monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(TRIAL))
-    html = client.get("/v1/ide/downloads", headers=CHROME).text
-    assert "ROAN IDE 0.1.7 试用版" in html
-    assert SOURCE_LABEL not in html and REPO not in html
-    # A site still offering the 0.1.6 package directly keeps its 0.1.6 notice and GitHub source hint.
-    direct = {"mac": {"url": OLD_ARM}, "win": {"url": PREVIOUS_TRIAL["win"]["url"]}}
-    monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(direct))
-    page = client.get("/v1/ide/downloads", headers=CHROME).text
-    assert "ROAN IDE 0.1.6 试用版" in page and 'id="mac-install"' in page
-    assert page.count(SOURCE_LABEL) == page.count(REPO) == 1
-    assert client.get("/v1/ide/downloads").json()["mac"]["url"] == OLD_ARM
-    assert SOURCE_LABEL not in server.ide_downloads_html()
-
-
-@pytest.mark.parametrize("cfg,show", [
-    (official("0.1.3"), True),  # upgraded to the current 0.1.6 before rendering
-    ({"mac": {"url": OLD_ARM}}, True),
-    ({"mac": {"x64_url": OLD_INTEL}}, True),
-    ({"win": PREVIOUS_TRIAL["win"]}, True),
-    ({"mac": {"url": CUSTOM_OLD, "version": "0.1.6"}}, False),
-    ({"win": {"url": PREVIOUS_TRIAL["win"]["url"] + "?mirror=1"}}, False),
-    ({"mac": {"url": OLD_INTEL, "x64_url": OLD_ARM}}, False),
-    ({"win": official("0.1.5")["win"]}, False),
-    (official("0.1.7"), False),  # 0.1.7 fixed the GitHub link: no old source hint
-    ({"mac": {"url": ARM, "version": "0.1.7"}}, False),
-    ({"win": TRIAL["win"]}, False),
-    ({"version": "0.1.6"}, False),
-])
-def test_trial_source_requires_visible_official_package(client, monkeypatch, cfg, show):
-    set_current(monkeypatch, "0.1.6", "0.1.6")
-    monkeypatch.setenv("ROAN_IDE_SOURCE_URL", REPO)
     monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(cfg))
-    html = client.get("/v1/ide/downloads", headers=CHROME).text
-    assert html.count(SOURCE_LABEL) == html.count(REPO) == int(show)
+    page = client.get("/v1/ide/downloads", headers=CHROME)
+    site = client.get("/", headers=IDE_SITE)
+    for html in (page.text, site.text):
+        assert html.count(REPO) == html.count(SOURCE_LABEL) == html.count(LICENCE) == 1
+        assert f'href="{REPO}" target="_blank" rel="noopener">' in html
+    assert page.text.index("Windows") < page.text.index(SOURCE_LABEL) < page.text.index("Mac 版本选择")
+    assert "default-src 'none'" in page.headers["content-security-policy"] and "<script" not in page.text
+    english = client.get("/?lang=en", headers=IDE_SITE).text
+    assert SOURCE_LABEL not in english and LICENCE not in english and "GitHub" in english
 
 
-def test_github_source_hint_stays_with_0_1_6_at_current_0_1_7(client, monkeypatch):
-    monkeypatch.setenv("ROAN_IDE_SOURCE_URL", REPO)
-    monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps({"mac": {"url": OLD_ARM}}))
-    html = client.get("/v1/ide/downloads", headers=CHROME).text
-    assert "ROAN IDE 0.1.6 试用版" in html
-    assert html.count(SOURCE_LABEL) == html.count(REPO) == 1
-
-
-@pytest.mark.parametrize("source", [
-    "", "  ", "javascript:alert(1)", "http://github.com/rogerwu188/roan-ide",
-    "https://github.com/other/roan-ide", "https://github.com.example/example/roan-ide",
-    REPO + "-fork", REPO + "?ref=other",
-])
-def test_trial_source_respects_disabled_or_custom_repository(client, monkeypatch, source):
-    set_current(monkeypatch, "0.1.6", "0.1.6")
+@pytest.mark.parametrize("source", ["", "  ", "javascript:alert(1)"])
+def test_no_source_link_when_switched_off(client, monkeypatch, source):
     monkeypatch.setenv("ROAN_IDE_SOURCE_URL", source)
-    monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(PREVIOUS_TRIAL))
+    monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(official(MAC_VERSION)))
     html = client.get("/v1/ide/downloads", headers=CHROME).text
-    assert SOURCE_LABEL not in html and "github.com" not in html
-    assert html.count("下载 ↓") == 3 and 'id="mac-install"' in html
+    assert SOURCE_LABEL not in html and "github.com" not in html and html.count("下载 ↓") == 3
+    assert SOURCE_LABEL not in client.get("/", headers=IDE_SITE).text
+
+
+def test_no_source_link_on_a_mirror(client, monkeypatch):
+    from server import site_brand
+    monkeypatch.setattr(site_brand, "_current", site_brand.Brand(name="示例工坊"))
+    monkeypatch.delenv("ROAN_IDE_SOURCE_URL", raising=False)
+    monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(official(MAC_VERSION)))
+    html = client.get("/v1/ide/downloads", headers=CHROME).text
+    assert "github.com" not in html and LICENCE not in html and html.count("下载 ↓") == 3

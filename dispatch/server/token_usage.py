@@ -388,6 +388,17 @@ def task_totals(conn, tasks, through=None, gateway_through=None):
                 yield task["project"] or "default", host, adapter, n
 
 
+def preview(conn, task):
+    """Same lease deduplication and prepared reconciliation as completion, without publishing."""
+    meters = []
+    parts = lease_parts(conn, task, meters=meters)
+    for _, _, _, plan in _settlements_for_task(conn, task, meters, parts, prepare=True):
+        if plan:
+            values, compact, projection = plan
+            lines = projection[0]  # usage_lines.PUBLISH bindings
+            yield dict(adapter=lines[1], lines=lines[4])
+
+
 def record(conn, task_id, cutoff, live_account=None):
     by_lease = {}
     record_batch(conn, [task_id], cutoff, live_account, by_lease=by_lease)

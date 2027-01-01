@@ -116,7 +116,8 @@ def inspect(worker, policy, path, facts, row, resume=None):
     if reason := cloud_cleanup.hold_reason(facts):
         raise Keep(reason)
     job = cloud_space.load_state(worker, path.name, readonly=True)
-    task_preserve.inspect_guard(worker, policy, path, job, initial=True)
+    vm = task_preserve.inspect_guard(worker, policy, path, job, facts, initial=True)
+    task_preserve.check_writes(policy, path, vm, tree)
     previous = (resume or {}).get(row["path"])
     if previous and reusable(previous, path, tree, facts, job):
         local, hashes = previous["local"], previous["upload_sha256"]
@@ -199,7 +200,7 @@ def preview(worker, lookup, *, emit=None, resume=None):
                     inspect(worker, policy, path, facts, row, resume)
                 except Keep as exc:
                     row["reason"] = REASONS.get(exc.code, REASONS["unverifiable"])
-                    if exc.code == "unsafe_repo" and exc.detail:
+                    if exc.code in ("unsafe_repo", "directory_open") and exc.detail:
                         row["reason"] = exc.detail
                     if exc.code == "unknown_task" and failure:
                         row["reason"] = failure

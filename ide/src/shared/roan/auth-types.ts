@@ -1,3 +1,4 @@
+import type { QuotaSnapshot } from './member-quota'
 import type { PoolChatSupport } from './pool-selection'
 
 export type RoanMe = {
@@ -12,6 +13,7 @@ export type RoanMe = {
   [key: string]: unknown
 }
 
+export type ChatSite = { owner: string; name: string }
 export type RoanAccount = { owner: string; baseUrl: string; email: string; siteName?: string }
 
 export type RoanAuthStatus = {
@@ -88,6 +90,8 @@ export type RoanSiteLookup =
 export type LiveWait = { id: string; reason: string }
 
 export type RoanAuthApi = {
+  chatSite(sessionId: string, providerId?: string): Promise<ChatSite | null>
+  onChatSite(listener: (sessionId: string, site: ChatSite) => void): () => void
   consumeLoginSite(): Promise<string | null>
   onLoginSuggested(listener: () => void): () => void
   switchAccount(owner: string): Promise<RoanActionResult>
@@ -95,6 +99,7 @@ export type RoanAuthApi = {
   watchLiveWait(sessionId: string, listener: (wait: LiveWait | null) => void): () => void
   stopLiveWait(sessionId: string, id: string): Promise<void>
   getAuthStatus(): Promise<RoanAuthStatus>
+  getMemberQuota(owner: string, afterTurn?: boolean): Promise<QuotaSnapshot | null>
   getPoolChatSupport(): Promise<PoolChatSupport>
   logout(): Promise<RoanActionResult>
   /** 网页授权：打开调度中心 /connect/ide，监听 roan://auth 与本机回环回调。 */

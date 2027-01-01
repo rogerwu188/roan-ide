@@ -1,3 +1,4 @@
+import { MEMBER_QUOTA_EXHAUSTED, quotaResponse } from '../../shared/roan/member-quota'
 import { isDispatchError, serviceError, serviceText } from '../../shared/roan/service-copy'
 import { mainI18n, translateMain } from '../i18n/main-translate'
 import type { RoanMe, RoanProjectOption } from '../../shared/roan/types'
@@ -58,6 +59,10 @@ function extractError(
       })
     }
   }
+  const quota = quotaResponse(status, body, mainI18n.language)
+  if (quota) {
+    return { errorCode: MEMBER_QUOTA_EXHAUSTED, errorMsg: quota }
+  }
   const b = body as Record<string, unknown>
   const detail =
     b.detail && typeof b.detail === 'object' && !Array.isArray(b.detail)
@@ -111,6 +116,9 @@ export async function roanRequest<T>(
     key = (await loadRoanKey(baseUrl)).key
   }
   const headers: Record<string, string> = { Accept: 'application/json' }
+  if (mainI18n.language) {
+    headers['X-AR-Lang'] = mainI18n.language
+  }
   if (key) {
     headers.Authorization = `Bearer ${key}`
   }

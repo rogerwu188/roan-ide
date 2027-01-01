@@ -1,3 +1,4 @@
+import { poolQuotaScene } from './fixtures/pool-quota-preview'
 import { useRef } from 'react'
 import { NativeExecutionBanner } from '../host-access/NativeExecutionArea'
 import { defineFixture } from '../../../component-fixtures/component-fixture'
@@ -275,3 +276,7 @@ export const trayFourRows720 = scene(720, {
   stopped: false,
   trayRows: { tasks: true, goal: true, mcp: true, queue: true }
 })
+
+export const pool320 = poolQuotaScene(320, true)
+export const pool390 = poolQuotaScene(390, true)
+export const pool720 = poolQuotaScene(720, true)

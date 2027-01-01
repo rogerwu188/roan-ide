@@ -9,5 +9,8 @@ export const NativeChatComposerDetails = memo(function NativeChatComposerDetails
     'settings',
     (settings) => settings?.nativeChatComposerDetails === true
   )
-  return shown ? <NativeChatComposerWorkspace {...props} /> : null
+  if (!shown && !props.structuredTransport) {
+    return null
+  }
+  return <NativeChatComposerWorkspace {...props} quotaOnly={!shown} />
 })

@@ -36,6 +36,7 @@ class Inventory:
 
     def _read(self, path, moving, collect, preview):
         self.total = self.checkout = 0
+        self.newest_file_ns = 0
         self.files, self.repo_files, self.other = set(), set(), []
         self.problem = None
         self.has_git = False
@@ -78,6 +79,9 @@ class Inventory:
                         record(prefix + entry.name, info)
                     name = entry.name
                     mode = info.st_mode
+                    if not stat.S_ISDIR(mode):
+                        # Includes ignored files, links themselves and all Git metadata.
+                        self.newest_file_ns = max(self.newest_file_ns, info.st_mtime_ns)
                     if stat.S_ISLNK(mode):
                         if metadata:
                             self.problem = "Git 元数据含符号链接"

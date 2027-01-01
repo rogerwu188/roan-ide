@@ -1,3 +1,4 @@
+import { CHAT_KEY } from './chat-site'
 import { useSyncExternalStore } from 'react'
 import { translate } from '@/i18n/i18n'
 import type { RoanTaskDetail, RoanWorkspaceApplied } from '../../../../shared/roan/types'
@@ -12,6 +13,7 @@ export type PoolChatState = {
   chat?: PoolChat
   task?: RoanTaskDetail
   loadFailed?: boolean
+  quotaRefusal?: string
   sending?: boolean
   stopping?: boolean
   /** The server refused to continue this conversation, so the next message starts another. */
@@ -25,8 +27,9 @@ export type PoolResultState = {
   gone?: boolean
 }
 
-export const CHAT_KEY = 'roan.pool-chat.v1.'
+export { CHAT_KEY }
 const chats = new Map<string, PoolChatState>()
+const sending = new Map<string, string>()
 export const results = new Map<string, PoolResultState>()
 export const applying = new Map<string, Promise<void>>()
 const listeners = new Set<() => void>()
@@ -97,7 +100,10 @@ export function usePoolResult(owner: string, taskId: string): PoolResultState {
 }
 
 export function update(scope: PoolTab, patch: Partial<PoolChatState>): void {
-  chats.set(tabKey(scope), { ...getPoolChat(scope), ...patch })
+  const key = tabKey(scope)
+  if (patch.sending) sending.set(key, scope.owner)
+  if (patch.sending === false) sending.delete(key)
+  chats.set(key, { ...getPoolChat(scope), ...patch })
   notify()
 }
 
@@ -175,6 +181,13 @@ export function applyPoolResult(
     })
   applying.set(key, run)
   return run
+}
+
+export function hasRunningTaskChat(owner: string) {
+  return (
+    Array.from(sending.values()).includes(owner) ||
+    Array.from(chats.values()).some((state) => state.chat?.owner === owner && poolTaskActive(state))
+  )
 }
 
 export function poolTaskActive(state: PoolChatState): boolean {

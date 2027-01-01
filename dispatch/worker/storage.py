@@ -538,7 +538,10 @@ if __name__ == "__main__":
         print(json.dumps(space(*sys.argv[2:5])))
         raise SystemExit(0)
     base = Path(sys.argv[1])
-    paths = os.getenv("AGENT_RUNTIME_STORAGE_SHARED", ".mirrors:.envs:~/.cache/pip:~/.cache/uv:~/.npm/_cacache")
+    defaults = ".mirrors:.envs:~/.cache/pip:~/.cache/uv:~/.npm/_cacache"
+    if not (base / ".cache").is_symlink():
+        defaults += ":.cache/uv"
+    paths = os.getenv("AGENT_RUNTIME_STORAGE_SHARED", defaults)
 
     def emit(report):
         print(json.dumps(report), flush=True)

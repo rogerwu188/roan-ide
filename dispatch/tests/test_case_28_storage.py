@@ -41,6 +41,19 @@ def put(p, n):
     p.write_bytes(b"x" * n)
 
 
+def test_worker_uv_cache_is_shared_without_following_links(tmp_path, monkeypatch):
+    root = tmp_path / "work"
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("AGENT_RUNTIME_STORAGE_SHARED", raising=False)
+    monkeypatch.setenv("AGENT_RUNTIME_STORAGE_MODE", "apparent")
+    put(root / ".cache/uv/wheel", 72)
+    put(root / ".cache/other", 20)
+    assert asyncio.run(scanner.measure(root))["shared"] == 72
+    (root / ".cache").rename(tmp_path / "outside")
+    (root / ".cache").symlink_to(tmp_path / "outside")
+    assert asyncio.run(scanner.measure(root))["shared"] == 0
+
+
 def test_directories_and_scope(tmp_path):
     root = tmp_path
     put(root / "projects/red/session/attachments/input", 13)

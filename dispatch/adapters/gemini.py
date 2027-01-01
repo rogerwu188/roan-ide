@@ -543,10 +543,15 @@ class GeminiAdapter(CliAdapter):
             from adapters.child_scope import launch
             if sys.platform == "darwin":
                 scope_options["mac_session"] = True
-        self.proc = await launch(
-            *cmd, cwd=workdir, env=self._child_env(),
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            pass_fds=fds or (), start_new_session=True, limit=16 * 1024 * 1024, **scope_options)
+        if scope := getattr(self, "trial_scope", None):
+            from worker.trial_sandbox import Launch
+            self.proc = await Launch(*scope, workdir).spawn(
+                cmd, workdir, stdin=-1, stdout=-1, stderr=-1, start_new_session=True, limit=16 * 1024 * 1024)
+        else:
+            self.proc = await launch(
+                *cmd, cwd=workdir, env=self._child_env(),
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                pass_fds=fds or (), start_new_session=True, limit=16 * 1024 * 1024, **scope_options)
         shield.order(self.proc.pid, low=getattr(self, "low_priority", False))
         self._group = self.proc.pid
         started = getattr(self, "on_started", None)

@@ -48,6 +48,9 @@ def summary(row, user):
 
 
 def access(p, user):
+    if s.trial_caller(user):
+        return dict(trusted=False, access_mode="sandbox", trust_pending=False,
+                    trust_request=None, can_request_trust=False)
     batch = console_batch.current()
     last = batch.row("project_trust", p["name"]) if batch else s.db.one(
         """SELECT * FROM project_requests WHERE project=? AND kind='trust' ORDER BY id DESC LIMIT 1""", p["name"])

@@ -10,7 +10,7 @@ import { cliMissingSentence, notSignedInSentence } from './agent-session-availab
 import {
   agentCliInstallationFailureWords,
   sayAgentSessionFailureEnglish,
-  type AgentSessionFailureCopyId,
+  type AgentSessionFailureCopyId as CopyId,
   type AgentSessionFailureSay
 } from './agent-session-failure-copy'
 import { AGENT_SESSION_GOAL_CONTROL_COPY } from '../view/agent-session-goal-control-copy'
@@ -83,10 +83,7 @@ export type Sentence = (
   say: AgentSessionFailureSay
 ) => string
 
-function quotingForAgent(
-  lead: AgentSessionFailureCopyId,
-  quotedLead: AgentSessionFailureCopyId
-): Sentence {
+function quotingForAgent(lead: CopyId, quotedLead: CopyId): Sentence {
   return (context, fact, _surface, say) =>
     quotingPersonDetail(say, lead, quotedLead, fact.detail, agent(say, context))
 }
@@ -292,6 +289,9 @@ export function agentSessionFailureSentence(
   /** Desktop and phone pass their translations; the host keeps English. */
   say: AgentSessionFailureSay = sayAgentSessionFailureEnglish
 ): string {
+  if (fact.memberQuota && fact.detail?.audience === 'person') {
+    return fact.detail.text
+  }
   const sentence: Sentence = FAILURE_SENTENCES[fact.kind]
   return sentence(context, fact, surface, say)
 }

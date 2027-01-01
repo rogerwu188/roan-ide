@@ -19,6 +19,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import NamedTuple
@@ -557,10 +558,18 @@ def _parse(source, document):
     return rates
 
 
+# Each refresh runs in one thread. Reuse the verified CA store for the
+# batch, without sharing cookies or retaining trust settings across days.
+_batch_tls = ContextVar("official_prices_tls", default=True)
+
+
 def _fetch(source):
     if source == _GEMINI and gemini_prices is not None:
         return gemini_prices.fetch(source)
-    with httpx.stream("GET", source, timeout=6, follow_redirects=False, trust_env=False) as response:
+    if _batch_tls.get() is None:
+        _batch_tls.set(httpx.create_ssl_context(trust_env=False))
+    with httpx.stream("GET", source, timeout=6, follow_redirects=False, trust_env=False,
+                      verify=_batch_tls.get()) as response:
         response.raise_for_status()
         if response.status_code != 200:
             raise ValueError("incomplete document")
@@ -605,7 +614,7 @@ def rechecks_due(conn, day):
             if r[0] in (_OPENAI, _ANTHROPIC, _GEMINI)}
 
 
-def refresh_prices(conn, day, *, recheck_only=False):
+def refresh_prices(conn, day, *, recheck_only=False, stop=None):
     """Publish validated sources together. Retry failed sources on the next call."""
     if day != _today():
         raise ValueError("can only observe today's UTC prices")
@@ -632,8 +641,13 @@ def refresh_prices(conn, day, *, recheck_only=False):
     records = []
     context_records = []
     gemini_records = []
+    batch = _batch_tls.set(None)
     try:
         for source in sorted(pending):
+            # Leave the lease in finally, without publishing a partial batch
+            # or recording failures for sources we never reached.
+            if stop is not None and stop.is_set():
+                return
             try:
                 document = _fetch(source)
             except Exception as exc:
@@ -696,5 +710,6 @@ def refresh_prices(conn, day, *, recheck_only=False):
                         conn.execute("INSERT OR IGNORE INTO price_models VALUES(?,?,?,?)",
                                      (adapter, model, source, tiered))
     finally:
+        _batch_tls.reset(batch)
         with _write(conn):
             conn.execute("DELETE FROM official_price_lease WHERE day=? AND owner=?", (day, owner))

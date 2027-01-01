@@ -8,8 +8,8 @@ git and no GitHub credentials (a GitHub credential that can read this repo can r
   GET /install/worker.tar.gz  the package; Authorization: Bearer <valid enrollment code | worker token>
 
 The package holds only what a worker runs: ar.py, worker/, adapters/, common/, deploy/install-worker.sh,
-deploy/requirements-worker.txt. Never server code, tests or anything else. It is built once per server
-start from the server's own checkout (same release), byte-for-byte reproducible: sorted entries, mtime 0,
+deploy/requirements-worker.txt. Never server code, tests or anything else. It is built once per release
+(or on demand) from the server's own checkout (same release), byte-for-byte reproducible: sorted entries, mtime 0,
 owner 0, gzip without a timestamp, so its sha256 only changes when the code does.
 """
 import gzip
@@ -56,10 +56,13 @@ def build(root: Path) -> dict:
     gz = io.BytesIO()
     with gzip.GzipFile(fileobj=gz, mode="wb", mtime=0, filename="") as g:
         g.write(raw.getvalue())
-    data = gz.getvalue()
+    return describe(gz.getvalue(), files, unpacked)
+
+
+def describe(data, files, unpacked_size):
     sha = hashlib.sha256(data).hexdigest()
     return {"data": data, "sha256": sha, "build": f"{VERSION}+{sha[:12]}", "files": files,
-            "unpacked_size": unpacked}
+            "unpacked_size": unpacked_size}
 
 
 def site_url(host: str, public_hosts: str, tls: bool) -> str:
@@ -83,12 +86,30 @@ def connect_script(server_url: str) -> str:
             .replace("__INSTALL_CURL__", INSTALL_CURL))
 
 
+def cloud_setup_script(server_url: str, code: Optional[str] = None, *, ticket: Optional[str] = None,
+                       worker_name: str = "worker") -> str:
+    """Render one installer. Managed instances redeem a sealed ticket on their own site."""
+    if not SAFE_URL.fullmatch(server_url):
+        raise ValueError("Invalid cloud setup URL")
+    if code is not None and ticket is None and worker_name == "worker" and re.fullmatch(r"enr_[A-Za-z0-9_-]+", code):
+        source = f"printf '%s\\n' '{code}'"
+    elif (code is None and ticket and re.fullmatch(r"[A-Za-z0-9_-]{100}={0,2}", ticket)
+          and re.fullmatch(r"roan-[a-f0-9]{32}", worker_name)):
+        source = f"printf '%s' '{ticket}' | curl -fsS --data-binary @- {server_url}/install/cloud-ticket"
+    else:
+        raise ValueError("Invalid cloud setup parameters")
+    template = Path(__file__).resolve().parent / "static/cloud-setup.sh"
+    return (template.read_text(encoding="utf-8").replace("@SERVER@", server_url)
+            .replace("@ENROLL_SOURCE@", source).replace("@WORKER_NAME@", worker_name))
+
+
 def bootstrap_script(server_url: str, pkg: dict, version: Optional[str] = None) -> str:
     """Render the worker bootstrap script served at /install/worker.sh."""
     if not SAFE_URL.match(server_url):
         raise ValueError(f"unexpected server URL {server_url!r}")
     script = WORKER_SH
     if config.self_managed():
+        script = script.replace("version ${VERSION:-pending}", "version $VERSION" if version else "unknown version")
         script = script.replace("版本 ${VERSION:-待分配}", "版本 $VERSION" if version else "未知版本")
     return (script.replace("@SERVER@", server_url).replace("@SHA256@", pkg["sha256"])
             .replace("@BUILD@", pkg["build"]).replace("@VERSION@", version or "").replace("@INSTALL_CURL@", INSTALL_CURL)
@@ -140,53 +161,58 @@ SHA256='@SHA256@'
 BUILD='@BUILD@'
 VERSION='@VERSION@'
 DIR="$HOME/agent-runtime-worker" NAME="" CODE="${AGENT_RUNTIME_ENROLL_CODE:-}" ONLY=0
+unset AGENT_RUNTIME_ENROLL_CODE
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+  zh*) msg() { printf '%s\n' "$2"; } ;;
+  *) export LC_ALL=C; msg() { printf '%s\n' "$1"; } ;;
+esac
+say() { msg "[worker.sh] $1" "[worker.sh] $2"; }
+die() { msg "[worker.sh] ERROR: $1" "[worker.sh] 错误：$2" >&2; exit 1; }
+
 EXTRA=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --enroll) CODE="$2"; shift 2 ;;
-    --name) NAME="$2"; shift 2 ;;
-    --dir) DIR="$2"; shift 2 ;;
+    --enroll) [ $# -gt 1 ] || die "Missing enrollment code" "请填写登记码。"; CODE="$2"; shift 2 ;;
+    --name) [ $# -gt 1 ] || die "Missing name" "请填写终端名。"; NAME="$2"; shift 2 ;;
+    --dir) [ $# -gt 1 ] || die "Missing directory" "请填写安装目录。"; DIR="$2"; shift 2 ;;
     --download-only) ONLY=1; shift ;;
     *) EXTRA+=("$1"); shift ;;
   esac
 done
-say() { printf '[worker.sh] %s\n' "$*"; }
-die() { printf '[worker.sh] ERROR: %s\n' "$*" >&2; exit 1; }
-[ -n "$CODE" ] || die "--enroll CODE is required (get one in /admin: 添加设备)"
+[ -n "$CODE" ] || die "--enroll CODE is required. Get a code in Terminals > Add terminal." "请用 --enroll 指定登记码。请到「终端池」的「添加终端」获取。"
 NAME="${NAME:-$(hostname -s 2>/dev/null || hostname)}"
-command -v curl >/dev/null 2>&1 || die "curl not found"
-command -v tar >/dev/null 2>&1 || die "tar not found"
-[ ! -e "$DIR/.git" ] || die "$DIR is a git checkout; pass --dir for a separate install directory"
+command -v curl >/dev/null 2>&1 || die "curl not found" "找不到 curl。"
+command -v tar >/dev/null 2>&1 || die "tar not found" "找不到 tar。"
+[ ! -e "$DIR/.git" ] || die "$DIR is a git checkout; pass --dir for a separate install directory" "$DIR 是 Git 工作目录。请用 --dir 指定其他安装目录。"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 umask 077
-printf 'Authorization: Bearer %s\n' "$CODE" > "$tmp/auth"   # the code goes in a header file, not curl's argv
-# Fail on HTTP errors (including tunnel 530) so curl retries. Never redirect the bearer header.
-code="$(curl -fsS @CURL_RETRY@ -o "$tmp/worker.tar.gz" -w '%{http_code}' -H @"$tmp/auth" "$SERVER/install/worker.tar.gz" || true)"
-rm -f "$tmp/auth"
+# Read the header once from a pipe, also on retries. No credential file, argv or redirects.
+code="$(printf 'Authorization: Bearer %s\n' "$CODE" |
+  curl -fsS @CURL_RETRY@ -o "$tmp/worker.tar.gz" -w '%{http_code}' -H @- "$SERVER/install/worker.tar.gz" || true)"
 case "$code" in
   200) ;;
-  401) die "enrollment code refused (expired or already used); get a new one in /admin" ;;
-  *) die "download failed (HTTP ${code:-none}) from $SERVER" ;;
+  401) die "enrollment code refused (expired or already used); get a new one in /admin" "登记码已过期或已使用。请到终端池重新获取。" ;;
+  *) die "download failed (HTTP ${code:-none}) from $SERVER" "从 $SERVER 下载安装包失败（HTTP ${code:-无响应}）。" ;;
 esac
 if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$tmp/worker.tar.gz" | cut -d' ' -f1)"
 else got="$(shasum -a 256 "$tmp/worker.tar.gz" | cut -d' ' -f1)"; fi
-[ "$got" = "$SHA256" ] || die "package sha256 mismatch (got $got, want $SHA256); nothing installed"
-say "安装包已下载（版本 ${VERSION:-待分配}），校验通过"
+[ "$got" = "$SHA256" ] || die "package sha256 mismatch (got $got, want $SHA256); nothing installed" "安装包校验失败。实际值为 $got，预期值为 $SHA256。未进行安装。"
+say "Package downloaded and verified (version ${VERSION:-pending})." "安装包已下载（版本 ${VERSION:-待分配}），校验通过"
 
 mkdir -p "$tmp/pkg"
 tar -xzf "$tmp/worker.tar.gz" -C "$tmp/pkg"
 mkdir -p "$DIR" "$DIR/deploy"
 for part in ar.py worker adapters common deploy/install-worker.sh deploy/requirements-worker.txt; do
-  [ -e "$tmp/pkg/$part" ] || die "package is missing $part"
+  [ -e "$tmp/pkg/$part" ] || die "package is missing $part" "安装包缺少 $part。"
   rm -rf "${DIR:?}/$part"
   mv "$tmp/pkg/$part" "$DIR/$part"
 done
 printf '%s %s\n' "$BUILD" "$SHA256" > "$DIR/.package"
 if [ -n "$VERSION" ]; then printf '%s %s\n' "$SHA256" "$VERSION" > "$DIR/.release-version"; fi
-say "unpacked into $DIR"
-[ "$ONLY" = 1 ] && { say "download only: not installing"; exit 0; }
+say "unpacked into $DIR" "已解压到 $DIR。"
+[ "$ONLY" = 1 ] && { say "download only: not installing" "仅下载，不安装。"; exit 0; }
 umask 022
 AGENT_RUNTIME_ENROLL_CODE="$CODE" bash "$DIR/deploy/install-worker.sh" --server "$SERVER" --name "$NAME" \
   --auto-upgrade "${EXTRA[@]+"${EXTRA[@]}"}"

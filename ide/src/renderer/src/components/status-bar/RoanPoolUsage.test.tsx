@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it } from 'vitest'
 import type { ComponentProps } from 'react'
+import { setRendererUiLanguage } from '@/i18n/i18n'
 import type { RoanApi } from '../../../../shared/roan/types'
 import { applyRoanAuthStatus } from '../roan/roan-auth-state'
 import { getRoanUiState, roanUi } from '../roan/roan-ui-state'
 import { StatusBarUsageArea } from './StatusBarUsageArea'
+
+beforeAll(() => setRendererUiLanguage('zh'))
 
 const originalApi = Object.getOwnPropertyDescriptor(window, 'api')
 const auth = {

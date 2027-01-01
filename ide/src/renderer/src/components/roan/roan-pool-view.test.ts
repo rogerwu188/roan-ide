@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { setRendererUiLanguage } from '@/i18n/i18n'
 import type { RoanTaskDetail, RoanWorker } from '../../../../shared/roan/types'
-import { executorState, poolUsage, summarizePool, taskInsight } from './roan-pool-view'
+import { executorState, poolUsage, poolView, summarizePool, taskInsight } from './roan-pool-view'
 
 beforeAll(() => setRendererUiLanguage('zh'))
 
@@ -188,6 +188,23 @@ describe('taskInsight', () => {
     return rows.find((r) => r.key === key)?.value
   }
 
+  it('distinguishes a quota hold from executor capacity and shows the site message only once', () => {
+    const task = { ...base, status: 'queued', waiting_reason: 'member_quota' }
+    expect(value(taskInsight(task), 'queue')).toBe('等待额度')
+    const details = taskInsight({
+      ...task,
+      queue_reason: 'member_quota',
+      wait_reason: 'member_quota',
+      queue_reason_text: '等待成员额度',
+      wait_reason_text: '等待成员额度',
+      queue_note: '等待成员额度',
+      queue_position: 2
+    })
+    expect(value(details, 'queue')).toBe('等待成员额度')
+    expect(value(details, 'position')).toContain('第 2 位')
+    expect(value(details, 'position')).not.toContain('等待成员额度')
+  })
+
   it('shows queue reason and position from the server for a queued task', () => {
     const rows = taskInsight({
       ...base,
@@ -295,4 +312,31 @@ describe('taskInsight', () => {
     expect(value(rows, 'source')).toBe('执行中')
     expect(value(rows, 'tokens')).toBe('未返回')
   })
+})
+
+it('keeps site capacity and subscriptions separate even for duplicate workers with blocked local logins', () => {
+  const view = poolView([quotaWorker, { ...quotaWorker, id: 'same-host' }, worker('w', 'h')], {
+    slots: { total: 26, running: 1 },
+    terminals: [
+      {
+        host: 'host-q',
+        name: 'Cloud',
+        number: 42,
+        type: 'cloud',
+        access: {
+          claude: { state: 'api', label: 'API', label_en: 'API' },
+          gpt: { state: 'api', label: 'API', label_en: 'API' }
+        }
+      }
+    ]
+  })
+  expect(view.counts).toEqual({ total: 26, idle: 25 })
+  expect(view.terminals).toHaveLength(2)
+  expect(view.terminals[0].access.map((a) => a.state)).toEqual(['api', 'api', 'signed_out'])
+  expect(view.subscriptions.map((a) => [a.signedIn, a.idle])).toEqual([
+    [1, 2],
+    [1, 2],
+    [0, 0]
+  ])
+  expect(poolView([quotaWorker]).terminals[0].access[1].state).toBe('signed_out')
 })

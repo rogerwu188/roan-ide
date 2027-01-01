@@ -113,12 +113,14 @@ def save(settings):
         raise Problem("MAIL_CREDS") from None
 
 
-def send(settings, to, subject, text, html=None):
+def send(settings, to, subject, text, html=None, *, reply_to=None):
     if settings is None:
         raise Problem("MAIL_CREDS")
     try:
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = settings.sender, to, subject
+        if reply_to:
+            msg["Reply-To"] = reply_to
         msg["Date"] = formatdate(localtime=False)
         msg["Message-ID"] = make_msgid(domain=settings.sender.partition("@")[2])
         msg.set_content(text)

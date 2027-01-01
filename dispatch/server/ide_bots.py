@@ -112,6 +112,7 @@ def router(s):
         api.check(row and api.access(s, who, row["project"]) and
                   (row["owner"] == who["uid"] or
                    (not manage and row["recipient"] in ("", who["uid"]))), 404, "bot_share_not_found")
+        api.check(row["owner"] == who["uid"] or not s.trial_caller(who), 404, "bot_share_not_found")
         publisher = api.participant(s, row["owner"], row["project"])
         api.check(publisher, 404, "bot_share_not_found")
         api.check(ver is None or row["version"] == ver, 409, "bot_version_mismatch")
@@ -150,6 +151,8 @@ def router(s):
     @r.get("/v1/bot-packages/members")
     def members(project: str, who=auth):
         api.check(api.access(s, who, project), 403, "forbidden")
+        if s.trial_caller(who):
+            return {"members": []}
         people = s.db.all("""SELECT m.instance_id AS id,m.name FROM members m JOIN member_projects p
               ON m.project=p.project AND m.email=p.email WHERE m.project=? AND p.pname=? AND m.instance_id<>?""",
                           s.project(), project, who["uid"])
@@ -188,7 +191,8 @@ def router(s):
             target = owned(who, package, api.identifier(data, "pinnedVersionId"))[0]
             project, uid = target["project"], who["uid"]
             recipient = api.field(data, "memberId") if data.get("memberId") is not None else ""
-            api.check(not recipient or api.participant(s, recipient, project), 403, "forbidden")
+            api.check(not recipient or (not s.trial_caller(who) and api.participant(s, recipient, project)),
+                      403, "forbidden")
             until = api.deadline(s, data)
             previous = s.db.one(SHARES + " AND l.owner=? AND l.target=? AND b.recipient=?",
                                 s.now(), s.now(), uid, package, recipient)

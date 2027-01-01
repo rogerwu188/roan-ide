@@ -132,6 +132,7 @@ class Ctx:
         self.timing = Timings(received)
         self.stage, self.detail, self.report = "准备", "", report
         self.cache_scope = ""
+        self.trial = False
         self.checkout_receipt = None
         self.pending_dest = None     # run_task keeps a new checkout private through start verification
         self.pending_fd = None
@@ -211,6 +212,10 @@ def _git(args: list[str], cwd: Optional[Path] = None, timeout: float = 900, ctx:
         env = fresh_env()
     else:
         env = git_safe.environment(fresh=fresh)
+    if getattr(ctx, "trial", False):
+        # Do not put the workstation identity in the initial checkout's reflog.
+        env.update(GIT_AUTHOR_NAME="Trial", GIT_AUTHOR_EMAIL="trial@example.invalid",
+                   GIT_COMMITTER_NAME="Trial", GIT_COMMITTER_EMAIL="trial@example.invalid")
     opts = {}
     if stdin is not None:
         opts["stdin"] = stdin
@@ -2080,6 +2085,8 @@ def checkout(mirror: Path, url: str, dest: Path, base_ref: Optional[str], branch
                         raise
                     stamp = prep_cache.generation(mirror) if reuse else None
                 _materialize(mirror, url, stage, start, branch, ctx, wanted, only)
+            if getattr(ctx, "trial", False):
+                _trial_objects(stage, start, wanted, ctx)
             if branch_only:
                 rc, status = _git(["status", "--porcelain", "--untracked-files=all"], cwd=stage)
                 if rc or status.strip() or head(stage) != start:
@@ -2121,6 +2128,27 @@ def _from_spare(spare, mirror, url, plain, start, branch, ctx, wanted):
         spare.record(str(exc) if isinstance(exc, spares.Unusable) else
                      f"用备用副本出错（{getattr(exc, 'code', type(exc).__name__)}）")
         return None
+
+
+def _trial_objects(stage, start, wanted, ctx):
+    """Give Git the selected tree without mounting the station's shared object database.
+
+    Run only on the worker's unpublished checkout. Keep alternates for worker-side
+    publication and recovery. The CLI cannot reach that path inside its sandbox.
+    """
+    def git(*args, stdin=None):
+        rc, out = _git(list(args), cwd=stage, ctx=ctx, stdin=stdin)
+        if rc:
+            raise PrepError("REPO_CHECKOUT_FAILED", "无法准备独立的 Git 工作副本")
+        return out
+
+    trees = git("ls-tree", "-r", "-d", "-z", start)
+    objects = {start, git("rev-parse", start + "^{tree}"), *wanted.values()}
+    objects.update(row.split("\t", 1)[0].split()[-1] for row in trees.split("\0") if row)
+    with _object_list(objects) as stream:
+        git("pack-objects", "--window=0", "--threads=1", "-q", ".git/objects/pack/pack", stdin=stream)
+    git("config", "user.name", "Trial")
+    git("config", "user.email", "trial@example.invalid")
 
 
 def _materialize(mirror, url, stage, start, branch, ctx, wanted, only, *, filled=False):

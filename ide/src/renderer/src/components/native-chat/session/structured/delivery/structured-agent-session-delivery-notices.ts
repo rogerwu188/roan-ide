@@ -116,6 +116,12 @@ export function structuredAgentSessionDeliveryNotices(args: {
       // A failed start's words, unless its row carries them; other sentences quote their own.
       const fact = readWholeAgentSessionFailureFact(submission.rejection)
       const statedByRow = agentSessionFailureStatedByRow(fact, args.startFailures)
+      if (fact?.memberQuota && fact.detail) {
+        if (!statedByRow) {
+          notices.set(id, { failureKind: 'memberQuota', text: fact.detail.text })
+        }
+        continue
+      }
       const detail =
         fact &&
         classifyDispatchRejection({ reason: null, rejection: fact }).category === 'startFailed' &&

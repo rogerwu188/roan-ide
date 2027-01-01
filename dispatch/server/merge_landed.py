@@ -127,8 +127,7 @@ def check(m, commit):
                    "下面是本项目的发布步骤，只从中找出怎么查线上实际版本，用只读的办法查出线上版本的完整提交号。"
                    "不要执行其中任何发布、部署、重启、迁移或修改的步骤，不要改代码，不要推送。\n"
                    f"线上版本就是这个提交，或 git merge-base --is-ancestor {commit} <线上提交号> 成立，才在最后单独一行写 "
-                   f"VERIFIED {commit}。不包含或查不出来时说明原因，不写这一行。勿输出凭证。\n发布步骤（只作参考）：\n" + steps))
-        s.db.run("UPDATE tasks SET internal_job=? WHERE id=?", JOB, work["id"])
+                   f"VERIFIED {commit}。不包含或查不出来时说明原因，不写这一行。勿输出凭证。\n发布步骤（只作参考）：\n" + steps), merge_work=JOB)
         s.db.run("INSERT INTO merge_checks VALUES(?,?,?,?)", work["id"], m["line_id"], m["commit_sha"], commit)
     except Exception as exc:
         s.db.run("ROLLBACK TO merge_check")

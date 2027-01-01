@@ -317,14 +317,15 @@ def test_filled_bytes_and_storage_policy_invalidate(client, monkeypatch):
 
 
 def test_site_isolation_even_with_identical_mirror_html(client, monkeypatch, tmp_path):
-    # Only an existing primary site has a different label from the mirrors.
     monkeypatch.setattr(server, "SITE_EXISTING", True)
-    main = client.get("/admin")
-    monkeypatch.setenv("AGENT_RUNTIME_PUBLIC_HOST", "mirror-a.example")
-    a = revalidate(client, main)
-    assert a.status_code == 200 and a.content != main.content
-    monkeypatch.setenv("AGENT_RUNTIME_PUBLIC_HOST", "mirror-b.example")
-    b = revalidate(client, a)
+    main = client.get("/admin", headers={"Host": server.PRIMARY_HOST})
+    assert 'href="/try?from=login-hero"' in main.text
+    # Keep the first DNS label (also used in inquiry links) identical across the mirrors.
+    monkeypatch.setenv("AGENT_RUNTIME_PUBLIC_HOST", "mirror.a.example")
+    a = revalidate(client, main, Host="mirror.a.example")
+    assert a.status_code == 200 and 'href="/try?from=login-hero"' not in a.text
+    monkeypatch.setenv("AGENT_RUNTIME_PUBLIC_HOST", "mirror.b.example")
+    b = revalidate(client, a, Host="mirror.b.example")
     assert b.status_code == 200 and b.content == a.content
     monkeypatch.setenv("AGENT_RUNTIME_PROJECT", "other-pool")
     other = revalidate(client, b)
@@ -338,10 +339,11 @@ def test_site_isolation_even_with_identical_mirror_html(client, monkeypatch, tmp
 
 def test_release_switch_source_runtime_and_fallback(client, monkeypatch, tmp_path):
     client.headers["Accept-Encoding"] = "gzip"
+    client.headers["Host"] = server.PRIMARY_HOST
     code, selected = tmp_path / "running", tmp_path / "selected"
     for root, commit in ((code, "a" * 40), (selected, "b" * 40)):
         (root / "server/static").mkdir(parents=True)
-        (root / "server/static/admin.html").write_bytes(b"<body>same</body>")
+        (root / "server/static/admin.html").write_bytes(b"<body>same<!-- LOGIN_TRIAL --></body>")
         (root / ".release").write_text(commit)
     monkeypatch.setattr(server, "CODE_ROOT", code)
     monkeypatch.setattr(server, "ADMIN_HTML", code / "server/static/admin.html")
@@ -379,11 +381,13 @@ def test_release_switch_source_runtime_and_fallback(client, monkeypatch, tmp_pat
     page.write_bytes(b"<body>new edit</body>")
     fallback = revalidate(client, edit)
     assert fallback.status_code == 200 and fallback.content == old.content
+    assert 'href="/try?from=login-hero"' in fallback.text
     assert fallback.headers["x-admin-release"] == "c" * 40
     assert revalidate(client, fallback).status_code == 304
     monkeypatch.setattr(server, "ADMIN_HTML", tmp_path / "unavailable")
-    with pytest.raises(FileNotFoundError):
-        client.get("/admin", headers={"If-None-Match": "*"})
+    unavailable = client.get("/admin", headers={"If-None-Match": "*"})
+    assert unavailable.status_code == 503 and unavailable.headers["retry-after"]
+    assert 'href="/try?from=login-hero"' not in unavailable.text
 
 
 @pytest.mark.skipif(not os.getenv("ADMIN_CACHE_BROWSER"), reason="optional local Chrome cache check")

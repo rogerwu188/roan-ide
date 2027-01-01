@@ -3,7 +3,7 @@ import json
 import re
 from html import escape
 
-from server import self_host_release
+from server import i18n, self_host_release
 
 # Only these files are published. Cross-document Markdown links use the same slugs.
 GUIDES = {
@@ -32,6 +32,14 @@ _TERMINAL = {  # i18n-skip: one manual page per language
         ("Claim your terminal", "In Connect tools, select Connect my terminal. Copy and run the command on your computer, then sign in. For an existing terminal, select Claim in the terminal pool. Ask an admin to release your old terminal before switching computers."),
         ("When your terminal is offline", "Tasks wait for your terminal and never move to someone else’s. You get one reminder after a task has waited more than 10 minutes. Work starts automatically when you reconnect. Interrupted tasks resume from saved progress."),
         ("Return to shared use", "An admin can select Return to shared use in Terminal sharing at any time. Running tasks finish where they started. Queued tasks can use the pool immediately."),
+    ),
+    "ja": (
+        "専用端末",
+        "各メンバーに常時起動しているパソコンがある場合は専用端末が適しています。複数人で 1 台のパソコンを使う場合は共有をおすすめします。",
+        ("管理者による設定", "設定で「端末の利用方式」を開き、「専用」を選択します。準備中は端末を共有できます。登録状況を確認し、「有効にする」をクリックします。メンバーは後からでも登録できます。登録するまでタスクは待機します。"),
+        ("自分の端末を登録", "「ツール接続」で「自分の端末を接続」を選択します。コマンドを自分のパソコンにコピーして実行し、ログインします。既存の端末は端末プールの「登録」を選択します。パソコンを変更する場合は、先に管理者に元の端末の解除を依頼してください。"),
+        ("端末がオフラインの場合", "タスクは自分の端末がオンラインに戻るまで待機します。他の人の端末には移りません。待ち時間が 10 分を超えると一度だけ通知されます。再接続後に自動で実行が始まり、中断したタスクは保存済みの進捗から再開します。"),
+        ("共有に戻す", "管理者は「端末の利用方式」でいつでも「共有に戻す」を選択できます。実行中のタスクはそのまま完了し、待機中のタスクはすぐに共有に戻ります。"),
     ),
     "ko": (
         "전용 터미널",
@@ -115,12 +123,14 @@ def _row(line: str, tag: str) -> str:
 
 
 # A published page with the same slug keeps existing help links useful on a mirror.
-_MIRROR_CHANNELS = (  # i18n-skip: all four languages on the same documentation page
+_MIRROR_CHANNELS = (  # i18n-skip: all five languages on the same documentation page
     """# 模型接入
 
 在「模型接入」查看通道状态和型号，或在终端登录订阅账号。管理员可在「设置 › 可用模型」修改 GPT 推理强度。
 
 English — View channel status and models or sign in to a subscription on your terminal. Admins can change GPT reasoning effort in Settings → Available models.
+
+日本語　「モデル接続」でチャネルの状態とモデルを確認するか、端末でサブスクリプションアカウントにログインします。管理者は「設定」→「利用可能なモデル」で GPT の推論の強度を変更できます。
 
 한국어 — 채널 상태와 모델을 확인하거나 터미널에서 구독 계정에 로그인하세요. 관리자는 설정 → 사용 가능한 모델에서 GPT 추론 강도를 변경할 수 있습니다.
 
@@ -188,3 +198,14 @@ def render(filename: str, source: str, *, mirror=False) -> dict:
         raise ValueError(f"Missing title in {filename}")
     pages[-1]["html"] = "\n".join(body)
     return dict(title=label, english=english, pages=pages)
+
+
+def japanese_guides(body: bytes) -> bytes:
+    """Translate catalogued text in published guides, preserving examples, identifiers and links."""
+    book = json.loads(body)
+    for part in book["parts"]:
+        for page in part["pages"]:
+            page["title"] = i18n.tr("ja", page["title"])
+            parts = re.split(r"(<code>.*?</code>)", page["html"], flags=re.S)
+            page["html"] = "".join(s if i % 2 else i18n.page(s, "ja") for i, s in enumerate(parts))
+    return json.dumps(book, ensure_ascii=False).encode()

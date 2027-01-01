@@ -9,7 +9,11 @@ export type AgentSessionCommandAdmission =
   | { state: 'accepted'; providerIdentity: null }
 
 /** Execution evidence only, never picker defaults; steers report their running turn’s choices. */
-export type AgentSessionRanOptionsEvidence = { ranOptions?: Readonly<Record<string, string>> }
+export type AgentSessionRanOptionsEvidence = {
+  ranOptions?: Readonly<Record<string, string>>
+  replacedLiveModel?: string
+  resetLiveEffort?: string
+}
 
 export type AgentSessionDispatchOutcome =
   | ({

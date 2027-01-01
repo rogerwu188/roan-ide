@@ -25,7 +25,7 @@ from datetime import date, timedelta
 from typing import Optional
 
 from common import codex_reporting, session_usage
-from server import run_models, token_usage, usage_costs, usage_maintenance, usage_owners, usage_threads
+from server import background, run_models, token_usage, usage_costs, usage_maintenance, usage_owners, usage_threads
 
 FEATURE = "usage_backfill_v1"
 WINDOW_DAYS = 3
@@ -146,6 +146,13 @@ def has_activity(conn, task_id, lease):
     return False
 
 
+def _moved_before_launch(kind, payload, lease):
+    # Only the scheduler can write a requeued boundary. A merge transfer consumes
+    # this lease's launch permission, even if the worker already created its directory.
+    return (kind == "requeued" and payload.get("reason") == "MERGE_PREP_SLOW"
+            and payload.get("unstarted_lease") == lease)
+
+
 def free_part(conn, row):
     """Classify an empty settlement at publication time, never in a report scan.
     Old, collapsed leases qualify only if *all* attempts were demonstrably free.
@@ -175,14 +182,16 @@ def free_part(conn, row):
         return zero or row["pricing"] == "unexecuted"
     attempts = []
     current = None
-    for kind, raw in conn.execute("""SELECT kind,payload FROM events WHERE task_id=? ORDER BY id""", (task,)):
+    for eid, kind, raw in conn.execute("""SELECT id,kind,payload FROM events WHERE task_id=? ORDER BY id""", (task,)):
         if kind == "leased":
-            current = dict(started=False, active=False, prep=False, end=None, stage=None)
+            current = dict(lease=eid, started=False, active=False, prep=False, end=None, stage=None)
             attempts.append(current)
         elif current is not None:
             obj = token_usage.parse(raw)
             if kind in BOUNDARY:
                 current["end"] = kind
+                if _moved_before_launch(kind, obj, current["lease"]):
+                    current.update(prep=True, started=False)
                 current["prep"] |= (obj.get("error_code") if kind == "failed" else obj.get("reason")) in PREP_FAILURES
                 current = None
             elif kind == "prep":
@@ -232,16 +241,15 @@ def free_part(conn, row):
 
 
 def idle_lease(conn, task_id, lease) -> bool:
-    """Cancelled before the agent started: the lease ended by cancellation, with no started, stdout or
-    stderr event in it (the worker emits started before it launches the CLI).
-
-    A lease that expired, was requeued or returned, or ended in success or failure is never proof: its
-    packets may have been lost while the agent ran. Those keep their gap unless the session record says so."""
+    """Cancellation before startup or a fenced, pre-launch merge transfer.
+    Other requeues and expirations cannot rule out lost usage packets."""
     if type(lease) is not int:
         return False
     marks = ",".join("?" * len(BOUNDARY))
-    end = conn.execute(f"""SELECT id,kind FROM events WHERE task_id=? AND id>? AND kind IN ({marks})
+    end = conn.execute(f"""SELECT id,kind,payload FROM events WHERE task_id=? AND id>? AND kind IN ({marks})
         ORDER BY +id LIMIT 1""", (task_id, lease, *BOUNDARY)).fetchone()
+    if end and _moved_before_launch(end[1], token_usage.parse(end[2]), lease):
+        return not has_activity(conn, task_id, lease)
     if end is None or end[1] != "cancelled":
         return False
     return not conn.execute(f"""SELECT 1 FROM events WHERE task_id=? AND id>? AND id<?
@@ -1246,6 +1254,7 @@ def start_members(path, stop):
     """Once per start, off the event loop: whose each part is (usage_owners), then the member of each. Answers and
     reports are right before it finishes (candidates, token_usage._member_sql)."""
     def run():
+        background.lower_priority()
         while not stop.is_set():
             try:
                 with usage_maintenance.connection(path) as conn:

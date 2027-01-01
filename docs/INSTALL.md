@@ -2,7 +2,7 @@
 
 请先阅读[构建要求](../README.md)。调度中心和工位可以在不同的机器上运行。
 
-## ROAN OS 0.5.226
+## ROAN OS 0.5.272
 
 - 构建自管站安装包时会自动读取 `dispatch/VERSION`。可用 `--version` 指定其他三段数字版本。
 - The self-managed site build reads `dispatch/VERSION`. Use `--version` to specify a different three-part numeric version.

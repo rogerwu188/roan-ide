@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
 
-from server import ide_current, login_links
+from server import ide_catalog, ide_current, login_links
 
 VARY = "Accept, Sec-Fetch-Mode, Sec-Fetch-Dest, X-Requested-With"
 PAGE_HEADERS = {
@@ -16,9 +16,7 @@ PAGE_HEADERS = {
 
 
 # The Mac signature notice applies to the temporarily signed trial packages of these releases only (0.1.11 and later are notarized).
-# The GitHub source-link workaround was specific to 0.1.6; 0.1.7 fixed the GitHub link, so it no longer applies.
 _TRIAL_VERSIONS = ("0.1.6", "0.1.7", "0.1.8")
-_GITHUB_HINT_VERSION = "0.1.6"
 _MAC_INSTALL = """<section class="install" id="mac-install" aria-labelledby="install-title">
 <header><h2 id="install-title">Mac 首次打开</h2>
 <a href="https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac">Apple 官方帮助</a></header>
@@ -98,7 +96,38 @@ def _version(value: str) -> str:
     return escape(re.sub(r"[\ud800-\udfff]", "�", value))
 
 
-def render(downloads: dict, *, has_notes=False) -> str:
+# Our own line drawings, in the style of the 接入 page's icons (24 x 24, 1.7 stroke).
+_ICONS = {
+    "folder": "M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM8 13.5h8",
+    "ready": "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM8 12.2l2.8 2.8L16 9.5",
+    "history": "M4 4.5V9.5h5M4.5 9.5A8.5 8.5 0 1 1 3.5 13M12 8v4.5l3 2",
+    "parallel": "M5 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM16 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+}
+INTRO_MARK = "<!-- IDE_INTRO -->"   # in admin.html, <template id="wbIdeIntro">
+
+
+def intro() -> str:
+    """The one line and the short features, the same on the download page and in the 接入 page's card."""
+    items = "".join(
+        '<li><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" '
+        f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{_ICONS[icon]}"/></svg>'
+        f"<span>{escape(text)}</span></li>" for icon, text in ide_catalog.FEATURES)
+    return f'<p class="ideLead">{escape(ide_catalog.LEAD)}</p><ul class="ideFeats">{items}</ul>'
+
+
+def _notes(entries: list) -> str:
+    """更新内容, folded: the newest offered version, the ones before it, and this site's own full list."""
+    if not entries:
+        return ""
+    def head(entry):
+        return f'<b>v{_version(entry["version"])}</b> <span>{_version(entry["title"])}</span>'
+    latest, *older = entries
+    rows = "".join(f'<details><summary>{head(e)}</summary><p>{_version(e["description"])}</p></details>' for e in older)
+    return (f'<details class="news"><summary><strong>更新内容</strong> {head(latest)}</summary>'
+            f'<p>{_version(latest["description"])}</p>{rows}<p><a href="/v1/changelog">查看全部更新</a></p></details>')
+
+
+def render(downloads: dict, *, notes=()) -> str:
     mac, win = downloads["mac"] or {}, downloads["win"] or {}
     options = (
         ("Mac · Apple 芯片", mac.get("url"), mac.get("version")),
@@ -118,18 +147,13 @@ def render(downloads: dict, *, has_notes=False) -> str:
             rows.append(f'<a href="{escape(url)}"><span>{label}{detail}</span><b>下载 ↓</b></a>')
         else:
             rows.append(f'<div><span>{label}</span>暂不可用</div>')
-    news = '<p><a href="/v1/changelog">ROAN IDE 更新日志</a></p>' if available and has_notes else ""
+    news = _notes(ide_catalog.offered(notes, downloads)) if available else ""
     if not available:
         current = "暂无可用下载，请联系管理员"
     trial_mac = trial_mac_version(mac.get("url"), mac.get("x64_url"))
     install = mac_install(trial_mac) if trial_mac else ""
-    source = ""
-    if (trial_mac == _GITHUB_HINT_VERSION
-            or win.get("url") == ide_current.official_url(_GITHUB_HINT_VERSION, ide_current.LINKS["win", "url"])):
-        url = login_links.link("ROAN_IDE_SOURCE_URL")
-        if url == login_links.DEFAULTS["ROAN_IDE_SOURCE_URL"]:
-            source = (f'<a class="source" href="{escape(url)}" target="_blank" rel="noopener noreferrer">'
-                      '在 GitHub 上查看 ROAN IDE</a>')
+    source = login_links.ide_source_html()
+    source = f'<p class="source">{source}</p>' if source else ""
     return f"""<!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -143,7 +167,11 @@ main {{width:min(100%,480px);min-width:0;padding:clamp(20px,6vw,40px);background
 h1 {{margin:0;font-size:28px;letter-spacing:-.6px}}
 p,small {{display:block;margin:4px 0 24px;color:#526580;font-size:14px}}
 .release {{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}}
-.source {{min-width:0;color:#174fbc;text-underline-offset:3px}}
+.source {{margin:14px 0 0}}
+.ideSrc {{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;color:#174fbc;text-underline-offset:3px;border-radius:6px}}
+.ideSrc svg {{flex:none}}
+.ideSrc span {{font-size:14px}}
+.ideLic {{display:inline;font-size:12px}}
 main > a,main > div {{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:62px;
  padding:12px 16px;border-radius:12px;margin-top:10px;background:#f2f4f8;color:#596980;font-size:14px}}
 main > a {{text-decoration:none;color:#174fbc;background:#edf4ff}}
@@ -161,13 +189,29 @@ main > a b,.install li b {{white-space:nowrap}}
 .install li::marker {{color:#174fbc;font-weight:600}}
 .install em {{display:block;margin:4px 0;font-style:normal;font-weight:600}}
 .install p:last-child {{padding:10px 12px;border-radius:10px;background:#fff6e8;color:#793e13}}
+.ideLead {{margin:0 0 16px;color:#152642;font-size:15px}}
+.ideFeats {{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin:0 0 20px;padding:0;list-style:none}}
+.ideFeats li {{display:flex;gap:8px;font-size:14px;line-height:1.5}}
+.ideFeats svg {{flex:none;color:#174fbc}}
+.ideFeats span,.news span {{font-size:inherit;font-weight:400}}
+@media (max-width:480px) {{.ideFeats {{grid-template-columns:minmax(0,1fr)}}}}
+.news {{margin-top:18px;border-top:1px solid #e3eaf4;padding-top:12px;font-size:14px}}
+.news summary {{padding:6px 0;cursor:pointer}}
+.news summary:focus-visible {{outline:2px solid #316be0;border-radius:6px}}
+.news b {{font-weight:600;font-variant-numeric:tabular-nums}}
+.news strong {{display:inline;margin:0 4px 0 0}}
+.news p {{margin:2px 0 8px;white-space:pre-wrap}}
+.news details {{border-top:1px solid #e3eaf4}}
+.news a {{color:#174fbc;text-underline-offset:3px}}
 aside {{margin-top:26px;border-top:1px solid #e3eaf4;padding-top:20px;font-size:14px;color:#526580}}
 strong {{display:block;margin-bottom:6px;color:#152642}}
 </style></head>
 <body><main>
-<h1>下载 ROAN IDE</h1><p class="release">{current}{source}</p>
-{news}
+<h1>下载 ROAN IDE</h1><p class="release">{current}</p>
+{intro()}
 {"".join(rows)}
+{source}
+{news}
 {install}
 <aside><strong>Mac 版本选择</strong>
 在苹果菜单中打开「关于本机」。Apple M 系列芯片请选择 Apple 芯片版，Intel 处理器请选择 Intel 版。</aside>

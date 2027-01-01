@@ -1,3 +1,4 @@
+import { RoanSiteSwitchPrompt } from './RoanSiteSwitchPrompt'
 import { useTranslate } from '@/i18n/use-translate'
 import React, { useEffect } from 'react'
 import { X } from 'lucide-react'
@@ -40,6 +41,7 @@ export function RoanRoot(): React.JSX.Element {
 
   return (
     <>
+      <RoanSiteSwitchPrompt />
       {ui.loginOpen ? (
         <div
           className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4"

@@ -1,3 +1,9 @@
+import {
+  installQuotaPreview,
+  clearQuotaPreview,
+  checkPreviewDetails
+} from '../roan/fixtures/member-quota-preview'
+import { setRendererUiLanguage } from '@/i18n/i18n'
 // The rail's account button and its one flat menu: signed in/out, setup unfinished, and a long account name.
 import React from 'react'
 import { defineFixture } from '../../component-fixtures/component-fixture'
@@ -191,4 +197,29 @@ export const railWithPage = defineFixture({
     }
   },
   render: () => <RailWithPage />
+})
+
+function MemberAccountPreview() {
+  React.useEffect(() => clearQuotaPreview, [])
+  return <RailShell height={660} />
+}
+
+export const quotaDetails = defineFixture({
+  width: 330,
+  setup: () => installQuotaPreview(),
+  render: () => <MemberAccountPreview />,
+  interact: async (frame) => {
+    await setRendererUiLanguage('zh')
+    await openMenu(frame)
+    for (let i = 0; i < 100; ++i) {
+      const item = document.querySelector<HTMLElement>('[data-member-quota-account]')
+      if (item) {
+        item.click()
+        await checkPreviewDetails()
+        return
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    throw new Error('Missing member quota in account menu')
+  }
 })

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from fastapi import Depends, HTTPException, Request
 
 from server import controller_actions as actions, controller_brief as brief
-from server import controller_safety, dispatch_tools, entry_access, project_roles, settlement_admission
+from server import member_quota, controller_safety, dispatch_tools, entry_access, project_roles, settlement_admission
 from server.controller_brief import error, require
 
 SCHEMA = brief.SCHEMA + """
@@ -410,7 +410,8 @@ def execute(s, user, op, seat, bound, member, body, now):
 
 
 def safe_error(exc):
-    if isinstance(exc.detail, dict) and exc.detail.get("error_code") in brief.MESSAGES:
+    if isinstance(exc.detail, dict) and (exc.detail.get("error_code") in brief.MESSAGES
+                                        or exc.detail.get("error_code") in member_quota.DENIALS):
         return exc
     # Downstream validation messages can contain arbitrary client text, URLs and project names.
     return error(exc.status_code, "CONTROLLER_ACTION_FAILED")

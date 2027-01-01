@@ -1,3 +1,4 @@
+import { confirmSiteSwitch } from './RoanSiteSwitchPrompt'
 import React, { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Loader2 } from 'lucide-react'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
@@ -78,6 +79,7 @@ export function RoanLoginPanel({
       setError({ message: (t) => t('roan.siteHttps', 'Enter a valid HTTPS site address.') })
       return
     }
+    if (auth?.reviewOwner && base !== auth.baseUrl && !(await confirmSiteSwitch())) return
     const id = ++sequence.current
     setBusy(true)
     setError(undefined)

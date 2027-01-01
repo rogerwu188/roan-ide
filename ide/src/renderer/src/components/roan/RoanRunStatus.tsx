@@ -27,7 +27,7 @@ import {
 import { taskFailure, taskHistory } from './task-history'
 import { mergeLabel } from './task-merge'
 import { ADAPTER_LABELS } from './roan-pool-view'
-import { serverText } from './server-text'
+import { memberQuotaWait, serverText } from './server-text'
 
 import { useRunClock, useUtcDay } from './run-clock'
 
@@ -48,7 +48,8 @@ function Timing({
 }) {
   const t = useTranslate()
   const locale = useIntlLocale()
-  const live = isRunning(task)
+  const quotaWait = memberQuotaWait(task, t)
+  const live = isRunning(task) && !quotaWait
   const current = useRunClock(live)
   const { start, at, action, stall } = useMemo(() => activity(task, events, t), [task, events, t])
   const end = live
@@ -115,7 +116,7 @@ function Timing({
                     : 'size-4 text-muted-foreground'
             }
           />
-          {runStatus(status, t)}
+          {status !== 'queued' && quotaWait ? quotaWait : runStatus(status, t)}
           {elapsed && <span className="font-normal text-muted-foreground">· {elapsed}</span>}
         </div>
         {location && (

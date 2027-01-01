@@ -1,3 +1,5 @@
+import { useOtherChatSite } from '../roan/chat-site'
+import { RoanChatSiteNotice } from '../roan/RoanChatSiteNotice'
 import { BotChatRoom } from '../bots/use-bot-chat-composer-room'
 import { NativeChatSessionGate } from './host-access/NativeChatSessionGate'
 import { NativeChatStructuredSession } from './NativeChatStructuredSession'
@@ -11,6 +13,10 @@ import { NativeChatWorkersProvider } from './native-chat-workers-context'
 export type { NativeChatViewProps } from './native-chat-view-types'
 
 export default function NativeChatView(props: NativeChatViewProps): React.JSX.Element {
+  const otherSite = useOtherChatSite(
+    props.mode === 'structured' && props.target.kind === 'local' ? props.sessionId : undefined
+  )
+  if (otherSite) return <RoanChatSiteNotice site={otherSite} />
   return (
     <NativeChatPaneFileDropSurface className="relative flex h-full min-h-0 min-w-0 w-full">
       {props.mode === 'structured' ? (
@@ -54,6 +60,8 @@ function NativeChatBridgeView({
     terminalTabId,
     preferredPaneKey
   )
+  const otherSite = useOtherChatSite(undefined, paneKey)
+  if (otherSite) return <RoanChatSiteNotice site={otherSite} />
   return (
     <NativeChatSessionGate
       paneKey={paneKey}

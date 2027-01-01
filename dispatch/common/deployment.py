@@ -12,6 +12,7 @@ from common import config
 DEFAULTS = {
     # 主站的公开域名：带着旧数据的主站沿用旧名称；官网页面、自助开站、工位机型证明只在它上面开放
     "AGENT_RUNTIME_PRIMARY_HOST": "",
+    "AGENT_RUNTIME_DEFAULT_TRIAL_HOST": "",
     # 单独给桌面端下载页和更新源用的域名
     "AGENT_RUNTIME_IDE_HOST": "",
     # 自助开站的上级域名（ROAN_SITE_BASE_DOMAIN 优先）
@@ -36,6 +37,8 @@ DEFAULTS = {
     "AGENT_RUNTIME_LEGACY_SUBMITTER": "管理员",
     # 主站上不能转为专用机的共用机器：编号=主机名，逗号分隔
     "AGENT_RUNTIME_SHARED_MACHINES": "",
+    # 管理员已点名保留的任务，在首次升级清理前即生效。本机还可用 cleanup-keep.txt 追加。
+    "AGENT_RUNTIME_CLEAN_KEEP_TASKS": "",
     # 原部署的调度限制。编号列表为空时不设置专用限制。
     "AGENT_RUNTIME_NO_CODE_FAILOVER": "",
     "AGENT_RUNTIME_REQUIRE_BUILD_SAMPLE": "",
@@ -85,6 +88,7 @@ SEED_BASE_REF = value("AGENT_RUNTIME_SEED_BASE_REF")
 LEGACY_PROJECT_LABEL = value("AGENT_RUNTIME_LEGACY_PROJECT_LABEL")
 LEGACY_SUBMITTER = value("AGENT_RUNTIME_LEGACY_SUBMITTER")
 SHARED_MACHINES = _machines(value("AGENT_RUNTIME_SHARED_MACHINES"))
+CLEAN_KEEP_TASKS = frozenset(t.strip() for t in value("AGENT_RUNTIME_CLEAN_KEEP_TASKS").split(",") if t.strip())
 NO_CODE_FAILOVER = _numbers("AGENT_RUNTIME_NO_CODE_FAILOVER")
 REQUIRE_BUILD_SAMPLE = _numbers("AGENT_RUNTIME_REQUIRE_BUILD_SAMPLE")
 STATION_NUMBERS = _numbers("AGENT_RUNTIME_STATION_NUMBERS")

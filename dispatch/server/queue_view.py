@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 
 from common.executor_limits import PROVIDER_FAULTS
 from server import continuation, fixed_admission, site_plan, source_policy, startup, task_models, worker_admission
-from server import i18n, isolation, lease_evidence, own_dispatch, settlement_admission
+from server import i18n, member_quota, isolation, lease_evidence, own_dispatch, settlement_admission
 
 PARENT_STATUS = {**continuation.STATUS_ZH, "leased": "准备中", "running": "运行中", "failed": "失败"}
 
@@ -19,6 +19,7 @@ TEXT = {
     **{k: v[0] for k, v in own_dispatch.TEXT.items() if k.startswith("own_")},
     **FAULTS,
     **settlement_admission.WAIT_TEXT,
+    member_quota.WAIT: member_quota.word("wait", "zh"),
     **site_plan.LABELS,
     **fixed_admission.TEXT,
     "adapter_conflict": "执行器与首个任务或会话限制冲突",
@@ -325,6 +326,8 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
             return stopped, None, {"awaiting": []}
         if s.db.plan.paused:
             return "site_paused", None, {"awaiting": []}
+        if s.auto_open.trial_task(s, t) and all(s.auto_open.blocked(s, t, w) for w in online_by_id.values()):
+            return "trial_unavailable", None, {"awaiting": []}
         if target and s.db.plan.hosts is not None:
             owner = online_by_id.get(target) or s.accounting_host(target)
             if owner and owner["host"] not in s.db.plan.hosts:
@@ -364,6 +367,7 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
                         for wid, entries in sessions.items()}
             sessions = {wid: pairs for wid, pairs in sessions.items() if pairs} or None
         outcomes = defaultdict(list)
+        waiting_for_subscription = set()
         excluded = set()
         faults = set()
         pin = t.get("pin_worker")
@@ -468,6 +472,8 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
                         fault = usage["health"]
                         faults.add("low" if label == "额度偏低" else fault if fault in s.HEALTH_BLOCK else "probe")
             usable = valid - exhausted
+            if held and matches(usable) and not matches({a for a in usable if held.get(a) != source_policy.SEAT}):
+                waiting_for_subscription.add(wid)
             if not matches(usable) or not matches(usable - taken):
                 # Include only executors reachable via this order's frozen policy,
                 # session and adapter constraints. A disabled sibling is irrelevant.
@@ -555,6 +561,8 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
         if outcomes.keys() == {"site_limit"}:
             return "site_limit", None, {"awaiting": []}
         outcomes.pop("site_limit", None)
+        if not outcomes and "trial_unavailable" in excluded:
+            return "trial_unavailable", None, {"awaiting": []}
         if not outcomes and ("sandbox_unavailable" in excluded or (
                 isolation.protected_job(t) and all(s.sandbox_failed(w) for w in online_by_id.values()))):
             # One actionable message, without repeating it for every excluded worker.
@@ -589,6 +597,12 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
             outcomes["memory_short"] += outcomes.pop("memory_pressure")
         if "awaiting_lease" in outcomes:
             code = "awaiting_lease"
+        elif (len(outcomes) > 1 and "heavy_cap_full" in outcomes
+              and outcomes.keys() <= {"heavy_cap_full", "slots_full", "adapter_quota_exhausted"}
+              and waiting_for_subscription.issuperset(outcomes.get("slots_full", ())) and source_policy.awaiting(t)):
+            # Paid machines waiting for a subscription are not a second capacity problem.
+            code = "heavy_cap_full"
+            meta["notes"] = {wid: meta["notes"][wid] for wid in outcomes[code]}
         elif outcomes.keys() == {"slots_full", "adapter_quota_exhausted"} and source_policy.awaiting(t):
             # Only the subscriptions with remaining quota can release this wait.
             code = "slots_full"
@@ -603,6 +617,7 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
     result, bindings = {}, {}
     executed = lease_evidence.started_ids(s.db, runs) if check_settlement else set()
     balance = None
+    held = member_quota.waiting_ids(s.db, runs)
     merging = s.merge_auto.waits([t["id"] for t in runs])
     exclusive = own_dispatch.active(s.db)
     for t in runs:
@@ -628,6 +643,21 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
             t = t | {"_blocked": block}   # also behind a busy session head
         if projected is not None:
             projected[t["id"]] = t
+        if t["id"] in held:
+            if check_settlement:
+                balance = settlement_admission.balance_reason(s.db)
+                check_settlement = False
+            code = balance or member_quota.WAIT
+            message = TEXT[code] if balance else member_quota.word("wait")
+            if awaiting is not None:
+                awaiting[t["id"]] = ()
+            fact = dict(queue_reason=code, bound=bool(session), handoff=None) if summary else dict(
+                queue_reason=code, queue_reason_text=message, wait_reason=code, wait_reason_text=message,
+                expected_worker_id=None, queue_position=ranks.get(t["id"]), queue_note=message)
+            if not balance:
+                fact["waiting_reason"] = member_quota.WAIT
+            result[t["id"]] = fact
+            continue
         if (exclusive and not t.get("_blocked") and t["id"] not in merging and not s.db.plan.paused
                 and t["id"] not in preparing_inputs and not s.session_busy(t)):
             code, reset = own_dispatch.reason(s, t, workers)
@@ -642,7 +672,7 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
                     result[tid] = dict(queue_reason=code, queue_reason_text=message, wait_reason=code,
                                        wait_reason_text=message,
                                        expected_worker_id=None, queue_position=ranks.get(tid), queue_note=message)
-                    if i18n.asked.get() not in ("ko", "es"):   # the page prefers _en to a text already in its language
+                    if i18n.asked.get() not in ("ja", "ko", "es"):   # the page prefers _en to a text already in its language
                         result[tid]["queue_reason_text_en"] = own_dispatch.text(code, reset, "en")
                     if reset:
                         result[tid]["resets_at"] = reset

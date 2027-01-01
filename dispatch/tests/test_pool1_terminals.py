@@ -22,6 +22,7 @@ from test_workbench_layout import route
 
 DESKTOP, PHONE = {"width": 1280, "height": 590}, {"width": 390, "height": 844}
 KEYS = {"public_total", "public_online", "public_usable", "private_usable", "at"}
+LISTS = {"api_channels", "terminals"}     # tests/test_pool_summary_access.py
 
 
 def worker(s, wid, host, adapters=("codex", "claude_code"), online=True, status="online"):
@@ -41,8 +42,8 @@ def summary(c, headers=ADMIN):
     r = c.get("/v1/pool/summary", headers=headers)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == KEYS, body
-    return {k: v for k, v in body.items() if k != "at"}
+    assert set(body) == KEYS | LISTS, body
+    return {k: v for k, v in body.items() if k != "at" and k not in LISTS}
 
 
 def counts(total, online, usable, private=0):

@@ -8,7 +8,7 @@ import socket
 import sqlite3
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import AsyncExitStack, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Optional
@@ -202,18 +202,24 @@ def syslog(url, row):
         sock.sendto((header + log.encode(public(row))).encode(), address[4])
 
 
-async def forward(db, primary, client):
+def _outbox(db):
     # Persist only a cursor. The log itself is the ordered, durable retry queue.
     with db.conn.reading() as conn:
         address, sent, failed = conn.execute("SELECT destination,sent,failed FROM audit_state").fetchone()
-        if not address:
-            return 1
-        rows = conn.execute("SELECT * FROM audit_log WHERE id>? ORDER BY id LIMIT 64", (sent,)).fetchall()
+        rows = conn.execute("SELECT * FROM audit_log WHERE id>? ORDER BY id LIMIT 64", (sent,)).fetchall() if address else []
+        return address, sent, failed, rows
+
+
+async def forward(db, primary, client, *, open_client=None):
+    # Opening a cold SQLite reader can itself wait for the disk or a writer.
+    address, sent, failed, rows = await asyncio.to_thread(_outbox, db)
     if not rows:
         return 1
     upto, error = sent, 0
     try:
         url = validate(address, primary)
+        if url.scheme != "syslog" and client is None:
+            client = await open_client()
         for row in rows:
             if url.scheme == "syslog":
                 await asyncio.to_thread(syslog, url, row)
@@ -227,7 +233,8 @@ async def forward(db, primary, client):
     except (httpx.HTTPError, httpx.InvalidURL, HTTPException, OSError, ValueError):
         error = 1
     if upto != sent or error != failed:
-        db.run("UPDATE audit_state SET sent=?,failed=? WHERE destination=? AND sent=?", upto, error, address, sent)
+        await asyncio.to_thread(db.run, "UPDATE audit_state SET sent=?,failed=? WHERE destination=? AND sent=?",
+                                upto, error, address, sent)
     return 10 if error else 0.05
 
 
@@ -272,7 +279,16 @@ def stamps(s):
 
 async def maintain(s):
     clean = inspect = 0
-    async with httpx.AsyncClient(timeout=3, follow_redirects=False, trust_env=False) as client:
+    client = None
+
+    async def open_client():
+        # No TLS setup on startup for sites without queued HTTPS deliveries.
+        nonlocal client
+        new = await asyncio.to_thread(httpx.AsyncClient, timeout=3, follow_redirects=False, trust_env=False)
+        client = await stack.enter_async_context(new)
+        return client
+
+    async with AsyncExitStack() as stack:
         while True:
             try:
                 if time.monotonic() >= clean:
@@ -281,7 +297,7 @@ async def maintain(s):
                 if time.monotonic() >= inspect:
                     inspect = time.monotonic() + 60
                     await asyncio.to_thread(stamps, s)
-                delay = await forward(s.db, s.PRIMARY_HOST, client)
+                delay = await forward(s.db, s.PRIMARY_HOST, client, open_client=open_client)
             except Exception as exc:
                 logger.warning("Audit maintenance: %s", type(exc).__name__)
                 delay = 10

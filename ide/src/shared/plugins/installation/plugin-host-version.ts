@@ -65,7 +65,7 @@ export const PLUGIN_SCHEMA_NEWEST_SINCE = [
 export function pluginHostVersion(appVersion: string): string {
   // ROAN IDE has an independent release sequence. Plugin engines target the Orca API.
   const orcaVersion = '1.4.312'
-  if (appVersion === '0.1.33') appVersion = orcaVersion
+  if (appVersion === '0.1.39') appVersion = orcaVersion
   return satisfiesRoanEngineRange(appVersion, `>=${PLUGIN_SCHEMA_NEWEST_SINCE}`)
     ? appVersion
     : PLUGIN_SCHEMA_NEWEST_SINCE

@@ -1,3 +1,4 @@
+import { rememberChatSite, setChatAuth } from './chat-site'
 import { toast } from 'sonner'
 import { ROAN_DEFAULT_SCHEDULER_URL } from '../../../../shared/roan/scheduler-url'
 import { serverText } from './server-text'
@@ -52,6 +53,7 @@ function set({ status }: { status: RoanAuthStatus | null }): void {
   const previousPool = connected && !changed ? state.pool : undefined
   const snapshot = { loading: false, status, pool: previousPool }
   state = snapshot
+  setChatAuth(status)
   notify()
   if (connected) {
     // Never apply a late response from a different login or execution source.
@@ -125,6 +127,7 @@ export function initRoanAuth(): void {
     return
   }
   setPoolChatOnly(true)
+  window.api.roan.onChatSite?.(rememberChatSite)
   window.api.roan.onAuthChanged((status) => {
     // The dialog resolves a pending AI action only on its successful web authorization.
     applyRoanAuthStatus(status)

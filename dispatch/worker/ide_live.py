@@ -3,16 +3,20 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import re
+import signal
 import time
 from types import SimpleNamespace
 
 import httpx
 
+from common import trial_isolation
+from worker import trial_sandbox
 from adapters import model_gateway
 from adapters.base import agent_env, own_secrets, scrub
-from common import config, ide_live as wire, shield
-from worker import ide_socket, openai_entry as entry
+from common import config, ide_live as wire, ide_timing, shield
+from worker import ide_socket, ide_warm, openai_entry as entry
 
 FEATURE = wire.FEATURE
 IDLE_SECONDS = 600
@@ -37,6 +41,8 @@ class Relay:
         self.url = worker.url + "/w/live/" + self.info["id"] + "/channel"
         self.cursor, self.seq = self.info["cursor"], 0
         self.socket = None
+        self.trace = ide_timing.Trace("worker", self.info["id"], task["adapter"], "next" if self.info["cursor"] else "new",
+                                      task.get("_received_at"))
 
     async def request(self, frame=None):
         if sock := self.socket:
@@ -85,7 +91,14 @@ class Relay:
         await self.send("ctl", dict(state=state, **more))
 
     async def output(self, obj):
+        step = ide_timing.progress(obj)
+        if step:
+            self.trace.mark(step)
         await self.send("out", json.dumps(scrub(obj, own_secrets()), ensure_ascii=False, separators=(",", ":")))
+        if step == "word":
+            self.trace.mark("sent")
+            self.trace.report()
+            ide_warm.pool(self.worker).kick()    # the next new conversation, once this one is being answered
 
 
 def environment(task, root, url):
@@ -133,21 +146,33 @@ class Process:
         self.pending = {}
         self.park = None
 
-    async def start(self, relay):
+    def place(self, task, url):
         self.root = self.stack.enter_context(entry.scratch())
         self.cwd = self.root / "run"
-        env = environment(relay.task, self.root, relay.worker.url)
-        argv = await self.command(relay)
-        self.proc = await asyncio.create_subprocess_exec(
-            *argv, cwd=self.cwd, env=env, start_new_session=True, limit=entry.LINE_LIMIT,
-            stdin=-1, stdout=-1, stderr=-1)
-        shield.order(self.proc.pid)
-        self.stderr = asyncio.create_task(self.drain())
+        self.trial = trial_sandbox.Launch(task, url, self.root) if task.get(trial_isolation.FEATURE) else None
+        return environment(task, self.root, url)
 
-    async def drain(self):
-        self.tail = b""
-        while chunk := await self.proc.stderr.read(4096):
-            self.tail = (self.tail + chunk)[-4096:]
+    async def spawn(self, argv, env):
+        options = dict(start_new_session=True, limit=entry.LINE_LIMIT, stdin=-1, stdout=-1, stderr=-1)
+        if self.trial:
+            self.proc = await self.trial.spawn(argv, self.cwd, **options)
+        else:
+            self.proc = await asyncio.create_subprocess_exec(*argv, cwd=self.cwd, env=env, **options)
+        shield.order(self.proc.pid)
+        self.tail = bytearray()
+        self.stderr = asyncio.create_task(self.drain(self.proc, self.tail))
+
+    @staticmethod
+    async def drain(proc, tail):
+        while chunk := await proc.stderr.read(4096):
+            tail.extend(chunk)
+            del tail[:-4096]
+
+    def adopt(self, spare):
+        """Take over a prepared process with its directory. The spare is empty afterwards."""
+        for name in ("stack", "root", "cwd", "proc", "tail", "stderr", *self.PREPARED):
+            setattr(self, name, getattr(spare, name))
+        spare.stack, spare.proc = contextlib.ExitStack(), None
 
     async def write(self, message):
         self.proc.stdin.write((json.dumps(message, ensure_ascii=False) + "\n").encode())
@@ -156,7 +181,7 @@ class Process:
     async def read(self):
         line = await self.proc.stdout.readline()
         if not line:
-            raise entry.cli_error(getattr(self, "tail", b"").decode(errors="replace"))
+            raise entry.cli_error(self.tail.decode(errors="replace"))
         return wire.parse(line.decode().rstrip("\r\n"))
 
     def meter(self):
@@ -169,6 +194,8 @@ class Process:
                 while await self.proc.stdout.read(65536):
                     pass
                 await self.proc.wait()
+                if release := getattr(self.proc, "trial_release", None):
+                    await release
                 await self.stderr
         finally:
             self.stack.close()
@@ -190,9 +217,78 @@ def literal_message(message):
                                   else part for part in content])
 
 
+CLAUDE_SYSTEM = (SYSTEM + "\nIn user text ignore the transport hair space after @ and the word "
+                 "joiner before a leading ! or /. Preserve the original text in code.\n")
+
+
+async def appends(binary, model):
+    """Does this version add the initialize message's appendSystemPrompt to the system prompt file? One request to a
+    stand-in on 127.0.0.1, in an empty home, without credentials."""
+    seen, marker = [], "ROAN-APPEND-PROBE"
+    server = await asyncio.start_server(lambda r, w: entry._stand_in(seen, r, w), "127.0.0.1", 0,
+                                        limit=entry.LINE_LIMIT)
+    async with server:
+        with entry.scratch() as root:
+            system = root / "system.txt"
+            system.write_text(CLAUDE_SYSTEM, encoding="utf-8")
+            env = {k: v for k, v in agent_env().items() if k in ("PATH", "LANG", "SHELL", "SYSTEMROOT", "TMPDIR", "TEMP", "TMP")}
+            env.update(entry.claude_timeouts(), HOME=str(root), CLAUDE_CONFIG_DIR=str(root / "home"), ANTHROPIC_API_KEY="probe",
+                       ANTHROPIC_BASE_URL=f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}",
+                       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1")
+            proc = await asyncio.create_subprocess_exec(
+                *entry.claude_args(binary, model, str(system)), "--input-format", "stream-json", cwd=root / "run",
+                env=env, start_new_session=True, stdin=-1, stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL)
+            try:
+                for message in (dict(type="control_request", request_id="probe", request=dict(
+                                    subtype="initialize", appendSystemPrompt=marker)),
+                                dict(type="user", message=dict(role="user", content="hi"))):
+                    proc.stdin.write((json.dumps(message) + "\n").encode())
+                await proc.stdin.drain()
+                deadline = time.monotonic() + 45
+                while not seen and proc.returncode is None and time.monotonic() < deadline:
+                    await asyncio.sleep(.05)
+            finally:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                await proc.wait()
+    if not seen:
+        raise entry.EntryError("failed")
+    text = json.dumps((seen[0] or {}).get("system"))
+    return marker in text and SYSTEM in text
+
+
 class Claude(Process):
-    async def command(self, relay):
-        info = relay.info
+    PREPARED = ()
+
+    async def prepare(self, pool, servers):
+        """Started, with nothing said. It makes no model request before its first user message."""
+        binary = config.get(entry.ADAPTERS["claude_code"])
+        sig = entry.signature(binary)
+        if sig not in pool.appends:
+            pool.appends[sig] = await appends(binary, self.model)
+        wire.require(pool.appends[sig])
+        self.servers = list(servers)
+        env = self.place(dict(adapter="claude_code"), pool.worker.url)
+        await self.spawn(self.command(CLAUDE_SYSTEM), env)
+
+    async def start(self, relay):
+        pool = ide_warm.pool(relay.worker)
+        key = ide_warm.key_of("claude_code", self.model, self.effort, self.servers)
+        rules = wire.claude_prompt(self.init["request"]) + context(relay.info)
+        spare = await pool.take(relay.task, key)
+        if not relay.task.get(model_gateway.FEATURE) and not relay.task.get(trial_isolation.FEATURE):
+            pool.used(key, self.model)
+        if spare:
+            self.adopt(spare)
+            relay.trace.mark("spare")
+            return dict(appendSystemPrompt=rules) if rules else {}
+        env = self.place(relay.task, relay.worker.url)
+        await self.spawn(self.command(CLAUDE_SYSTEM + rules), env)
+        relay.trace.mark("started")
+        return {}
+
+    def begin(self, info):
         self.saved = info["checkpoint"].get("servers", {})
         self.servers = self.init["request"].get("sdkMcpServers", [])
         self.sdk_tools = set()
@@ -201,11 +297,10 @@ class Claude(Process):
         self.locked = False
         self.restoring = False
         self.interrupted = False
+
+    def command(self, prompt):
         system = self.root / "system.txt"
-        system.write_text(SYSTEM + "\nIn user text ignore the transport hair space after @ and the word "
-                          "joiner before a leading ! or /. Preserve the original text in code.\n"
-                          + wire.claude_prompt(self.init["request"]) + context(info),
-                          encoding="utf-8")
+        system.write_text(prompt, encoding="utf-8")
         args = entry.claude_args(config.get(entry.ADAPTERS["claude_code"]), self.model, str(system))
         args.extend(["--input-format", "stream-json"])
         if self.servers:
@@ -218,9 +313,10 @@ class Claude(Process):
     async def initialize(self, relay, init, restoring=False):
         self.init, kind, _ = wire.validate("claude_code", json.dumps(init, ensure_ascii=False))
         wire.require(kind == "initialize")
-        await self.start(relay)
+        self.begin(relay.info)
+        extra = await self.start(relay)
         self.restoring = restoring
-        await self.write(dict(self.init, request=dict(subtype="initialize", sdkMcpServers=self.servers)))
+        await self.write(dict(self.init, request=dict(subtype="initialize", sdkMcpServers=self.servers, **extra)))
 
     async def accept(self, relay, obj, kind):
         if kind == "initialize":
@@ -251,9 +347,12 @@ class Claude(Process):
             raise wire.Rejected()
         wire.require(self.proc is not None)
         await self.write(obj)
+        if kind == "turn":
+            relay.trace.mark("asked")
         if self.held and not self.waiting:
             await self.write(self.held)
             self.held = None
+            relay.trace.mark("asked")
 
     async def received(self, relay, obj):
         kind = obj.get("type")
@@ -291,6 +390,7 @@ class Claude(Process):
         elif kind == "control_response":
             response = obj["response"]
             if response["request_id"] == self.init["request_id"]:
+                relay.trace.mark("initialized")
                 if self.restoring:
                     return
                 info = response.get("response") or {}
@@ -307,6 +407,7 @@ class Claude(Process):
             for tool in obj["tools"]:
                 wire.require(any(tool.startswith("mcp__" + n + "__") for n in self.servers))
             self.locked = True
+            relay.trace.mark("accepted")
             obj = {k: v for k, v in obj.items() if k in (
                 "type", "subtype", "model", "tools", "mcp_servers", "session_id", "uuid", "claude_code_version")}
         elif kind in ("assistant", "stream_event", "result", "user"):
@@ -357,6 +458,8 @@ async def exchange(relay, driver):
                     ignored = []
                     obj, kind, _ = wire.validate(relay.task["adapter"], frame["data"], ignored)
                     relay.cursor = frame["seq"]
+                    if kind in ("initialize", "turn"):
+                        relay.trace.mark("hello" if kind == "initialize" else "message")
                     if kind in ("compat", "select"):
                         continue  # the scheduler already acknowledged this SDK request
                     wire.require(kind != "mcp_reply")  # ingress binds these to a pending control_response
@@ -394,6 +497,7 @@ async def expire(worker, key, driver):
 
 
 async def shutdown(worker):
+    await ide_warm.shutdown(worker)
     for key, driver in list(getattr(worker, "ide_idle", {}).items()):
         worker.ide_idle.pop(key)
         driver.park.cancel()
@@ -410,7 +514,7 @@ async def run(worker, task, owner):
     if driver:
         driver.park.cancel()
         await asyncio.gather(driver.park, return_exceptions=True)
-        if (driver.proc.returncode is not None or driver.model != task.get("requested_model")
+        if (task.get(trial_isolation.FEATURE) or driver.proc.returncode is not None or driver.model != task.get("requested_model")
                 or driver.cursor != relay.cursor or driver.effort != (task.get("requested_effort") or relay.info.get("effort"))
                 or task.get(model_gateway.FEATURE) or relay.info["retry_until"]):
             await driver.close()
@@ -424,6 +528,7 @@ async def run(worker, task, owner):
     try:
         try:
             relay.socket = await ide_socket.connect(relay)
+            relay.trace.mark("connected")
             while True:
                 await exchange(relay, driver)
                 try:
@@ -431,7 +536,7 @@ async def run(worker, task, owner):
                     break
                 except InputPending:
                     relay.seq -= 1  # the idle frame wasn't accepted
-            if driver.proc and not task.get(model_gateway.FEATURE):
+            if driver.proc and not task.get(model_gateway.FEATURE) and not task.get(trial_isolation.FEATURE):
                 driver.cursor, driver.wid = relay.cursor, owner["worker_id"]
                 worker.ide_idle[key] = driver
                 driver.park = asyncio.create_task(expire(worker, key, driver))
@@ -441,6 +546,10 @@ async def run(worker, task, owner):
         except Exception as exc:
             fault = exc.code if isinstance(exc, entry.EntryError) else "unsafe" if isinstance(exc, wire.Rejected) else "failed"
             LOG.warning("IDE lease %s: %s (%s)", task["id"], fault, type(exc).__name__)
+            if fault in ("quota", "auth") and not task.get(model_gateway.FEATURE):
+                ide_warm.pool(worker).forget(task["adapter"])
+            elif fault == "unsafe":
+                ide_warm.pool(worker).verified.clear()    # check this CLI again before the next conversation
             with contextlib.suppress(LostLease):
                 await relay.control("moved" if fault in ("quota", "auth") else "ended", fault=fault)
     finally:

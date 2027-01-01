@@ -26,6 +26,7 @@ for _key in [k for k in os.environ if k.startswith("AGENT_RUNTIME_")]:
 # The tests describe one example deployment (common/deployment.py ships neutral defaults).
 os.environ.update({
     'AGENT_RUNTIME_PRIMARY_HOST': 'agents.roan.example.com',
+    'AGENT_RUNTIME_DEFAULT_TRIAL_HOST': 'samplesite.roan.example.com',
     'AGENT_RUNTIME_IDE_HOST': 'ide.roan.example.com',
     'AGENT_RUNTIME_SITE_DOMAIN': 'roan.example.com',
     'AGENT_RUNTIME_DEFAULT_S3_ENDPOINT': 'https://s3.example.com',
@@ -40,6 +41,7 @@ os.environ.update({
     'AGENT_RUNTIME_LEGACY_PROJECT_LABEL': 'Example Project',
     'AGENT_RUNTIME_LEGACY_SUBMITTER': 'Maintainer',
     'AGENT_RUNTIME_SHARED_MACHINES': '0=laptop.example.org,1=station.example.org',
+    'AGENT_RUNTIME_CLEAN_KEEP_TASKS': 'sample_task',
     'AGENT_RUNTIME_NO_CODE_FAILOVER': '0',
     'AGENT_RUNTIME_REQUIRE_BUILD_SAMPLE': '2',
     'AGENT_RUNTIME_STATION_NUMBERS': '0,1,2,3,4',
@@ -48,7 +50,7 @@ os.environ.update({
     'AGENT_RUNTIME_TASK_PROTOCOL': 'team-task',
     'AGENT_RUNTIME_VENDOR_NAME': 'worker',
     'AGENT_RUNTIME_VENDOR_URL': 'https://vendor.example.com/zh-CN',
-    'AGENT_RUNTIME_DEFAULT_RENT_URL': 'https://vendor.example.com/zh-CN/rentals',
+    'AGENT_RUNTIME_DEFAULT_RENT_URL': 'https://vendor.example.com/zh-CN/rentals/new',
     'AGENT_RUNTIME_DEFAULT_BUY_URL': 'https://vendor.example.com/zh-CN/pricing?plan=hardware',
     'AGENT_RUNTIME_DEFAULT_CENTER_URL': 'https://vendor.example.com/zh-CN/compute-centers',
     'AGENT_RUNTIME_DEFAULT_SIGNUP_URL': 'https://vendor.example.com/zh-CN/compute-centers#contact',

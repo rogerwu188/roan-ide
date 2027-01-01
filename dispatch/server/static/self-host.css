@@ -24,9 +24,9 @@ main {width:min(1040px,100% - 40px); margin:40px auto 72px}
 .panel {background:white; border:1px solid var(--line); border-radius:16px; padding:28px}
 .actions {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
 .eyebrow {color:var(--accent); font-size:13px; font-weight:650; letter-spacing:.06em}
-.status {font-size:14px; color:#076948}
+.status {font-size:14px; color:var(--s-ok)}
 .status:empty {display:none}
-.error {color:#b52a39}
+.error {color:var(--s-bad)}
 .intro {display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); align-items:center; gap:32px; margin-bottom:24px}
 .intro p {margin-top:10px}
 .intro h1 {margin-top:6px}
@@ -63,8 +63,8 @@ label input, label select {font-weight:400; font-size:16px; line-height:1.45}
 .setup .actions:has([hidden]) {grid-template-columns:repeat(2,minmax(0,1fr))}
 .setup h1 {font-size:26px; margin-top:6px}
 .setup h2 {font-size:21px}
-.setup .status {background:#edfaf4; padding:10px 12px; border-radius:8px}
-.setup .error {background:#fff1f2}
+.setup .status {background:var(--s-ok-bg); padding:10px 12px; border-radius:8px}
+.setup .error {background:var(--s-bad-bg)}
 @media(max-width:720px) {
   main {width:calc(100% - 32px); margin:22px auto 40px}
   .intro {grid-template-columns:minmax(0,1fr); gap:20px}

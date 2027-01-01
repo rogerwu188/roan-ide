@@ -1,3 +1,6 @@
+import { chatVerdictText } from '@/components/roan/chat-verdict'
+import { useOtherChatSite, otherSiteText } from '@/components/roan/chat-site'
+import { chatPaneKeySessionId } from '../../../../../../shared/agent-session/view/chat-pane-address'
 import React, { useCallback, useState } from 'react'
 import { DashboardAgentChildDisclosure } from '@/components/dashboard/rows/DashboardAgentChildDisclosure'
 import { AGENT_ROW_TITLE_BESIDE_MODEL_CHIP } from '@/components/dashboard/rows/agent-row-title-floor'
@@ -48,6 +51,8 @@ export function getCompactAgentStatus(
   t?: Translate
 ): string | null {
   const tr = t ?? translate
+  const verdict = chatVerdictText(agent.entry, tr)
+  if (verdict && !presentation.attention) return verdict
   return compactAgentStatusLine({
     entry: agent.entry,
     state: agent.state,
@@ -150,7 +155,8 @@ export const CompactAgentRow = React.memo(function CompactAgentRow({
   // Child agentType contains its name, not a provider; nesting conveys identity without a misleading letter icon.
   const hideIcon = hideIdentityIcon || agent.rowSource === 'subagent'
   const { presentation, dotStateOverride } = resolveRowProgramStatus(agent)
-  const dotState = dotStateOverride ?? getAgentDotState(agent)
+  const otherSite = useOtherChatSite(chatPaneKeySessionId(agent.paneKey) ?? undefined)
+  const dotState = otherSite ? 'idle' : (dotStateOverride ?? getAgentDotState(agent))
   const { name: conversationName, forked } = useAgentRowConversationNaming(agent)
   const primary = getCompactAgentPrimary(agent, conversationName)
   const forkNamed = forked && conversationName !== null
@@ -170,13 +176,15 @@ export const CompactAgentRow = React.memo(function CompactAgentRow({
   }
   const stableMessage =
     turnHoldable && !currentMessage && held?.turn === turn ? held.message : undefined
-  const secondary = getCompactAgentSecondary(agent, now, stableMessage, presentation, t)
+  const secondary = otherSite
+    ? otherSiteText(otherSite, t)
+    : getCompactAgentSecondary(agent, now, stableMessage, presentation, t)
   const { leadingText, trailingText } = getCompactAgentLineOrder(agent, primary, secondary, t)
   const shownText = (text: string): string =>
     forkNamed && text === primary ? forkMarkedNameText(t, text) : text
   const shownNode = (text: string): React.ReactNode =>
     forkNamed && text === primary ? <ForkMarkedName name={text} /> : text
-  const rowTitle = `${shownText(leadingText)}${trailingText ? ` - ${shownText(trailingText)}` : ''}`
+  const rowTitle = `${shownText(leadingText)}${trailingText ? ` · ${shownText(trailingText)}` : ''}`
   const model = agent.entry.model?.trim() ?? ''
   const shortTime = getCompactAgentTime(agent, now, intlLocale)
   const cacheTimer = usePromptCacheCountdownForPane(agent.paneKey, cacheTimerActive)
@@ -230,7 +238,7 @@ export const CompactAgentRow = React.memo(function CompactAgentRow({
       {trailingText && (
         <span className={highlighted ? 'text-foreground/80' : 'text-muted-foreground'}>
           {' '}
-          - {shownNode(trailingText)}
+          · {shownNode(trailingText)}
         </span>
       )}
     </span>

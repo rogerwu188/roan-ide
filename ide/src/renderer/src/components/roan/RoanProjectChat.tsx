@@ -1,3 +1,6 @@
+import { PoolQuota, QuotaNotice } from './PoolQuota'
+import { markQuotaExhausted } from './member-quota'
+import { taskEnded } from '../../../../shared/roan/workspace-result'
 import { useTranslate } from '@/i18n/use-translate'
 import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { fileRowKey, InputIssue, RecoveryReview, ReplaceInput } from './RestoreTurn'
@@ -72,10 +75,8 @@ export function ChatComposer({
   const mode = nativeAllowed ? choice.mode : 'pool'
   const draft = drafts[mode]
   const dispatch = useDispatchTools(mode === 'pool' && !draft.parent)
-  const { busy, text, history, items, error, blockedTurn, copied, recovery } = useSyncExternalStore(
-    draft.subscribe,
-    draft.snapshot
-  )
+  const { busy, text, history, items, error, quotaRefusal, blockedTurn, copied, recovery } =
+    useSyncExternalStore(draft.subscribe, draft.snapshot)
   const message = useRef<HTMLTextAreaElement>(null)
   const active = useRef<ChatDraft | null>(null)
   const composing = useRef(false)
@@ -161,6 +162,9 @@ export function ChatComposer({
       },
       () => current() && dispatch.current()
     )
+    if (draft.snapshot().quotaRefusal && current()) {
+      markQuotaExhausted(draft.scope.expectedOwner)
+    }
     if (task && current()) {
       accepted(task)
     }
@@ -234,6 +238,9 @@ export function ChatComposer({
           <span className="px-1 text-xs font-medium">
             {t('roan.roanComputePool', 'ROAN compute pool')}
           </span>
+        )}
+        {mode === 'pool' && status?.reviewOwner && (
+          <PoolQuota owner={status.reviewOwner} working={!!task && !taskEnded(task)} />
         )}
       </div>
       {mode !== 'pool' ? (
@@ -362,13 +369,17 @@ export function ChatComposer({
               </div>
             </div>
           ))}
-          {error && (
-            <div
-              role="alert"
-              className="whitespace-pre-wrap break-words p-1 text-xs text-destructive"
-            >
-              {error}
-            </div>
+          {quotaRefusal ? (
+            <QuotaNotice message={quotaRefusal} />
+          ) : (
+            error && (
+              <div
+                role="alert"
+                className="whitespace-pre-wrap break-words p-1 text-xs text-destructive"
+              >
+                {error}
+              </div>
+            )
           )}
           {blockedTurn && (
             <div className="space-y-1 p-1 text-xs text-muted-foreground">
@@ -479,15 +490,21 @@ export function ChatComposer({
             <Button
               type="button"
               variant="composer-primary"
-              size="icon-sm"
-              className="pointer-coarse:size-11"
-              aria-label={t('roan.send', 'Send')}
-              title={t('roan.send', 'Send')}
+              size={quotaRefusal ? 'sm' : 'icon-sm'}
+              className={quotaRefusal ? undefined : 'pointer-coarse:size-11'}
+              aria-label={
+                quotaRefusal ? t('roan.memberQuotaResend', 'Resend') : t('roan.send', 'Send')
+              }
+              title={quotaRefusal ? t('roan.memberQuotaResend', 'Resend') : t('roan.send', 'Send')}
               disabled={!canSend}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => void send()}
             >
-              <ArrowUp className="size-4" />
+              {quotaRefusal ? (
+                t('roan.memberQuotaResend', 'Resend')
+              ) : (
+                <ArrowUp className="size-4" />
+              )}
             </Button>
           </div>
         </>

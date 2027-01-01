@@ -1,4 +1,4 @@
-import { serverText } from './server-text'
+import { memberQuotaWait, serverText } from './server-text'
 import { translate } from '@/i18n/i18n'
 import type { RoanTaskDetail } from '../../../../shared/roan/types'
 import { parseRoanTimestamp } from '../../../../shared/roan/utc-time'
@@ -78,6 +78,10 @@ function modelText(name?: string, strength?: string, prefix = ''): string {
 }
 
 function progress(task: RoanTaskDetail): string {
+  const quotaWait = memberQuotaWait(task)
+  if (quotaWait) {
+    return quotaWait
+  }
   if (task.finishing || ['succeeded', 'failed', 'cancelled'].includes(task.status)) {
     return translate('roan.notReported', 'Not reported')
   }

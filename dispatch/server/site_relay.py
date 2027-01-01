@@ -16,7 +16,7 @@ import sqlite3
 import stat
 
 from common import config
-from server import activation, attachment_relay as relay, mirror_storage as ms
+from server import activation, attachment_relay as relay, cloud_desktop, mirror_storage as ms
 
 
 SETTLEMENT_EVENTS = "settlement_events_v1"

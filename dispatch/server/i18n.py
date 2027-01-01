@@ -19,7 +19,7 @@ from pathlib import Path
 
 from server import quota_text
 
-LANGS = ("zh", "en", "ko", "es")
+LANGS = ("zh", "en", "ja", "es", "ko")
 HEADER = b"x-ar-lang"
 MAIN_ONLY = "main-only"          # written by scripts/i18n_extract.py; not in an installation package
 WORDS = Path(__file__).resolve().parent / "static/i18n"
@@ -153,6 +153,8 @@ def _ours(k, v, content):
     if k == "status":                      # a code nearly everywhere; Chinese only where the server says it in words
         return True
     if k == "reason":                      # an addition's state, a pickup's, a failed task's, a channel's or a site's; not what a person gave
+        if content.get("action") == "kept" and {"run", "scope", "freed_bytes"} <= content.keys():
+            return True
         return ("ok" in content or "error_code" in content or {"adapter", "account_type"} <= content.keys() or "can_append" in content or "open" in content or content.keys() == {"id", "reason", "seconds"}
                 or "state_text" in content and v.strip() in _templates()[0]
                 or "can_retry" in content and v.endswith("该项目未设负责人"))      # merge_resume.without_lead
@@ -235,7 +237,7 @@ def _describe(text):
             return _as_dict(found) if found else value
         return "{0}{1}{2}", (part(text[:m.start()]), part(m[0]), part(text[m.end():]))
     m = _MACHINE.fullmatch(text)
-    if m and not m[2].startswith(" 磁盘空间不足"):  # a reassignment sentence starts with a machine number too
+    if m and not m[2].startswith((" 磁盘空间不足", " 高负载任务已满 ", " 正在运行 ")):
         name = ("{0}#机", (m[1],)) if m[1] else ("未编号", ())
         return ("{0}{1}", (_as_dict(name), m[2])) if m[2] else name
     exact, patterns = _templates()
@@ -262,6 +264,15 @@ def _pieces(text):
     def part(p):
         found = _describe(p) if _CJK.search(p) or p in _MARKS else None
         return _as_dict(found) if found else None if _CJK.search(p) else p
+
+    # Keep the two commas in the fallback sentence together. Splitting at the
+    # last comma would absorb the subscription name into the numeric limit.
+    if " 高负载任务已满 " in text and "，改用 " in text:
+        first, _, rest = text.partition("。")
+        if rest and (left := part(first)) and (right := part(rest)):
+            return "{0}{1}{2}", (left, part("。"), right)
+        if m := re.fullmatch(r"(.+)，改用 ([^，]+)，([^，。]+)", text):
+            return "{0}，改用 {1}，{2}", tuple(part(value) or value for value in m.groups())
 
     for m in reversed(list(_JOINT.finditer(text))):
         left = part(text[:m.start()]) if m.start() else None

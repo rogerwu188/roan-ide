@@ -11,6 +11,7 @@ MODEL_BODY = 32 << 20
 IDE_MEMBERS = "ide_members_v1"
 IDE_DIGEST = re.compile(r"[0-9a-f]{64}")
 IDE_PAGE = 1500  # within the smallest relay frame, including JSON overhead
+HOSTS = "cloud_hosts_v1"
 EVENTS = "settlement_events_v1"
 BALANCE = "settlement_balance_v2"
 RATES = "internal_settlement_v3"
@@ -51,12 +52,46 @@ def public_model(model):
                                      for adapter in ("codex", "claude_code", "gemini"))
 
 
+def tokens(totals):
+    for kind, adapters in totals.items():
+        check(kind in ("coding", "other", "api"))
+        for adapter, sides in adapters.items():
+            check(adapter in ("codex", "claude_code"))
+            for side, n in sides.items():
+                check(side in ("sub", "api"))
+                count(n)
+
+
 
 
 def validate(m, *, hosted=False):
     check(type(m) is dict)
     op = m["op"]
-    if hosted and op == "attachment":
+    if op == HOSTS:
+        action = m["action"]
+        extra = {"list": set(), "reserve": {"batch", "count"}, "launch": {"id", "script"},
+                 "joined": {"id", "day"}, "stop": {"id", "stop", "until"},
+                 "unused": {"id"}, "saved": {"id"}}[action]
+        if action == "joined" and "joined_at" in m:
+            check(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z", m["joined_at"]))
+            check(m["joined_at"][:10] == m["day"])
+            extra.add("joined_at")
+        if action == "joined" and "remote_id" in m:
+            check(re.fullmatch("[A-Za-z0-9_-]{6,32}", m["remote_id"]))
+            extra.add("remote_id")
+        check(set(m) == {"op", "action"} | extra)
+        if "id" in extra or "batch" in extra:
+            check(re.fullmatch("[0-9a-f]{32}", m.get("id", m.get("batch"))))
+        if action == "reserve":
+            check(type(m["count"]) is int and 1 <= m["count"] <= 100)
+        if action == "launch":
+            check(type(m["script"]) is str and m["script"].startswith("#!/bin/bash") and
+                  len(m["script"].encode()) <= 16384)
+        if action == "stop":
+            check(type(m["stop"]) is bool and re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}", m["until"]))
+        if action == "joined":
+            check(re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}", m["day"]))
+    elif hosted and op == "attachment":
         from server import attachment_relay as relay
         check(set(m) == {"op", "message"} and type(m["message"]) is dict)
         check(m["message"]["op"] in (*relay.FIELDS, "snapshot", "check", "ready", "health"))

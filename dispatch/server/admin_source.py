@@ -21,18 +21,18 @@ def site(mirror, self_managed):
     return None if not mirror else page_marks.SELF if self_managed else page_marks.MIRROR
 
 
-def load(s, raw, kind):
+def load(s, raw, kind, prepared=None):
     """(the page, the sha256 of the file it was made from). MarkError when there is no page this site may send."""
     sha = hashlib.sha256(raw).hexdigest()
     path = getattr(s.db, "path", None)
     if path in (None, ":memory:"):       # no folder to keep a page in
-        return _page(raw, kind), sha
+        return (prepared if prepared is not None else _page(raw, kind)), sha
     place = Path(path).parent / f"admin-page-{kind or 'main'}.html"
     with _lock:
         try:
             if _broken.get(place, ("",))[0] == sha:
                 raise page_marks.MarkError(_broken[place][1])
-            text = _page(raw, kind)
+            text = prepared if prepared is not None else _page(raw, kind)
         except page_marks.MarkError as exc:
             fresh, _broken[place] = _broken.get(place, ("",))[0] != sha, (sha, str(exc))
             kept = _kept(place)

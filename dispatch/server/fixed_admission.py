@@ -1,13 +1,14 @@
 """Fixed placement exclusions for queued runs, independent of resource class and load."""
 import re
 
-from common import deployment
+from common import deployment, trial_isolation
 from server import console_batch, parsed, resource_rules
 
 BUILD_MIN_MIB = 2048
 DISK_REPORT_TTL_S = 180  # Same physical heartbeat window as worker_disk_view.
 
 TEXT = {
+    "trial_unavailable": trial_isolation.MESSAGE,
     "sandbox_unavailable": "没有沙箱可用的终端。请联系管理员修复终端的命令隔离并重新检查，恢复后任务会自动开始。",
     "prep_disk_full": "本任务在此机器准备时磁盘空间不足",
     "merge_disk_low": "磁盘剩余不足 5 GB，暂停接收自动合并任务",

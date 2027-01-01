@@ -1,3 +1,5 @@
 # the worker uses HTTP and WebSocket clients; server deps are in ../requirements.txt
 httpx==0.29.0
 websockets>=14,<17
+# Browser and PTY encrypt their own terminal frames.
+cryptography==51.0.1

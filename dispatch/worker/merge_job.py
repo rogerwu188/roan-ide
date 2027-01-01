@@ -14,10 +14,25 @@ import time
 from common import machine, main_check, merge_tests, merged
 from worker import git_safe, merge_names, prep
 
+START = "merge_start_v1"
 FEATURE = "merge_rounds_v1"   # starts from the newest main by itself and says why a merge was refused (merge_cause)
 MAX_REDO = 5        # main moved again before the push: merged and tested anew this often, then returned
 WATCH_S = 3
 LOOK_S = 60         # while tests run: is it in the target branch by now?
+
+
+class LeaseLost(Exception):
+    """The scheduler gave a slow preparation to another machine."""
+
+
+async def confirm_start(post, tid, owner, lease):
+    # A late or missing prep_timing packet must never let a second machine launch.
+    response = await post(f"/w/tasks/{tid}/merge-grant", {**owner, "action": "start", "sha": "", "lease": lease})
+    if response.status_code == 409:
+        raise LeaseLost
+    response.raise_for_status()
+    if response.json() != {"ok": True, "lease": lease}:
+        raise ValueError("Invalid merge launch grant")
 
 
 class MainMoved(Exception):

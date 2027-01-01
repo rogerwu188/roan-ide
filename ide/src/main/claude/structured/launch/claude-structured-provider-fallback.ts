@@ -1,3 +1,6 @@
+import { MEMBER_QUOTA_EXHAUSTED } from '../../../../shared/roan/member-quota'
+import { quotaFailure } from '../../../roan/live/live-quota'
+import { agentSessionFailureWords } from '../../../../shared/agent-session/failures/agent-session-failure-words'
 import {
   readClaudeModelFallback,
   claudeModelFallbackText
@@ -90,6 +93,14 @@ export function claudeResultFailure(
 ): { display: ClaudeResultFailureDisplay } | null {
   if (claudeResultOutcome(message, leftToStop) !== 'failure') {
     return null
+  }
+  if (message.roan_error_code === MEMBER_QUOTA_EXHAUSTED && typeof message.result === 'string') {
+    return {
+      display: {
+        ...agentSessionFailureWords(quotaFailure(message.result), { surface: 'row' }),
+        tone: 'error'
+      }
+    }
   }
   if (isClaudeUncheckedActionsResult(message)) {
     return { display: { ...claudeUncheckedActionsFailureWords(), tone: 'error' } }

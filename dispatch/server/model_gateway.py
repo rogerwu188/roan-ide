@@ -87,6 +87,17 @@ def routes(s, adapter, *, wake_at=None):
         yield ch, limit or ((RESTING if registry.rests.get((ch["id"], kind)) else COOLING) if until else None)
 
 
+def enabled(s, adapter):
+    """The channels 模型接入 calls usable, also while one cools down after a failed connection."""
+    kind, now = DIRECT.get(adapter), s.now()
+    resting = {r["channel"] for r in s.db.all("SELECT channel FROM gateway_cooldown WHERE kind=? AND until>?", kind, now)
+               if registry.rests.get((r["channel"], kind))}
+    for ch in registry.channels(kind) if kind else ():
+        if (ch["vendor"] in VENDORS[kind] and ch["id"] not in resting
+                and _limit(s, ch, now[:10]) in (None, channel_budget.TIGHT)):
+            yield ch
+
+
 def available(s, adapter):
     """The channels that can take one more order now, in 模型接入 order (source_policy ranks them for an order)."""
     for ch, reason in source_policy.state().routes(adapter):
@@ -1232,21 +1243,6 @@ def platform_request(client, ch, kind, op, request, body):
     return client.build_request("POST", link.url + path, content=payload, headers=link.headers("POST", path, payload))
 
 
-def platform_target(s, site, data):
-    from types import SimpleNamespace
-    if set(data) != {"channel", "kind", "operation", "body", "headers", "beta"}:
-        raise ValueError
-    kind, op, headers, body = (data[k] for k in ("kind", "operation", "headers", "body"))
-    if (op not in OPERATIONS.get(kind, ()) or type(headers) is not dict
-            or headers.keys() - {"accept", "anthropic-version", "anthropic-beta", "openai-beta", LITE}
-            or any(type(v) is not str or len(v) > 4096 or not v.isprintable() for v in headers.values())
-            or type(data["beta"]) is not bool or type(body) is not dict or type(body["model"]) is not str):
-        raise ValueError
-    model = body["model"]
-    ch, key, name = site_models.hosted_target(s, site, data["channel"], kind, model)
-    request = SimpleNamespace(headers=headers, query_params={"beta": "true"} if data["beta"] else {})
-    url, auth = _target(ch, kind, op, key, request, name)
-    return url, auth, dict(body, model=name), kind, model, key
 
 
 async def platform_response(s, target):
@@ -1357,6 +1353,8 @@ async def _once(s, request, grant, valid, ch, op, original, model, body, asked):
                 hold.close(0)
             raise
         status = upstream.status_code
+        if "probe" in grant:
+            grant["probe"].update(status=status, html=status == 200 and "text/html" in upstream.headers.get("content-type", ""))
         observation = Observation(s, grant, dict(ch, endpoint=urlsplit(url).hostname),
                                   model, original, count, hold, valid)
         if upstream.is_success and upstream.headers.get("content-type", "").startswith("text/event-stream"):
@@ -1439,7 +1437,9 @@ async def _once(s, request, grant, valid, ch, op, original, model, body, asked):
         response = _error(503, RETRY_MESSAGE)
         response.headers["Retry-After"] = "2"
         return response
-    except (httpx.HTTPError, ValueError, OSError):
+    except (httpx.HTTPError, ValueError, OSError) as exc:
+        if "probe" in grant:   # a channel test says why
+            grant["probe"]["error"] = exc
         return "api_temporary"
     finally:
         if not handed_off:

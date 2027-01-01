@@ -95,12 +95,23 @@ def test_other_errors_keep_the_useful_line(pool):  # noqa: F811
     assert pool.evaluate("u => poolTest.fault(u).label", old) == "failed to load"
 
 
-def test_memory_note_says_what_it_does_and_who_runs_it(pool):  # noqa: F811
-    check = dict(state="low", missing=[dict(unit="user.slice", mb=0, need=1024)], command=FIX)
-    card = show(pool, "run", memory_protection=check)
-    for text in ("工位内存保护未生效", "不影响派单和正在运行的任务，只是内存用满时终端更容易掉线。",
-                 "请有 sudo 权限的人在这台终端上运行下面的命令，不用重启。", FIX):
-        expect(card.locator(".poolSettings")).to_contain_text(text)
+def test_memory_note_is_optional_and_neutral(pool):  # noqa: F811
+    for state in ("min", "basic", "split", "high", "unavailable", "ok"):
+        command = FIX if state not in ("ok", "unavailable") else ""
+        card = show(pool, "run", memory_protection=dict(state=state, command=command))
+        line = card.locator(".memoryGuard")
+        expect(line).to_contain_text("工位内存保护已生效" if state == "ok" else "工位使用基础内存保护")
+        assert not line.evaluate("e => e.matches('.bad,.warn') || e.querySelector('.bad,.warn')")
+        expect(card.locator(".poolHint")).to_have_count(0)
+        expect(pool.locator("#mnDevBad")).to_have_text("")
+        if command:
+            expect(line.locator("code")).to_be_hidden()
+            line.locator("summary").click()
+            expect(line.locator("code")).to_have_text(FIX)
+            expect(line.locator("button")).to_have_text("复制命令")
+            line.locator("summary").click()
+        else:
+            expect(line.locator("summary")).to_have_count(0)
 
 
 def test_a_full_access_terminal_shows_no_sandbox_problem(pool):  # noqa: F811
@@ -126,5 +137,5 @@ def test_image(pool):  # noqa: F811
             pool.locator("#devCard").screenshot(path=str(Path(folder, f"terminal-{width}.png")))
     pool.set_viewport_size(dict(width=1440, height=1050))
     if folder:
-        show(pool, "run", memory_protection=dict(state="low", missing=[dict(unit="user.slice", mb=0, need=1024)], command=FIX))
+        show(pool, "run", memory_protection=dict(state="basic", missing=[dict(unit="user.slice", mb=0, need=1024)], command=FIX))
         pool.locator("#devCard").screenshot(path=str(Path(folder, "terminal-memory.png")))

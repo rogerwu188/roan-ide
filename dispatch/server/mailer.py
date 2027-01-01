@@ -67,11 +67,11 @@ def _creds(path: Path) -> attach.Creds:
         raise MailError("MAIL_CREDS", "mail credential file is missing or incomplete") from None
 
 
-def send(to: str, subject: str, text: str, html: Optional[str] = None) -> str:
+def send(to: str, subject: str, text: str, html: Optional[str] = None, *, reply_to: Optional[str] = None) -> str:
     """Blocking. Returns a message id. Never propagate a provider's private diagnostics."""
     if smtp_mail.enabled():
         try:
-            return smtp_mail.send(smtp_mail.read(), to, subject, text, html)
+            return smtp_mail.send(smtp_mail.read(), to, subject, text, html, **({"reply_to": reply_to} if reply_to else {}))
         except smtp_mail.Problem as exc:
             raise MailError(exc.code) from None
     s = settings()
@@ -80,6 +80,7 @@ def send(to: str, subject: str, text: str, html: Optional[str] = None) -> str:
         raise MailError("MAIL_CONFIG", "mail endpoint must be https")
     creds = _creds(s["creds"])
     body = json.dumps({"FromEmailAddress": s["from"], "Destination": {"ToAddresses": [to]},
+                       **({"ReplyToAddresses": [reply_to]} if reply_to else {}),
                        "Content": {"Simple": {"Subject": {"Data": subject, "Charset": "UTF-8"},
                                               "Body": {"Text": {"Data": text, "Charset": "UTF-8"},
                                                        **({"Html": {"Data": html, "Charset": "UTF-8"}} if html else {})}}}},
@@ -165,13 +166,15 @@ def _site_link() -> str:
     return f'<a href="https://{host}" style="color:{_MUTED};text-decoration:underline">{host}</a> · ' if host else ""
 
 
-_HTML_LANG = {"zh": "zh-CN", "en": "en", "ko": "ko", "es": "es"}
+_HTML_LANG = {"zh": "zh-CN", "en": "en", "ja": "ja", "ko": "ko", "es": "es"}
 
 
 def _layout(preheader: str, title: str, body_html: str, footnote: str, lang: str = "zh") -> str:
     e, mirror = escape, mirror_name()
     tagline = "" if mirror else (f'\n<span style="font-weight:400;color:{_MUTED};letter-spacing:0">&nbsp;·&nbsp;'
                                  'Multi-Agent Orchestrator</span>')
+    if lang == "ja" and tagline:
+        tagline = tagline.replace("Multi-Agent Orchestrator", escape(brand_name(lang).removeprefix("ROAN ")))
     sender = f"{e(mirror)} · " if mirror else f"{COMPANY} · {_site_link()}"
     return f"""<!DOCTYPE html>
 <html lang="{_HTML_LANG[lang]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -219,7 +222,7 @@ def _strong(text: str) -> str:
     return f'<strong style="color:{_INK}">{escape(text)}</strong>'
 
 
-# Every mail takes the reader's language (zh / en / ko / es); the words are in server/static/i18n/.
+# Every mail takes the reader's language (zh / en / ja / es / ko); the words are in server/static/i18n/.
 def code_mail(code: str, minutes: int, lang: str = "zh") -> tuple[str, str, str]:
     brand = brand_name(lang)
     note = tr(lang, "如非本人操作，请忽略此邮件。")
@@ -245,6 +248,20 @@ def trial_code_mail(code: str, seconds: int, site: str, lang: str = "zh") -> tup
             + _p(expiry, _MUTED, 14))
     return (f"{title} · {brand_name(lang)}", f"{intro}\n\n{tr(lang, '验证码：{0}', code)}\n\n{expiry}\n{note}",
             _layout(title, title, body, note, lang))
+
+
+def trial_approved_mail(url: str, lang: str) -> tuple[str, str, str]:
+    title = tr(lang, "你的试用申请已通过")
+    intro = tr(lang, "登录时输入本邮箱地址，获取 6 位验证码。")
+    body = _p(intro) + _button(url, tr(lang, "前往登录")) + _fallback(url, lang)
+    return title, f"{title}\n\n{intro}\n{url}", _layout(title, title, body, "", lang)
+
+
+def trial_notice_mail(url: str, lang: str) -> tuple[str, str, str]:
+    title = tr(lang, "有新的试用申请等待审批")
+    intro = tr(lang, "请到「成员与接入」的「扫码试用」查看申请。")
+    body = _p(intro) + _button(url, tr(lang, "查看申请")) + _fallback(url, lang)
+    return title, f"{intro}\n{url}", _layout(title, title, body, "", lang)
 
 
 # engineers work in ROAN IDE; its download links are on the workbench (from ROAN_IDE_DOWNLOADS)
@@ -286,7 +303,7 @@ def invitation_mail(url: str, by: str, to: str = "", expires_at: str = "", by_co
     stop = tr(lang, "。")
     line, note = ide_line(lang), tr(lang, "如不认识邀请人或无意加入，请忽略此邮件。")
     intro = tr(lang, "接受邀请后，可使用本邮箱登录、创建项目，并在已接入的工具中向团队算力池提交任务。")
-    text = (tr(lang, "{0} 邀请你加入 {1}。", who, brand) + ("" if lang == "zh" else " ") + f"{intro}\n{line}\n\n"
+    text = (tr(lang, "{0} 邀请你加入 {1}。", who, brand) + ("" if lang in ("zh", "ja") else " ") + f"{intro}\n{line}\n\n"
             + tr(lang, "接受邀请：{0}", url) + f"\n\n{valid}{only}{stop}\n{note}\n\n{_signature()}")
     body = (_p(tr(lang, "{0} 邀请你加入 {1}。", _strong(who), brand))
             + _p(intro)

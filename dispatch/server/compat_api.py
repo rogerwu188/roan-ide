@@ -86,7 +86,7 @@ def api(anthropic):
             status = 409
         msg = d.get("error_msg") or code or str(exc.detail)
         payload = fmt.error(anthropic, status, msg, code)
-        if code in ("PROJECT_MISMATCH", "CLIENT_PROJECT_UNSET", "UNREGISTERED_CLIENT", "PUSH_PROTECTED",
+        if code in (*ops.member_quota.DENIALS, "PROJECT_MISMATCH", "CLIENT_PROJECT_UNSET", "UNREGISTERED_CLIENT", "PUSH_PROTECTED",
                     "BAD_REPO", "REPO_NOT_ASSOCIATED"):
             payload.update(error_code=code, error_msg=msg)
             payload["error"]["code"] = code

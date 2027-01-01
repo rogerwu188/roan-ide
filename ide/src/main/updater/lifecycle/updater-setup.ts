@@ -325,5 +325,30 @@ export class UpdaterSetup extends UpdaterDownloadInstall {
         previousPolicy?.forceUpdates || requiredMinimumVersion(previousPolicy, app.getVersion())
       )
     })
+
+    if (process.platform === 'darwin' || process.platform === 'win32') {
+      const isIdle = (): boolean =>
+        (this.currentStatus.state === 'idle' || this.currentStatus.state === 'not-available') &&
+        this.activeUpdateSource === 'release' &&
+        !this.isPinnedBuildActive &&
+        !this.downloadInFlight &&
+        !this.backgroundCheckLaunchPending &&
+        !this.isBuildSelectionInProgress() &&
+        !this.isInstallAlreadyAdmitted() &&
+        !this.quittingForUpdate &&
+        this.macInstallerStagingVersion === null
+      const timer = setTimeout(() => {
+        void import('./installed-update-cleanup')
+          .then(({ cleanInstalledUpdatesForApp }) => cleanInstalledUpdatesForApp(app, isIdle))
+          .catch((error: unknown) => {
+            console.warn(
+              '[updater] Could not clean installed updates:',
+              error instanceof Error && 'code' in error ? error.code : 'unknown'
+            )
+          })
+      }, 3 * 60_000)
+      timer.unref?.()
+      app.once('will-quit', () => clearTimeout(timer))
+    }
   }
 }

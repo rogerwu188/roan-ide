@@ -76,11 +76,13 @@ export function pickAgentSessionOption(
   })
 }
 
-/** Fill only missing options for the still-current model; explicit picks always win. */
+/** A live fallback can replace only the unavailable model that this send requested. */
 export type AgentSessionRanOptions = {
   sessionId: string
   fence: number
   model: string
+  replacedLiveModel?: string
+  resetLiveEffort?: string
   options: Readonly<Record<string, string>>
   models: AgentSessionAdmissionModels
   now: number
@@ -88,12 +90,27 @@ export type AgentSessionRanOptions = {
 
 export function recordAgentSessionRanOptions(
   record: AgentSessionRecord,
-  { model, options, models: _models, ...at }: AgentSessionRanOptions
+  {
+    model,
+    replacedLiveModel,
+    resetLiveEffort,
+    options,
+    models: _models,
+    ...at
+  }: AgentSessionRanOptions
 ): AgentSessionRecord {
   const saved = record.options ?? {}
   // These run options cannot follow a concurrent model change.
-  if (saved.model !== undefined && saved.model !== model) {
+  const replace = replacedLiveModel && saved.model === replacedLiveModel
+  if (!replace && saved.model !== undefined && saved.model !== model) {
     return record
+  }
+  if (replace || (resetLiveEffort && saved.effort === resetLiveEffort)) {
+    const next: Record<string, string> = { ...saved, model }
+    if (resetLiveEffort && next.effort === resetLiveEffort) {
+      delete next.effort
+    }
+    return replaceAgentSessionRecordOptions(record, { ...at, options: next })
   }
   const added = Object.entries({ ...options, model }).filter(
     ([key]) => key !== 'interactionMode' && saved[key] === undefined

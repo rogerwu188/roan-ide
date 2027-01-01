@@ -1,6 +1,11 @@
 import { beginControllerAccountChange } from './controller/lifecycle'
 import { translateMain } from '../i18n/main-translate'
-import { executionGeneration, resetNativeExecution } from './roan-execution-session'
+import { markSiteSwitch } from './live/live-site-exit'
+import {
+  executionSignal,
+  executionGeneration,
+  resetNativeExecution
+} from './roan-execution-session'
 import type { RoanActionResult } from '../../shared/roan/types'
 import { exchangeConnectCode } from './roan-client'
 import { loadRoanKey, saveRoanKey } from './roan-keychain'
@@ -162,6 +167,7 @@ export async function processCallback(params: CallbackParams): Promise<WebAuthOu
   try {
     flow.credentialWrite = saveRoanKey({ ...credential, email: status.me.email })
     await flow.credentialWrite
+    const previous = readAccountSettings().activeOwner
     activateAccount({
       owner: status.reviewOwner,
       baseUrl,
@@ -169,6 +175,7 @@ export async function processCallback(params: CallbackParams): Promise<WebAuthOu
       siteName: status.siteName
     })
     closeTaskStreams()
+    if (previous && previous !== status.reviewOwner) markSiteSwitch(executionSignal())
     resetNativeExecution()
     status.accounts = savedAccounts()
   } catch {
@@ -222,6 +229,7 @@ export async function switchRoanAccount(owner: string): Promise<RoanActionResult
   try {
     activateAccount({ ...account, siteName: status.siteName })
     closeTaskStreams()
+    if (settings.activeOwner !== owner) markSiteSwitch(executionSignal())
     resetNativeExecution()
     broadcastAuth({ ...status, accounts: savedAccounts() })
     return { ok: true }

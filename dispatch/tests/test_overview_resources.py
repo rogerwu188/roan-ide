@@ -64,7 +64,7 @@ def test_overview_copy_and_provider(page):
         zh = lang == "zh"
         expect(page.locator("#ovOk")).to_have_text(
             "运行正常" if zh else "Operational")
-        expect(page.locator("#ovTerminals b")).to_have_text("GPT 订阅账号" if zh else "GPT subscriptions")
+        expect(page.locator("#ovTerminals b")).to_have_text("GPT 订阅账号" if zh else "GPT subscription accounts")
         expect(page.locator("#ovTerminals")).to_contain_text("1 个账号" if zh else "1 account")
         expect(page.locator("#ovCapacity")).to_contain_text("12 / 13")
         expect(page.locator("#ovChannels small")).to_have_text(

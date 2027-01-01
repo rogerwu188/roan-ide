@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import secrets
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
@@ -341,14 +341,14 @@ def receipt(t):
 
 
 def _wait_fields(fact):
-    if (fact.get("queue_reason") or "").startswith("own_"):
+    if fact.get("waiting_reason") == "member_quota" or (fact.get("queue_reason") or "").startswith("own_"):
         return {k: fact[k] for k in ("queue_reason", "queue_reason_text", "wait_reason", "wait_reason_text",
-                                      "resets_at") if k in fact}
+                                      "resets_at", "waiting_reason") if k in fact}
     return {}
 
 
 def _wait_views(s, rows):
-    if not s.own_dispatch.active(s.db):
+    if not s.own_dispatch.active(s.db) and not s.db.quota_enabled:
         return
     ids = [t["id"] for t in rows if t["status"] == "queued"]
     if ids:
@@ -607,8 +607,8 @@ async def deliver_one(s, senders):
 
 
 async def push_loop(s):
-    async with httpx.AsyncClient(timeout=8, trust_env=False, follow_redirects=False) as client:
-        senders = {"expo": ExpoSender(client)}
+    async with AsyncExitStack() as stack:
+        senders = None
         next_mail = 0
         wake = s.db.mobile_wakeup
         while True:
@@ -621,10 +621,18 @@ async def push_loop(s):
                     await asyncio.to_thread(s.personal_inbox.send_digest)
                 # Completed tasks and new inbox deliveries wake us on commit.
                 # Keep the old retry cadence while an unsent row is pending.
-                if not s.db.one("SELECT 1 FROM mobile_outbox WHERE due_at<'sending' LIMIT 1"):
+                pending = await asyncio.to_thread(s.db.one, "SELECT 1 FROM mobile_outbox WHERE due_at<'sending' LIMIT 1")
+                if not pending:
                     delay = max(0, next_mail - asyncio.get_running_loop().time())
-                elif await deliver_one(s, senders):
-                    continue
+                else:
+                    # The CA bundle and transport can take longer to load than
+                    # the rest of lifespan startup on a throttled host.
+                    if senders is None:
+                        client = await asyncio.to_thread(httpx.AsyncClient, timeout=8, trust_env=False,
+                                                         follow_redirects=False)
+                        senders = {"expo": ExpoSender(await stack.enter_async_context(client))}
+                    if await deliver_one(s, senders):
+                        continue
             except Exception:
                 log.exception("Mobile notification queue unavailable")
             await wake.wait(generation, delay)
@@ -640,6 +648,8 @@ def mount(s):
         ensure_schema(s)
 
         async def send_after_cutover():
+            while getattr(s, "http_server", None) is not None and not s.http_server.started:
+                await asyncio.sleep(0.02)
             while site_migration.TARGET_PENDING:
                 await asyncio.sleep(0.5)
             await push_loop(s)

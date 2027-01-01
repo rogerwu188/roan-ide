@@ -12,7 +12,7 @@ from typing import Annotated, Literal, Optional, Union
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
-from server import ha_gate, project_repositories, project_roles, settlement_admission
+from server import member_quota, ha_gate, project_repositories, project_roles, settlement_admission
 from server.automation_schedule import UTC_STAMP, compile_rule, next_time, utc
 from server.dispatch_policy import TaskType
 
@@ -325,6 +325,10 @@ def _submit(s, row, user):
 def _run_view(row):
     code = row["reason"]
     message = REASONS.get(code, REASONS["SUBMIT_FAILED"]) if code else None
+    if code == member_quota.EXPIRED:
+        message = member_quota.word("expired")
+    if code == member_quota.EXHAUSTED:
+        message = member_quota.word("automation")
     if row.get("safety_request_id"):
         message = f"{message}编号：{row['safety_request_id']}"
     return row | {"reason_text": message}
@@ -405,7 +409,7 @@ def _fire(s, aid, caller, reviewed=None, denied=None):
             except HTTPException as exc:
                 detail = exc.detail if isinstance(exc.detail, dict) else {}
                 reason = detail.get("error_code") or "SUBMIT_FAILED"
-                if manual and reason in settlement_admission.WAIT_TEXT:
+                if manual and (reason in settlement_admission.WAIT_TEXT or reason in member_quota.DENIALS):
                     refusal = exc
         rid = reviewed.user["_safety"].request_id if denied and reviewed.user.get("_safety") else None
         db.run("UPDATE automation_runs SET status=?,reason=?,task_id=?,safety_request_id=? WHERE automation_id=? AND slot=?",

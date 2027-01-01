@@ -1,3 +1,4 @@
+import { QuotaNotice } from '@/components/roan/PoolQuota'
 import { useContext } from 'react'
 import { NativeChatSetupButton } from '../../host-access/NativeChatSetupButton'
 import { NativeChatTranscriptSignInNotice } from '../../host-access/NativeChatSignInRow'
@@ -288,7 +289,9 @@ export function NativeChatUserMessageRow({
         />
       ) : null}
       {from ? null : <NativeChatSlackMirrorPostLine itemId={message.id} post={slackPost} />}
-      {deliveryNotice?.text !== undefined && deliveryNotice.signIn ? (
+      {deliveryNotice?.failureKind === 'memberQuota' ? (
+        <QuotaNotice message={deliveryNotice.text} />
+      ) : deliveryNotice?.text !== undefined && deliveryNotice.signIn ? (
         <NativeChatTranscriptSignInNotice
           agentName={deliveryNotice.signIn.agentName}
           account={deliveryNotice.signIn.account}

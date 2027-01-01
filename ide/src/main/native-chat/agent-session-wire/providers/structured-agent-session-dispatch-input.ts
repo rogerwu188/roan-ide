@@ -14,6 +14,9 @@ export type StructuredAgentSessionDispatchInput = {
   prependedContext?: AgentSessionPrependedContext
   /** Apply immutable submission choices only to this dispatch. */
   executionOptions?: AgentSessionExecutionOptions
+  /** Selection shown on a resumed chat. Evidence for site substitutions only, never a send override. */
+  savedModel?: string
+  savedEffort?: string
   /** Abort only before provider write, preserving the original signal reason so the host knows it was unwritten. */
   signal?: AbortSignal
   fence: number

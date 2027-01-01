@@ -6,7 +6,8 @@ import type { SessionMcpTools } from '../../mcp-servers/session-mcp-tools'
 import { liveToolHosts, sdkToolServer } from './live-tools'
 import { livePermissions } from './approval'
 import { spawnLiveProcess } from './live-process'
-import type { LiveAccess } from './live-source'
+import { claudeLiveRecovery } from './claude-live-recovery'
+import type { LiveAccess, LiveStart } from './live-source'
 import { liveModelLabel } from '../../../shared/roan/live-model-label'
 
 export type ClaudeLiveLaunch = {
@@ -42,7 +43,7 @@ export async function prepareClaudeLive(
       .slice(0, 16)
       .map((host) => [host.name, sdkToolServer(host, permissions, live.access.check)])
   )
-  const setup = await live.access.start({
+  const launch: LiveStart = {
     adapter: 'claude_code',
     sessionId: live.sessionId,
     chatSessionId: live.chatSessionId,
@@ -50,7 +51,8 @@ export async function prepareClaudeLive(
     model: options.model,
     effort: options.effort,
     instructions: live.instructions
-  })
+  }
+  const setup = await live.access.start(launch)
   setup.worktree = cwd
   setup.prompts = live.prompts
   if (setup.claude) {
@@ -94,7 +96,8 @@ export async function prepareClaudeLive(
       if (spawned) {
         throw new Error('Duplicate live launch')
       }
-      const managed = spawnLiveProcess(setup, signal, env, policy, live.chatSessionId)
+      const recovery = claudeLiveRecovery(live.access, launch, setup, signal)
+      const managed = spawnLiveProcess(setup, signal, env, policy, live.chatSessionId, recovery)
       spawned = true
       managed.onExit(cleanup)
       return managed

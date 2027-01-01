@@ -884,6 +884,28 @@ def test_team_commands_and_rustdesk(page):
     assert not page.evaluate("writes.length")
 
 
+def test_cloud_login_guide_and_device_commands(page):
+    host = "cloud-" + "a" * 32
+    page.evaluate("""host => {
+      const usage = ["claude_code", "codex"].map(adapter => ({adapter, health:"auth", unused:true}));
+      const worker = mkWorker({id:"vm", host, usage});
+      window.paint([worker], slotsOf([mkMachine(host, [worker], usage.map(u => mkGroup(u.adapter)))]));
+    }""", host)
+    quota_details(page, "vm")
+    guide = page.locator(".poolLogin")
+    assert guide.locator("pre").all_text_contents() == ["claude", "codex login --device-auth"]
+    assert "粘贴回终端" in guide.first.inner_text() and "一次性代码" in guide.last.inner_text()
+    page.evaluate("document.querySelector('#aiAccountBtn').click()")
+    page.locator("#aiMachine").select_option(host)
+    assert page.locator('#aiService option[value="gemini"]').is_disabled()
+    for service, command in (("claude_code", "claude"), ("codex", "codex login --device-auth")):
+        page.locator("#aiService").select_option(service)
+        assert page.locator("#aiGuide .aiLoginCommands pre").all_text_contents() == [command]
+        text = page.locator("#aiGuide").inner_text()
+        assert "同一个用户" in text and "RustDesk" not in text
+    assert not page.evaluate("writes.length")
+
+
 def test_windows_login_follows_selected_computer(page):
     page.evaluate("""() => {
       const win = mkWorker({host:"demo-pc"}), mac = mkWorker({host:"demo-mac"});

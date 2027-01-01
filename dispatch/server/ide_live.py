@@ -1,5 +1,6 @@
 """Durable IDE conversations. Each active turn is a normal, independently settled run."""
 import asyncio
+import collections
 import contextlib
 import hashlib
 import json
@@ -11,13 +12,33 @@ from typing import Optional
 from fastapi import Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, ConfigDict, Field
 
-from common import ide_live as wire
+from common import ide_live as wire, ide_timing
 from server import i18n, task_models
 from server.lease_wakeup import LeaseWakeup
 
 FEATURE = wire.FEATURE
 # Events only accelerate local delivery. Reopening the DB requires no socket state.
 _WAITERS = weakref.WeakValueDictionary()
+
+
+_TRACES = collections.OrderedDict()   # (db, conversation) -> the turn whose first word is still out. In memory only
+MAX_TRACES = 512
+
+
+def trace(s, row, kind=None, adapter=None):
+    """The timing of the turn in progress; kind starts a new one."""
+    key = (id(s.db), row["id"])
+    if kind:
+        _TRACES[key] = ide_timing.Trace("site", row["id"], adapter, kind)
+        _TRACES.move_to_end(key)
+        while len(_TRACES) > MAX_TRACES:
+            _TRACES.popitem(last=False)
+    return _TRACES.get(key)
+
+
+def timed(s, row, name):
+    if found := trace(s, row):
+        found.mark(name)
 
 
 def signal(db, tid):
@@ -195,6 +216,7 @@ def create(s, user, body):
         if json.loads((original or row)["options"]) != body.model_dump():
             raise HTTPException(409, {"error_code": "IDEMPOTENCY_KEY_TAKEN"})
         if created:
+            trace(s, row, "new", body.adapter)
             state(s, row, "queued")
         return {"id": tid, "state": row["state"], "channel": f"/v1/live/{tid}/channel"}
 
@@ -207,6 +229,7 @@ def grant(s, task, out):
     if retry or row["last_worker"] not in (None, task["worker_id"]):
         state(s, row, "moved")
     state(s, row, "starting")
+    timed(s, row, "leased")
     # Resume only the interrupted turn. Reconstruct the SDK handshake from the
     # checkpoint rather than sending old tool replies to new request IDs.
     cursor = row["turn"] - 1 if retry and row["turn"] else row["cursor"]
@@ -397,9 +420,13 @@ def incoming(s, row, user, data, parsed, ignored):
         body = Create.model_validate_json(row["options"])
         tid, _ = order(s, user, body, "ide:" + secrets.token_hex(32), row)
         s.db.run("UPDATE ide_sessions SET active=? WHERE id=?", tid, row["id"])
+        if kind == "turn":
+            trace(s, row, "next", body.adapter)
         state(s, row, "queued")
     if kind in ("initialize", "reply", "thread", "turn"):
         s.db.run("UPDATE ide_sessions SET checkpoint=? WHERE id=?", json.dumps(checkpoint), row["id"])
+    if kind in ("initialize", "turn"):
+        timed(s, row, "hello" if kind == "initialize" else "message")
     add(s, row, "in", data)
 
 
@@ -411,6 +438,7 @@ def outgoing(s, row, owner, direction, data):
             meter(s, row, owner, data["meter"])
         value = data["state"]
         if value == "ready":
+            timed(s, row, "ready")
             state(s, row, value)
         elif value in ("idle", "moved", "ended"):
             finish(s, row, owner, data)
@@ -450,6 +478,11 @@ def outgoing(s, row, owner, direction, data):
             meter(s, row, owner, {k: obj[k] for k in ("type", "usage", "modelUsage", "is_error") if k in obj})
         elif obj.get("subtype") == "init":
             meter(s, row, owner, dict(type="system", subtype="init", model=obj.get("model")))
+        found = trace(s, row)
+        if found and (step := ide_timing.progress(obj)):
+            found.mark(step)
+            if step == "word" and not hasattr(found, "seq"):
+                found.seq = row["sent"] + 1
     add(s, row, direction, data)
 
 
@@ -558,6 +591,9 @@ class Channel:
                         outgoing(s, row, self.owner, direction, data)
                         s.db.run("UPDATE ide_sessions SET worker_seq=? WHERE id=?", seq, row["id"])
                     else:
+                        if parsed[1] == "turn" and s.db.quota_enabled:
+                            s.require_settlement_balance(s.db)
+                            s.member_quota.require(s.db, s.member_instance(s.pool_actor(self.user)), self.lang)
                         incoming(s, row, self.user, data, parsed, ignored)
                 return {"ack": max(seq, self.ack(row))}
         except SelectionDenied:
@@ -593,6 +629,11 @@ class Channel:
                     frame["data"] = i18n.tr(self.lang, wire.IGNORED_NOTICE, value[len(wire.IGNORED_PREFIX):])
                 else:
                     frame["data"] = i18n.tr(self.lang, value)
+        if frames and not self.worker and (found := trace(self.s, row)) and frames[-1]["seq"] >= getattr(
+                found, "seq", float("inf")):
+            found.mark("delivered")
+            found.report()
+            _TRACES.pop((id(self.s.db), self.tid), None)
         return dict(frames=frames, ack=self.ack(row))
 
 
@@ -665,7 +706,16 @@ def mount(s):
         async def receive():
             while True:
                 frame = await websocket.receive_json()
-                result = await channel.write(frame)
+                try:
+                    result = await channel.write(frame)
+                except HTTPException as exc:
+                    if exc.status_code != 402 or channel.worker or not s.db.quota_enabled:
+                        raise
+                    # An upgraded socket cannot send another HTTP status. Leave
+                    # the input unacknowledged so the same turn can be retried.
+                    await websocket.send_json(dict(seq=0, ack=channel.ack(channel.check()), dir="err",
+                                                   data=exc.detail.get("error_msg"), status=402, **exc.detail))
+                    continue
                 if frame["seq"]:
                     await websocket.send_json(dict(seq=0, ack=result["ack"], dir="ctl", data={}))
 

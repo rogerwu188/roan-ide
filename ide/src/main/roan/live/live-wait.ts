@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { LiveWait } from '../../../shared/roan/auth-types'
+import type { LiveModels } from './live-protocol'
 
-type Session = { wait: LiveWait | null; stop: (id: string) => void }
+type Session = { wait: LiveWait | null; send: (command: string) => void }
 const sessions = new Map<string, Session>()
 let notify: ((sessionId: string) => void) | undefined
 
@@ -16,14 +17,18 @@ export function currentLiveWait(sessionId: string) {
 export function stopLiveWait(sessionId: string, id: string) {
   const session = sessions.get(sessionId)
   if (session?.wait && session.wait.id === id) {
-    session.stop(id)
+    session.send(id)
   }
+}
+
+export function updateLiveCatalog(sessionId: string, catalog: LiveModels) {
+  sessions.get(sessionId)?.send(`catalog:${JSON.stringify(catalog)}`)
 }
 
 /** Only the desktop pipe knows this prefix. A remote diagnostic cannot impersonate a ctl frame. */
 export function trackLiveWait(sessionId: string, write: (line: string) => void) {
   const prefix = `roan-wait-${randomUUID()}:`
-  const session: Session = { wait: null, stop: (id) => write(`${prefix}${id}\n`) }
+  const session: Session = { wait: null, send: (command) => write(`${prefix}${command}\n`) }
   if (sessionId) {
     const replacing = currentLiveWait(sessionId)
     sessions.set(sessionId, session)

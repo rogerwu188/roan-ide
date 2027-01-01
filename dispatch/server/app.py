@@ -33,7 +33,7 @@ from urllib.parse import quote, urlsplit
 gc.disable()     # until this module is loaded: nothing of it is garbage, and looking for some takes a tenth of the start
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
@@ -45,10 +45,10 @@ from starlette.routing import Mount, Route
 from starlette.requests import ClientDisconnect
 from starlette.staticfiles import StaticFiles
 
-from common import checkout as checkout_spec
+from common import checkout as checkout_spec, site_spec
 from common import recovery_review as review
 from common import audit_log
-from server import retention, wal_keeper, audit_events, audit
+from server import retention, wal_keeper, audit_events, audit, background as maintenance
 from server import recovery_review, cleanup_audit
 from common import check_text, cleanup_text, cloud_git, command_tools, config, content_block, deployment, disk_goal, executor_limits, push_policy, tool_preview
 from common.executors import CLOUD_PLATFORMS, DEFAULT_SLOTS, EXECUTOR_NAMES, GEMINI_SETUP_HINTS, STARTUP_LABEL, STARTUP_SILENCE_S
@@ -56,12 +56,13 @@ from zoneinfo import ZoneInfo
 from common import machine as machinemod, protection
 from common.sessions import session_dir_name
 from server import storage as storage_stats
-from server import admin_source, page_marks
-from server import account_checks, uplink, worker_access, worker_self, model_gateway, gemini_site, source_policy, channel_budget, upgrade_alert
+from server import admin_source, page_marks, release_assets
+from server import account_checks, uplink, worker_access, worker_self, model_gateway, gemini_site, source_policy, channel_budget, upgrade_alert, pool_reach
 from server import console_batch, db_facts, loop_watch, page_cache, route_index, worker_poll, parsed, dedicated, machine_types
 from server import dispatch_policy as dispatch, routing
-from server import design_rules, docs_center
+from server import docs_center
 from server import ide_sharing, ide_artifacts, ide_skills
+from common import trial_isolation
 from server import attachment_store, backup_watch, input_prep, isolation, local_store, storage_health
 from server import output_refs as refs
 from server import activation, attachment_relay, output_recovery, folder_backfill, mirror_storage, rescue_area, rescue_bundle, late_results
@@ -70,9 +71,9 @@ from server import snapshot_attachments, local_projects, local_snapshot_settings
 from server import workspace as workspaces
 from common import claude_reporting, codex_reporting
 from server import base_refs, fail_reasons
-from server import cloud_space, cloud_control
+from server import cloud_space, cloud_control, cloud_desktop
 from server import heap, home
-from server import site_brand, self_host_ui
+from server import site_brand, self_host_ui, cloud_hosts
 from server import self_host_release
 from server import attach, install_pkg, mailer, smtp_mail, token_usage, receipts, run_models
 from common import exec_model_report
@@ -83,9 +84,9 @@ from server import codex_batches, price_refresh, site_models, site_relay, site_r
 from server import key_vault, entry_usage
 from server import usage_backfill, usage_day_sums, usage_maintenance, usage_rebuild, usage_report, site_amounts, internal_settlement, settlement_cover
 from server import settlement_balance_api, settlement_sync
-from server import settlement_admission
+from server import auto_open, settlement_admission, member_quota, member_usage
 from server import model_policy  # which models may be used at all
-from server import ide_live
+from server import ide_live, web_terminal
 from server import task_models  # submit_task model / reasoning_effort
 from server import personal_inbox, merge_execution, merge_reconcile, merge_approval
 from server import letters   # colleagues' letters: collected, handled, answered
@@ -142,7 +143,7 @@ STARTUP_GRACE_SECONDS = 300
 SESSION_TTL_DAYS = float(config.get("AGENT_RUNTIME_SESSION_TTL_DAYS") or 7)
 PREFERRED_ADAPTER = "claude_code"  # for a task with no adapter (= any), on a worker that has it
 # requeue: a task submitted without adapter forgets the one its last lease chose (any worker may take it again)
-REQUEUE_ADAPTER = task_times.RESET + ", adapter=CASE WHEN adapter_auto=1 THEN NULL ELSE adapter END, policy_selected=NULL, policy_attempts=NULL, source_id=NULL, source_name=NULL, source_why=NULL"
+REQUEUE_ADAPTER = task_times.RESET + ", merge_preparing=NULL, adapter=CASE WHEN adapter_auto=1 THEN NULL ELSE adapter END, policy_selected=NULL, policy_attempts=NULL, source_id=NULL, source_name=NULL, source_why=NULL"
 REDACTED = "[session]"
 TERMINAL = ("succeeded", "failed", "cancelled")
 OUTPUT_KINDS = ("run", "media")   # tasks that have output files (a media task's are the generated ones)
@@ -262,6 +263,8 @@ BEGIN INSERT OR REPLACE INTO removed_members(member_id,email,name) VALUES(OLD.in
 # One opt-in campaign per deployment. An empty link owner denotes the campaign itself.
 # A registration is deliberately NOT a member: even a member with no grants can create projects.
 TRIAL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS public_trial_visits(
+  day TEXT NOT NULL, source TEXT NOT NULL, visits INTEGER NOT NULL, PRIMARY KEY(day,source));
 CREATE TABLE IF NOT EXISTS trial_campaigns(
   id INTEGER PRIMARY KEY, project TEXT NOT NULL, host TEXT NOT NULL, enabled INTEGER NOT NULL,
   max_uses INTEGER NOT NULL CHECK(max_uses > 0), used INTEGER NOT NULL DEFAULT 0 CHECK(used BETWEEN 0 AND max_uses),
@@ -501,6 +504,7 @@ TASKBOX_SCHEMA_COLS = {
               ("exec_model_v1", "INTEGER"),  # this lease's executor reports requested/actual model (run_models.card)
               ("prefer", "TEXT NULL"),  # soft preference for who runs it (subscription | claude_code | codex | gemini)
               ("allow_protected_push", "INTEGER NOT NULL DEFAULT 0"), ("internal_job", "TEXT"),
+              ("merge_preparing", "INTEGER"),  # lease event awaiting a merge launch grant
               ("push", "TEXT NULL"),    # push the task's commits to this branch afterwards ("1" = ar/<id>)
               # a task that hangs. timeout_s / idle_timeout_s: this task's own limits (NULL = the
               # defaults, 0 = none); leased_at: when this attempt was handed out; last_output_at: the last
@@ -521,7 +525,7 @@ TASKBOX_SCHEMA_COLS = {
               ("psession", "TEXT NULL"),   # the project session it runs in (its name inside the project)
               ("stage", "TEXT NULL"),      # what the worker is doing before the agent starts (备料中：拉取代码 42%)
               ("resource_class", "TEXT NULL"),        # heavy | light
-              ("resource_class_from", "TEXT NULL"),  # explicit | keyword (= the v5 rules) | default
+              ("resource_class_from", "TEXT NULL"),  # explicit | code_change | keyword | default
               ("project_from", "TEXT NULL"),  # an earlier change/79: explicit | repo | workspace | single | default
               # PROJ-CODE-DEFAULTS: explicit | project_default (NULL: no value, or inherited by a continuation)
               ("repo_from", "TEXT NULL"), ("base_ref_from", "TEXT NULL"), ("push_from", "TEXT NULL"),
@@ -614,7 +618,7 @@ TASKBOX_SCHEMA_COLS = {
                  ("default_base_ref", "TEXT NOT NULL DEFAULT ''"),
                  ("default_push", "INT NOT NULL DEFAULT 0 CHECK(default_push IN (0,1))")],
     "enroll_codes": [("owner_email", "TEXT NULL"), ("owner_member_id", "TEXT NULL"),
-                     ("own_terminal", "INTEGER NOT NULL DEFAULT 0")],
+                     ("own_terminal", "INTEGER NOT NULL DEFAULT 0"), ("cloud_setup", "TEXT")],
     "worker_tokens": [("owner_email", "TEXT NULL"), ("owner_member_id", "TEXT NULL"),
                       ("bound_host", "TEXT NULL"), ("pending_host", "TEXT NULL")],
     "workers": [("trust_mode", "TEXT"), ("work_root_warning", "TEXT"), ("admission", "TEXT"), ("slow", "TEXT"), ("memory_gaps", "TEXT"),
@@ -645,7 +649,8 @@ TASKBOX_SCHEMA_COLS = {
                 # 「重试安装」 asked on /admin, {item: unix time} (JSON); the worker hears it in its reply
                 ("provision_retry", "TEXT NULL")],  # a git checkout's commit  # what this worker's code can do, e.g. ["attachments"]
     "machines": [("cloud_upload", "INTEGER NOT NULL DEFAULT 1")],
-    "machine_info": [("read_volume", "TEXT NULL"), ("wsl_distro", "TEXT"), ("wsl_user", "TEXT"), ("wsl_opener", "TEXT")],
+    "machine_info": [("read_volume", "TEXT NULL"), ("wsl_distro", "TEXT"), ("wsl_user", "TEXT"), ("wsl_opener", "TEXT"),
+                     ("cloud_name", "TEXT")],
     "stall_watch": [("append_at", "TEXT NULL"), ("startup_at", "TEXT NULL"), ("startup_output", "INT"), ("launch_at", "TEXT NULL")],
     "adapter_usage": [("probe_started", "REAL"), ("exec_mode", "TEXT NULL"), ("exec_auto", "TEXT NULL"), ("account_auto", "TEXT NULL"),
                       ("account_raw", "TEXT NULL"), ("base_host", "TEXT NULL"), ("reported_at", "TEXT NULL"),
@@ -682,6 +687,8 @@ HEALTH_BLOCK = HEALTH_BAD - {"timeout", "error"}
 # 2026-12-25: which accounts are connected is the owner's choice. One that never worked on a machine is no fault there;
 # one that worked and lost its login is.
 NOT_CONNECTED = "未接入"
+SITE_API = "使用本站 API"
+SIGN_IN = "待登录"      # a cloud terminal's tool with no account yet and no channel here: the normal first step, no fault
 SIGNED_OUT = "登录已过期，重新登录后自动恢复"
 # 账号类型 without subscription windows: quota lines are not read for it. Only 官方 API: a relay may pass on the
 # windows of the subscription behind it, and those are real (an earlier change shows them).
@@ -869,6 +876,7 @@ class _LockedConn:
         self._aggregates: list = []
         self.rights_changed, self._rights = lambda: None, False   # called after a commit that touched RIGHTS_SQL
         self._after_commit = []
+        self.quota_flush = None
         self._transaction_owner = None
         self.on_admission = None   # called after a write that may let a waiting order go
         self.usage_reader = usage_report.PageReader()
@@ -1070,12 +1078,16 @@ class _LockedConn:
             before = self._c.total_changes
             try:
                 yield
+                if self.quota_flush:
+                    flush, self.quota_flush = self.quota_flush, None
+                    flush()
                 self._c.commit()
                 self.facts.committed()
                 if self._c.total_changes != before:
                     self._committed()
             except BaseException:
                 self._after_commit.clear()
+                self.quota_flush = None
                 self._c.rollback()
                 self.facts.rolled_back()
                 self._rights = False
@@ -1199,6 +1211,7 @@ class DB:
         self.input_jobs = input_prep.Jobs()
         self.executor_samples = executor_view.Samples()
         self.live = live.Hub()
+        self.terminals = web_terminal.Hub()
         self.append_hub = task_append.Hub()
         self.worker_self = worker_self.Reports()
         self.renewed_hosts = None      # uplink.write: the machines noted in the running batch
@@ -1229,6 +1242,7 @@ class DB:
             self.conn.executescript(ide_bots.SCHEMA + ide_hooks.SCHEMA + ide_remote.SCHEMA
                                     + ide_catalog.SCHEMA + ide_feedback.SCHEMA)
             audit_events.install(raw)
+            member_quota.install(self)
         self.conn.facts.ready()
         notify = self.lease_wakeup.notify
         self.lease_wakeup.notify = lambda: self.conn.wake(notify)
@@ -1243,9 +1257,9 @@ class DB:
         new_site = not self.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1")
         self.conn.executescript(SCHEMA + task_deletion.SCHEMA + automations.SCHEMA + worker_self.SCHEMA + lease_watch.SCHEMA + storage_stats.SCHEMA + output_recovery.SCHEMA + folder_backfill.SCHEMA
                                 + late_results.SCHEMA + attachment_relay.SCHEMA + work_snapshot.SCHEMA + progress_notes.SCHEMA + wb_turns.SCHEMA + local_projects.SCHEMA
-                                + stall_watch.SCHEMA + finishing.SCHEMA + site_reset.SCHEMA + settlement_cover.SCHEMA + task_append.SCHEMA
+                                + stall_watch.SCHEMA + finishing.SCHEMA + auto_open.SCHEMA + site_reset.SCHEMA + cloud_hosts.SCHEMA + settlement_cover.SCHEMA + task_append.SCHEMA
     + worker_access.SCHEMA + model_gateway.SCHEMA + gemini_site.SCHEMA + account_checks.SCHEMA + source_policy.SCHEMA + channel_budget.SCHEMA + upgrade_alert.SCHEMA
-    + ide_sharing.SCHEMA + lease_replay.SCHEMA + input_prep.SCHEMA + cloud_space.SCHEMA + cloud_control.SCHEMA + uplink.SCHEMA + site_brand.SCHEMA + attachment_store.SCHEMA + rescue_area.SCHEMA)
+    + lease_replay.SCHEMA + input_prep.SCHEMA + cloud_space.SCHEMA + cloud_control.SCHEMA + cloud_desktop.SCHEMA + uplink.SCHEMA + site_brand.SCHEMA + attachment_store.SCHEMA + rescue_area.SCHEMA)
         worker_access.initialize(self, new_site=new_site)
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(tasks)")}
         if "ide_live" not in cols:
@@ -1272,6 +1286,18 @@ class DB:
         self.conn.execute("UPDATE members SET instance_id=lower(hex(randomblob(16))) WHERE instance_id IS NULL")
         self.conn.executescript(MEMBER_IDENTITY_SCHEMA)
         self.conn.executescript(TRIAL_SCHEMA)
+        # Registrations from older versions already counted against the link limit.
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(trial_registrations)")}
+        for column, default in (("review", "TEXT NOT NULL DEFAULT ''"), ("charged", "INTEGER NOT NULL DEFAULT 1"),
+                                ("language", "TEXT NOT NULL DEFAULT 'zh'"), ("address", "TEXT")):
+            if column not in cols:
+                self.conn.execute(f"ALTER TABLE trial_registrations ADD COLUMN {column} {default}")
+        if "address" not in cols:
+            for row in self.all("SELECT campaign_id,email FROM trial_registrations WHERE member_id IS NULL"):
+                self.run("UPDATE trial_registrations SET address=? WHERE campaign_id=? AND email=?",
+                         auto_open.address(row["email"]), row["campaign_id"], row["email"])
+        self.conn.execute("""CREATE INDEX IF NOT EXISTS trial_waiting
+                             ON trial_registrations(campaign_id,review,address) WHERE member_id IS NULL""")
         # Invitations are per link, not per (project, email): several links for one address all stay valid for
         # their own 72 hours. Rebuild the old table (UNIQUE(project,email)) and copy what it held.
         idx = self.conn.execute("PRAGMA index_list(invitations)").fetchall()
@@ -1343,6 +1369,11 @@ class DB:
                 if name not in have:
                     self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
                     added.add(name)
+        self.conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS enroll_cloud_setup
+                             ON enroll_codes(cloud_setup) WHERE cloud_setup IS NOT NULL""")
+        # SQLite validates triggers during the legacy invitations rename. The IDE deletion
+        # trigger needs attachments.store, added by the column migrations above.
+        self.conn.executescript(ide_sharing.SCHEMA)
         # Seed only after older project tables have gained the trusted column.
         self.conn.execute("INSERT OR IGNORE INTO projects(name, note, created_at, trusted) VALUES(?,?,?,1)",
                           (DEFAULT_PROJECT, None, now()))
@@ -1478,6 +1509,13 @@ class DB:
         self.run("""CREATE INDEX IF NOT EXISTS queued_checkout_project
                     ON tasks(COALESCE(project,'default'),priority,created_at)
                     WHERE kind='run' AND status='queued' AND repo IS NOT NULL AND repo!=''""")
+        # Orders submitted before this upgrade already carry their delivery contract.
+        # Only reclassify unclaimed work, never a running lease or a sender's explicit choice.
+        self.run("""UPDATE tasks INDEXED BY queued_checkout_project
+                    SET resource_class='heavy',resource_class_from='code_change'
+                    WHERE kind='run' AND status='queued' AND repo IS NOT NULL AND repo!=''
+                      AND task_type='coding' AND require_changes=1 AND internal_job IS NULL
+                      AND resource_class_from IN ('default','keyword')""")
         # What runs on a worker and what waits, never the finished history of either.
         # SQLite 3.37 still needs the status column to cover the count, even with this partial predicate.
         if [r["name"] for r in self.all("PRAGMA index_info(active_worker_tasks)")] == ["worker_id", "kind"]:
@@ -2024,6 +2062,7 @@ def reap_stalls() -> None:
     finishing.sweep(db)
     own_terminal.sweep(sys.modules[__name__])
     own_dispatch.sweep(sys.modules[__name__])
+    auto_open.sweep(sys.modules[__name__])
     stall_watch.sweep(db, now(), lambda t, ts, kind, data: receipts.write(db, t, ts, kind, data))
 
 
@@ -2121,6 +2160,7 @@ def task_view(t: dict) -> dict:
     t.pop("allow_protected_push", None)
     t.pop("internal_job", None)
     t.pop("controller_job", None)
+    t.pop("merge_preparing", None)
     t.pop("subscription_only", None)
     t.pop("pool_actor", None)
     t.pop("parallel_worker", None)
@@ -2543,7 +2583,9 @@ def apply_usage_report(host: str, report: Any, worker_id: Optional[str] = None) 
             reason = STARTUP_LABEL if health == startup.FAULT else check_text.clean(r.get("health_reason"), check_text.SHORT)
             sets |= {"health": health, "health_reason": reason, "health_at": now(), "probe_started": started,
                      "health_detail": check_text.clean(r.get("health_detail")) if health == "error" else None}
-            if health in ("ok", "quota", "model") and not previous["signed_in_at"]:
+            if (health in ("ok", "quota", "model") and not previous["signed_in_at"]
+                    and (not machinemod.is_cloud_host(host) or (
+                        sets.get("account_auto") == "subscription" and not sets.get("base_host")))):
                 sets["signed_in_at"] = now()
             if health == "ok" and previous["provider_fault"] and started is not None:
                 at = task_times.timestamp(previous["provider_at"]).timestamp()
@@ -2639,14 +2681,69 @@ def sandbox_used(w: dict) -> bool:
     return w.get("trust_mode") != "internal" or not trust_host(w["host"]) or sandbox_projects()
 
 
+@console_batch.once
+def pool_text_orders() -> list:
+    """A terminal can take either kind of text task. An empty task misses kind-specific site rules."""
+    policy = dispatch.for_order(db, DEFAULT_PROJECT)
+    orders = []
+    for kind in source_policy.TEXT:
+        _, _, items = dispatch.freeze(db, DEFAULT_PROJECT, kind, policy=policy)
+        orders.append(dict(task_type=kind, project=DEFAULT_PROJECT, policy_items=items,
+                           policy_plan=dispatch.freeze_plan(policy, kind)))
+    return orders
+
+
+def site_channel(adapter: str, workers: list) -> bool:
+    """Can one of these workers run this tool on an API channel of the site? For the pages: whether a channel exists
+    decides, not whose turn the next order is."""
+    return (any(has_feature(w, model_gateway.FEATURE) for w in workers)
+            and source_policy.has_channel(source_policy.state(), pool_text_orders(), adapter))
+
+
+def cloud_pool_usage(u: dict, workers: list) -> dict:
+    """Project the site's API channels onto an unsigned tool without changing its subscription probe. Whether a channel
+    exists decides, not whose turn the next order is: that changes with every other terminal."""
+    adapter, health = u["adapter"], u.get("health")
+    if adapter not in machinemod.CLOUD_ADAPTERS or health not in (None, "auth", "ok") and not u["unused"]:
+        return u
+    providers = [w for w in workers if adapter in adapters_of(w)]
+    if any(account_checks.cloud_login(sys.modules[__name__], w, adapter, u) for w in providers):
+        return u
+    ready = health != "missing" and site_channel(adapter, providers)
+    # Orders through the site's API also leave usage behind. Only a login that once worked can be lost.
+    batch, host = console_batch.current(), workers[0]["host"]
+    lapsed = health == "auth" and any(r["adapter"] == adapter and r["signed_in_at"] for r in (
+        batch.rows("adapter_usage", host) if batch else db.all("SELECT adapter, signed_in_at FROM adapter_usage WHERE host=?", host)))
+    if lapsed and not ready:
+        return u
+    return dict(u, site_api=ready, unused=not lapsed, usable=ready, blocked=not ready,
+                health_label=SITE_API if ready else SIGN_IN,
+                **({"gateway_label": SITE_API} if ready else {}))
+
+
 def shown_usage(usage: list, workers: list) -> list:
     """For the pages: an older worker always checked in the sandbox, also where every order has full access. That it
     could not start there is not shown as a fault. What dispatch reads stays as reported."""
+    for u in usage:
+        if (u["health"] in ("timeout", "error") and upgrade_alert.verdict(u) == "timeout"
+                and any(db.one("SELECT 1 FROM upgrade_checks WHERE worker_id=? AND adapter=? AND state='pending'",
+                               w["id"], u["adapter"]) for w in workers)):
+            u["health_label"] = upgrade_alert.PENDING
     if any(u["health_kind"] == "sandbox" for u in usage) and not any(sandbox_used(w) for w in workers):
         for u in usage:
             if u["health_kind"] == "sandbox" and u["usable"]:
                 u.update(health="ok", health_label=HEALTH["ok"], health_reason=None, health_detail=None, health_kind=None)
+    if workers and machinemod.is_cloud_host(workers[0]["host"]):
+        return [cloud_pool_usage(u, workers) for u in usage]
     return usage
+
+
+def pool_usage(host: str, h: dict) -> list:
+    """shown_usage of one entry of slot_hosts(), worked out once per listing: only read it."""
+    def load():
+        return shown_usage(host_usage(host, h["adapters"]), h["workers"])
+    batch = console_batch.current()
+    return batch.get(("pool_usage", host, *(w["id"] for w in h["workers"])), load) if batch else load()
 
 
 def row_usage(row: dict) -> dict:
@@ -2696,11 +2793,21 @@ def soft_named(t: dict) -> bool:
                 and dispatch.subscriptions_first(dispatch.for_order(db, task_project(t)), t["task_type"]))
 
 
-def has_subscription_for(t: dict, *, available_only=False) -> bool:
-    """A paid poll must yield to any eligible subscription, even between polls or when its slots are full."""
+def has_subscription_for(t: dict, *, available_only=False, guard_heavy=False) -> bool:
+    """Full heavy slots, like busy executor slots, do not exhaust a subscription's quota."""
     st = source_policy.state()
-    return any((not available_only or (worker_room(w) and a not in full_adapters(w) and st.slots(w, a)[0]))
-               and mem_ok(w, t) and _eligible(dict(t, _place=a), w) for w, a in st.subscriptions())
+    for w, a in st.subscriptions():
+        # A host cap is independent of the plan's overflow setting for executor slots.
+        capped = ((guard_heavy or not available_only) and candidate_class(t, w["host"])[0] == "heavy"
+                  and host_heavy_full(w["host"]))
+        if not capped:
+            if available_only and not (worker_room(w) and a not in full_adapters(w) and st.slots(w, a)[0]):
+                continue
+            if not mem_ok(w, t):
+                continue
+        if _eligible(dict(t, _place=a), w, ignore_heavy_limit=capped):
+            return True
+    return False
 
 
 def other_api_first(t: dict, adapter: str) -> bool:
@@ -2718,8 +2825,6 @@ def subscription_free(t: dict, adapter: Optional[str]) -> bool:
     if not dispatch.subscriptions_first(dispatch.for_order(db, task_project(t)), t.get("task_type")):
         return False
     for w in db.all("SELECT * FROM workers WHERE status!='offline'"):
-        if machinemod.is_cloud_host(w["host"]):
-            continue
         if not worker_usable(w["id"]) or w.get("maintenance_at") or lease_paused(w["host"]) or not pool_access(t, w):
             continue
         for a in adapters_of(w):
@@ -2727,7 +2832,8 @@ def subscription_free(t: dict, adapter: Optional[str]) -> bool:
                     and a in order_adapters(t, w) and source_policy.choose(t, w, a, slots=False).ok):
                 return True
             if (a in source_policy.ADAPTERS and (not adapter or a == adapter) and not paid_account(w["host"], a)
-                    and a not in blocked_adapters(w["host"]) and host_slots(w["host"], [a])[a]):
+                    and a not in blocked_adapters(w["host"]) and host_slots(w["host"], [a])[a]
+                    and source_policy.local_allowed(sys.modules[__name__], w, a, source_policy.state().usage(w["host"], a))):
                 return True
     return False
 
@@ -2776,7 +2882,23 @@ def assigned_user(user: dict) -> bool:
     return user.get("role") == OWNER or member_session(user)
 
 
+def trial_caller(user):
+    if not user or user.get("role") == "admin" or user.get("via") not in ("session", "client"):
+        return None
+    mid = member_instance(pool_actor(user) or project_roles.caller_email(user))
+    return mid if auto_open.trial_member(db, mid) else None
+
+
 def allowed_projects(user: Optional[dict] = None) -> Optional[list[str]]:
+    u = user if user is not None else CUR_USER.get() or mcp_app.CURRENT_USER.get()
+    scope = _allowed_projects(u)
+    if trial_caller(u):
+        owned = {r["name"] for r in db.all("SELECT name FROM projects WHERE creator_email=?", pool_actor(u))}
+        return sorted(owned) if scope is None else [p for p in scope if p in owned]
+    return scope
+
+
+def _allowed_projects(user: Optional[dict] = None) -> Optional[list[str]]:
     """None means unrestricted. An empty grant list gives no project access."""
     u = user if user is not None else CUR_USER.get() or mcp_app.CURRENT_USER.get()
     if u is None:  # scheduler operations outside a member request
@@ -3009,6 +3131,8 @@ def get_task(task_id: str, user: Optional[dict] = None, *, watching=False, admin
         if "connector_projects" in (caller or {}):
             raise forbidden_project(allow)
         t = None
+    if t and (mid := trial_caller(caller)) and t.get("submitter_member_id") != mid:
+        t = None
     if t and t.get("ide_live") is not None and not ide_remote.task_visible(sys.modules[__name__], t, caller):
         t = None
     if t and t.get("local_snapshot") and not local_projects.visible(
@@ -3227,7 +3351,7 @@ def capacity_summary_text(executors: list[dict], light_running: int, heavy_runni
     parts = []
     for e in executors:
         label = capacity_status(e)
-        if label == NOT_CONNECTED:
+        if label in (NOT_CONNECTED, SIGN_IN):
             continue
         if label == HEALTH["auth"]:
             label = "认证失败，登录失效"
@@ -3430,11 +3554,6 @@ def worker_view(w: dict, project: Optional[str] = None, allocation=None, *, rele
     w.update(slot_cap=budget.local, slot_cap_hint=budget.hint, admission_paused=budget.paused, admission_label=budget.label)
     caller = CUR_USER.get() or mcp_app.CURRENT_USER.get() or {}
     gaps = w.pop("memory_gaps", None)
-    if _admin_role(caller) and not restricted_machine_view(caller):
-        w["memory_gaps"] = [gap for gap in _json_list(gaps) if gap["end"] >= now(-86400)]
-        sample = next((parsed.shared(row["report"]) for row in _memory_reports(w["host"], False)
-                       if row["worker_id"] == w["id"]), {})
-        w["memory_protection"] = protection.details(sample.get("protection"))
     if allocation is None:
         allocation = gemini_capacity([w], caller, project)
     if checks := account_checks.accounts(sys.modules[__name__], w, caller):
@@ -3474,7 +3593,10 @@ def worker_view(w: dict, project: Optional[str] = None, allocation=None, *, rele
     w["running"] = len(active)    # the machine's load: every project's (machines are shared)
     private = ide_remote.private_active(sys.modules[__name__], caller)
     running = []
+    trial_mid = trial_caller(caller)
     for t in active:
+        if trial_mid and t.get("submitter_member_id") != trial_mid:
+            continue
         if not t["visible"] or not local_projects.visible(sys.modules[__name__], t, caller):
             continue
         if t["id"] not in private:
@@ -3492,6 +3614,8 @@ def worker_view(w: dict, project: Optional[str] = None, allocation=None, *, rele
     w["project_sessions"] = [
         {k: r[k] for k in ("project", "name", "adapter")} for r in sessions
         if r["adapter"] != "gemini" or (w["id"] in allocation and gemini_psession_ok(r, w=w))]
+    if trial_mid:
+        w["project_sessions"] = []
     add_project_displays(w["project_sessions"])
     w["token"] = worker_token_kind(w["id"])
     if _admin_role(caller) and w["token"] == "own":
@@ -3526,6 +3650,8 @@ def worker_view(w: dict, project: Optional[str] = None, allocation=None, *, rele
         w["startup_warnings"] = warnings
     # Keep the probe code for diagnostics. Worker lists reflect effective admission.
     for u in w["usage"]:
+        if "site_api" in u:
+            continue
         if u["blocked"] and (ch := gateway_choice({}, w, u["adapter"])):
             u.update(usable=True, blocked=False, **machine_block_labels(u, ch))
         elif stop_label(u):
@@ -3567,12 +3693,26 @@ def worker_view(w: dict, project: Optional[str] = None, allocation=None, *, rele
     # how the machine names itself (icon, 「编号# 电脑名」, 型号 · 系统), its slots per executor (the
     # machine's: every worker on it shares them) and how many of them are taken, free memory and disk
     w["machine"] = machine_view(w["host"], m["num"], m["note"])
+    if (_admin_role(caller) and caller.get("via") == "session" and w["status"] == "online"
+            and has_feature(w, web_terminal.wire.FEATURE) and os_family(w["machine"].get("os")) != "windows"
+            and machine_types.lookup(db, w["host"])):
+        w["web_terminal"] = True
+        w["terminal_accounts"] = db.terminals.accounts.get(w["id"], {})
+    if _admin_role(caller) and not restricted_machine_view(caller):
+        w["memory_gaps"] = [gap for gap in _json_list(gaps) if gap["end"] >= now(-86400)]
+        sample = next((parsed.shared(row["report"]) for row in _memory_reports(w["host"], False)
+                       if row["worker_id"] == w["id"]), {})
+        w["memory_protection"] = protection.details(sample.get("protection"), wsl=w["machine"].get("os") == "wsl")
     w["restarts"] = restart_view(w["id"])   # 升级重启 vs 异常退出
     cap, run = host_slots(w["host"], w["adapters"]), host_running(w["host"])
     if "gemini" in cap:
         cap["gemini"] = allocation[w["id"]]
         run["gemini"] = gemini_running()[w["id"]]
     w["slots"] = [{"adapter": a, "slots": n, "running": run.get(a, 0)} for a, n in cap.items()]
+    # Keep the configured counts for editing, but count only connected tools in the pool.
+    for u in w["usage"]:
+        if u.get("site_api") is False:
+            cap[u["adapter"]] = 0
     w["slot_total"], w["slot_running"] = sum(cap.values()), sum(run.get(a, 0) for a in cap)
     w["slot_aware"] = has_feature(w, "slots")   # false: an older worker, it keeps its own max_concurrency
     cap_view = worker_capacity(w, cap, run, CUR_USER.get() or mcp_app.CURRENT_USER.get() or {}, budget)
@@ -4095,7 +4235,13 @@ WORKER_MEMBER_ROUTES = {
 }
 
 
-async def api_auth(request: Request, authorization: Optional[str] = Header(None)) -> dict:
+async def _authorization(request: Request) -> Optional[str]:
+    # Same scalar lookup as Header(None). This header is already a string.
+    # Avoid building a separate field and validator for every protected route.
+    return request.headers.get("authorization")
+
+
+async def api_auth(request: Request, authorization: Optional[str] = Depends(_authorization)) -> dict:
     """/v1 auth. A Bearer API key (programs: worker tools, ar.py, MCP, HTTP; and the hidden /admin?key=1 for
     the transition) acts as an admin named ADMIN_SUBMITTER. Without one, the /admin session cookie: that
     member, with their role. Writes over the cookie must carry X-AR-Session (a header a cross-site page
@@ -4227,7 +4373,7 @@ worker_requests: dict[str, str] = {}
 WORKER_LOST_SECONDS = 600   # no heartbeat, but another request within this time: the program is lost, not the machine
 
 
-async def worker_auth(request: Request, authorization: Optional[str] = Header(None)):
+async def worker_auth(request: Request, authorization: Optional[str] = Depends(_authorization)):
     await check_worker(request, authorization)
     data = await request.json()
     wid = data.get("worker_id")
@@ -4575,6 +4721,11 @@ async def reaper_loop():
                     reap()
             except Exception as e:  # never let the reaper die
                 print(f"reaper error ({reap.__name__}): {e!r}", flush=True)
+        if db.quota_enabled:
+            try:
+                await asyncio.to_thread(member_usage.maintain, db)
+            except Exception as e:
+                print(f"member quota reaper error: {type(e).__name__}", flush=True)
         loop_t = asyncio.get_running_loop().time()
         if loop_t - last_attach >= ATTACH_REAP_S:
             last_attach = loop_t
@@ -4651,6 +4802,8 @@ def init_db(*, defer_history=False) -> None:
     if db.settlement_site is not None or not primary_site():
         settlement_admission.bind(sys.modules[__name__])
     db.cloud = cloud_control.Control(sys.modules[__name__])
+    if db.cloud.primary:
+        db.desktop_primary = cloud_desktop.Primary(db)
     cloud_space.bind(db.cloud)
     db.brands = site_brand.Control(sys.modules[__name__])
     db.brands.start()
@@ -4658,6 +4811,23 @@ def init_db(*, defer_history=False) -> None:
     db.run("INSERT OR IGNORE INTO meta(key, value) VALUES(?, ?)", SHARED_GRACE_KEY, now())
     seed_members()
     model_policy.seed_all(sys.modules[__name__])
+
+
+def _start_maintenance(db):
+    # SQLite setup and Thread.start() can both wait under CPU or disk pressure.
+    warm.start(str(db.path))
+    stop = price_refresh.start(db.path)
+    try:
+        wal_keeper.start(db, stop)
+        usage_backfill.start_members(db.path, stop)
+        usage_rebuild.start(db.path, stop)
+        if db.defer_history:
+            startup_history.start(db.path, stop, quota_from_event, now, db.staff_map)
+        return stop
+    except BaseException:
+        stop.set()
+        price_refresh.finish(stop)
+        raise
 
 
 async def after_listen(balance=None):
@@ -4669,14 +4839,63 @@ async def after_listen(balance=None):
         return
     while site_migration.TARGET_PENDING:
         await asyncio.sleep(0.5)
+    # Mark the ledger work as pending before anything waits. Until these rows exist, the ledger reports
+    # itself complete, and a bill read in that gap would be taken as final.
     usage_maintenance.schedule(db)
-    stop = price_refresh.start(db.path)
-    wal_keeper.start(db, stop)
-    usage_backfill.start_members(db.path, stop)
-    usage_rebuild.start(db.path, stop)
-    if db.defer_history:
-        startup_history.start(db.path, stop, quota_from_event, now, db.staff_map)
-    jobs = [asyncio.create_task(audit.maintain(sys.modules[__name__])),
+    # Start the admission check as soon as we can serve. Leave the first
+    # requests a short head start over the batch of SQLite and TLS workers.
+    bulk_start = time.monotonic() + 1.5
+    if balance is not None:
+        await balance.sync()
+    if http_server is not None:
+        await asyncio.sleep(max(0, bulk_start - time.monotonic()))
+        if shutting_down():
+            return
+    started = asyncio.create_task(maintenance.run(_start_maintenance, db))
+    try:
+        stop = await asyncio.shield(started)
+    except asyncio.CancelledError:
+        # Cancelling a Future cannot cancel a running thread. Collect its
+        # stop event before lifespan closes the database.
+        stop = await started
+        stop.set()
+        await asyncio.to_thread(price_refresh.finish, stop)
+        raise
+    jobs = []
+    try:
+        _periodic_jobs(jobs, stop)
+        # The first observation has finished before the transfer loop starts.
+        if balance is not None:
+            jobs.append(asyncio.create_task(balance.run()))
+        if db.settlement_site is not None:
+            jobs.append(asyncio.create_task(settlement_sync.run(sys.modules[__name__])))
+        for fn in (worker_package, merge_disk_backlog, warm_api_guides, warm_admin):
+            if fn is warm_admin:
+                await asyncio.sleep(WARM_ADMIN_DELAY)   # the first requests after a start need the processor more
+            try:
+                before = time.monotonic()
+                if sys.platform == "linux":
+                    await maintenance.run(fn)
+                else:
+                    await asyncio.to_thread(fn)
+                print(f"maintenance_timing {fn.__name__}={time.monotonic()-before:.3f}", flush=True)
+            except Exception as exc:
+                print(f"startup {fn.__name__} failed: {type(exc).__name__}", flush=True)
+        await asyncio.Future()
+    finally:
+        stop.set()
+        for task in jobs:
+            task.cancel()
+        await asyncio.gather(*jobs, return_exceptions=True)
+        # A daemon loading CA certificates must not outlive the ASGI app:
+        # interpreter teardown releases OpenSSL's global provider state.
+        await asyncio.to_thread(price_refresh.finish, stop)
+
+
+def _periodic_jobs(jobs, stop):
+    index = _application.router.middleware_stack   # `app` may be wrapped by an embedding program
+    jobs.extend([asyncio.create_task(cloud_hosts.run(sys.modules[__name__])),
+            asyncio.create_task(audit.maintain(sys.modules[__name__])),
             asyncio.create_task(lease_watch.loop(sys.modules[__name__])),
             asyncio.create_task(pin_release.loop(sys.modules[__name__])),
             asyncio.create_task(automations.loop(sys.modules[__name__])),
@@ -4694,7 +4913,9 @@ async def after_listen(balance=None):
             asyncio.create_task(merge_reconcile.loop(sys.modules[__name__])),
             asyncio.create_task(merge_auto.loop(sys.modules[__name__])),
             asyncio.create_task(letters.loop(sys.modules[__name__])),
-            asyncio.create_task(attachment_relay.startup_check(sys.modules[__name__])), media.start()]
+            asyncio.create_task(attachment_relay.startup_check(sys.modules[__name__])), media.start()])
+    if isinstance(index, route_index.RouteIndex):
+        jobs.append(asyncio.create_task(index.prepare()))
     if db.plan.site:
         jobs.append(asyncio.create_task(cloud_control.periodic(lambda: ide_sites.sync(db, project()), 20)))
         jobs.append(asyncio.create_task(cloud_control.periodic(
@@ -4709,30 +4930,7 @@ async def after_listen(balance=None):
                 local.conn = conn
                 openai_entry.backfill_usage(local, stop)
                 usage_maintenance.finished(conn, "answers", stop)
-        jobs.append(asyncio.create_task(asyncio.to_thread(backfill_answers)))
-    try:
-        # Already listening. Finish one bounded observation before starting
-        # the transfer loop, then refresh independently of its retry cadence.
-        if balance is not None:
-            await balance.sync()
-            jobs.append(asyncio.create_task(balance.run()))
-        if db.settlement_site is not None:
-            jobs.append(asyncio.create_task(settlement_sync.run(sys.modules[__name__])))
-        for fn in (worker_package, merge_disk_backlog, warm_api_guides, warm_admin):
-            if fn is warm_admin:
-                await asyncio.sleep(WARM_ADMIN_DELAY)   # the first requests after a start need the processor more
-            try:
-                before = time.monotonic()
-                await asyncio.to_thread(fn)
-                print(f"maintenance_timing {fn.__name__}={time.monotonic()-before:.3f}", flush=True)
-            except Exception as exc:
-                print(f"startup {fn.__name__} failed: {type(exc).__name__}", flush=True)
-        await asyncio.Future()
-    finally:
-        stop.set()
-        for task in jobs:
-            task.cancel()
-        await asyncio.gather(*jobs, return_exceptions=True)
+        jobs.append(asyncio.create_task(maintenance.run(backfill_answers)))
 
 
 @asynccontextmanager
@@ -4748,7 +4946,6 @@ async def lifespan(app: FastAPI, *, balance_policy: settlement_admission.Refresh
 @asynccontextmanager
 async def _normal_lifespan(app: FastAPI, *, balance_policy=None):
     started = time.monotonic()
-    warm.start(config.get("AGENT_RUNTIME_DB"))   # beside the schema check: most is in memory before the first request
     init_db(defer_history=True)
     usage_day_sums.prepare(db.path, now()[:10])   # the first usage page then reads only what is new
     # A supplied policy replaces the initial guard before the first await.
@@ -4798,6 +4995,7 @@ async def _normal_lifespan(app: FastAPI, *, balance_policy=None):
 
 # no built-in /docs, /redoc, /openapi.json: the server is going to be reachable through a tunnel
 app = FastAPI(title="agent-runtime", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+_application = app
 
 
 async def live_heartbeat(request: Request):
@@ -4841,15 +5039,18 @@ app.router.routes.append(Route(uplink.PATH, endpoint=uplink.endpoint(sys.modules
 # builds the route contexts for unrelated providers and other services.
 entry_access.install(sys.modules[__name__])
 audit.install(sys.modules[__name__])
+member_quota.routes(sys.modules[__name__])
 if config.get("AGENT_RUNTIME_SITE_MODE") == "self":
     from server import self_update
     app.include_router(self_update.router(admin_auth, lambda: current_version()["version"]))
 
+app.include_router(web_terminal.router(sys.modules[__name__]))
 app.include_router(model_gateway.router)
 _model_guard = [Depends(mirror_models.local_guard(sys.modules[__name__]))]
 app.include_router(media.install(sys.modules[__name__]), dependencies=_model_guard)   # an earlier change
 app.include_router(cloud_space.install(sys.modules[__name__]))   # an earlier change
 app.include_router(cloud_control.router(sys.modules[__name__]))
+app.include_router(cloud_desktop.router(sys.modules[__name__]))
 app.include_router(model_channels.install(sys.modules[__name__]), dependencies=_model_guard)
 app.include_router(site_brand.router(sys.modules[__name__]))
 app.include_router(ide_bots.router(sys.modules[__name__]))
@@ -4962,9 +5163,18 @@ async def ide_index(request: Request):
     page = (IDE_DIR / "index.html").read_text(encoding="utf-8")
     host = escape(PRIMARY_HOST) if re.fullmatch(r"[a-z0-9.-]+", PRIMARY_HOST) else ""
     footer = f'<footer>已有调度中心账号？<a href="https://{host}">前往 {host}</a></footer>' if host else ""
+    source = login_links.ide_source_html()
+    page = page.replace("<!-- source -->", f'<p class="source">{source}</p>' if source else "")
     page = page.replace("<!-- scheduler-link -->", footer)
     page = page.replace("<!-- install -->", install).replace("<!-- downloads -->", buttons)
-    return HTMLResponse(site_brand.localized_page(i18n.page(page, browser_language(request))))
+    lang = browser_language(request)
+    page = page.replace("<!-- head -->", "")
+    return HTMLResponse(site_brand.localized_page(i18n.page(page, lang)))
+
+
+async def ide_discovery(request: Request):
+    """robots.txt and sitemap.xml of the IDE host, only from the main site's deployment."""
+    raise HTTPException(404)
 
 
 class IdeSite:
@@ -4973,6 +5183,8 @@ class IdeSite:
         self.site = Starlette(routes=[
             Route("/", ide_index),
             Route("/static/ide/index.html", ide_index),
+            Route("/robots.txt", ide_discovery),
+            Route("/sitemap.xml", ide_discovery),
             Mount("/static/ide", app=StaticFiles(directory=IDE_DIR, check_dir=False)),
             *ide_catalog.public(sys.modules[__name__]),
             *ide_releases.routes,  # the update feed installed IDE builds read from this host
@@ -5145,7 +5357,7 @@ class TaskIn(StaffFields):  # unknown fields are ignored (pydantic default)
     project: Optional[str] = None   # the project it belongs to (a key issued for a project: always that one)
     create_session: bool = False
     session: Optional[str] = None   # a project session by name (or <project>/<name>): continue it, there only
-    resource_class: Optional[str] = None  # heavy | light (optional; otherwise light unless the prompt asks for one of the five heavy actions)
+    resource_class: Optional[str] = None  # heavy | light, otherwise determined by repository changes and prompt
     project_from: Optional[str] = None  # set by the server: explicit | repo | workspace | single
     # PROJ-CODE-DEFAULTS: set by the server: explicit | project_default (None: no value / inherited)
     repo_from: Optional[str] = None
@@ -5685,6 +5897,9 @@ def sandbox_failed(w: dict) -> bool:
 
 
 def placement_block(task, w, *, fresh=False):
+    site = sys.modules[__name__]
+    if auto_open.trial_task(site, task) and auto_open.blocked(site, task, w):
+        return "trial_unavailable"
     if isolation.protected_job(task) and sandbox_failed(w):
         return "sandbox_unavailable"
     if "_own_host" in task:
@@ -5780,6 +5995,9 @@ async def pool_set(host: str, body: PoolIn, user: dict = Depends(admin_auth)):
                 valid.add(actor)
             if not members or not set(members) <= valid:
                 raise HTTPException(400, {"error_code": "BAD_POOL_MEMBERS", "error_msg": "请至少选择一名有效成员"})
+        if (host_row := cloud_hosts.managed(db, host)) and (
+                body.state == "removed" or cloud_hosts.draining(db, host_row["worker"])):
+            raise HTTPException(409, {"error_code": "CLOUD_MANAGED"})
         if body.state == "removed":
             if body.confirm_host != host:
                 raise HTTPException(409, {"error_code": "CONFIRM_REMOVAL", "error_msg": "移除后将吊销机器凭据，再次使用需重新添加。"})
@@ -5986,7 +6204,8 @@ def require_settlement_balance(db: DB) -> None:
 @task_transaction
 def create_task(body: TaskIn, user: Optional[dict] = None, *, explicit_adapter: Optional[bool] = None,
                 wb: Optional[tuple] = None, personal_allowed: bool = True, inherited_pin: bool = False,
-                explicit_base: bool = False, staged=None, protocol_model=False, protocol_turn=None) -> tuple[dict, bool]:
+                explicit_base: bool = False, staged=None, protocol_model=False, protocol_turn=None,
+                merge_work: Optional[Literal["merge", "merge_test", "merge_check"]] = None) -> tuple[dict, bool]:
     # Recheck under the same write lock as the insert, including internal submissions.
     task_deletion.check_session(db, body.session_key)
     task_deletion.check_submission(db, body.idempotency_key)
@@ -6039,10 +6258,7 @@ def create_task(body: TaskIn, user: Optional[dict] = None, *, explicit_adapter: 
     push = check_push(body, kind, user)
     if tools and push not in (None, "1"):
         dispatch_tools.reject("DISPATCH_SCOPE", "禁止跨项目、再次授权、创建员工或指定推送分支。")
-    changes = body.require_changes
-    if changes is None:
-        changes = (body.task_type == "coding" if body.task_type else
-                   bool(parent and code_delivery.development(parent)))
+    changes = requested_changes(body, parent)
     # A mutable base must be supplied on this request, with a separate explicit opt-out.
     branch_repair = bool(parent and changes and push and body.require_parent_delivery is False
                          and explicit_base and body.base_ref == "release")
@@ -6175,7 +6391,11 @@ def create_task(body: TaskIn, user: Optional[dict] = None, *, explicit_adapter: 
             explicit_adapter = False
     adapter, from_project = (order_adapter(body.project, body.adapter, body.session_key)
                              if kind == "run" else (body.adapter or None, False))
-    if (user or {}).get("_controller_job"):
+    # Only the internal submitter sets merge_work. A client-supplied created_by is not authority.
+    # Keep the coding pipeline and repository checks, but let either subscription run the order.
+    if merge_work:
+        prefer = "codex"
+    if merge_work or (user or {}).get("_controller_job"):
         adapter, from_project = None, False
     if routing.ROUTES[task_type].media_type and from_project and adapter != "codex":
         adapter, from_project = None, False   # the project's executor cannot draw: the 出图类 row decides
@@ -6193,10 +6413,11 @@ def create_task(body: TaskIn, user: Optional[dict] = None, *, explicit_adapter: 
     route, choice = dispatch.choose_route(db, policy, task_type, adapter=body.adapter,
                                           worker_bound=pin or body.session or parent or body.reasoning_effort,
                                           text=(body.title or "") + "\n" + order.prompt)
-    frozen = dispatch.freeze(db, project_name, task_type, prefer, personal=extend, policy=policy)
+    policy_kind = "other" if merge_work else task_type
+    frozen = dispatch.freeze(db, project_name, policy_kind, prefer, personal=extend, policy=policy)
     overridden = bool(body.adapter) if explicit_adapter is None else explicit_adapter
     stored_title = (body.title or "").strip()[:200] or default_title(body.prompt)
-    rclass, rfrom = resource_classify(stored_title, body.prompt, check_resource_class(body.resource_class))
+    rclass, rfrom = submission_load(body, task_type, push, changes, merge_work)
     if route.media_type and rfrom != "explicit":
         rclass, rfrom = "light", "default"
     if body.needs and not set(body.needs) <= onboard.NEEDABLE:
@@ -6212,7 +6433,7 @@ def create_task(body: TaskIn, user: Optional[dict] = None, *, explicit_adapter: 
             raise HTTPException(400, {"error_code": "OUTPUT_REF_RUN_ONLY"})
         refs.prepare(sys.modules[__name__], body, user, project_name, tid, staged)
     # Choose the stored kind before INSERT. No temporary run, lease or worker reservation.
-    plan = dispatch.freeze_plan(policy, task_type, prefer, personal=extend)
+    plan = dispatch.freeze_plan(policy, policy_kind, prefer, personal=extend)
     if kind == "inbox":
         admission = media.Admission(kind, "queued", "会话收件箱", "提交人指定收件会话")
     else:
@@ -6253,8 +6474,11 @@ def create_task(body: TaskIn, user: Optional[dict] = None, *, explicit_adapter: 
                                       "error_msg": "后续补救任务须指定完整提交 SHA，或选择独立补救并指定 release。"})
     # Internal callers can catch a refusal inside a larger transaction. Check before taking the draft.
     # A media plan will create a paid job. Preserve existing no-channel errors without charging.
-    if (admission.kind == "run" and protocol_turn is None) or admission.plan is not None:
+    if ((admission.kind == "run" and (protocol_turn is None or (db.quota_enabled and member_id)))
+            or admission.plan is not None):
         require_settlement_balance(db)
+    if admission.kind != "inbox":
+        member_quota.require(db, member_id)
     try:
         if site_migration.blocked():
             raise HTTPException(503, {"error_code": "SITE_MOVING"})
@@ -6278,6 +6502,8 @@ def create_task(body: TaskIn, user: Optional[dict] = None, *, explicit_adapter: 
                prefer_worker, pin_strict, plan if admission.kind != media.KIND else None)
         if kind == "run":
             safety_policy.bind(db, user, tid)
+        if merge_work:
+            db.run("UPDATE tasks SET internal_job=?, subscription_only=1 WHERE id=?", merge_work, tid)
         if tools or dispatched:
             db.run("UPDATE tasks SET allow_dispatch_tools=?, dispatch_parent=? WHERE id=?", tools, dispatched, tid)
             if dispatched and user.get("auto_controller") and kind == "run":
@@ -6559,6 +6785,7 @@ def classify_order(body: TaskIn, repo: Optional[str], push, parent: Optional[dic
     if not body.task_type and not parent and body.session_key:
         parent = db.one("SELECT task_type FROM tasks WHERE session_key=? ORDER BY rowid DESC LIMIT 1", body.session_key)
     if not body.task_type and parent and parent.get("task_type") == "design":
+        from server import design_rules
         if not repo and not push and design_rules.follows(body.title, body.prompt):
             return "design", "沿用原图像会话"
     return dispatch.classify(body.title, body.prompt, repo, push, image=lambda: has_picture(body),
@@ -6866,8 +7093,7 @@ def disk_tight(host: str) -> bool:
 
 HEAVY_TITLES = ("出片", "打包", "蒸馏", "发布")   # i18n-skip
 # the words of the first (substring) rule, kept for reference only; they no longer decide anything.
-# Since rules v5 an order without an explicit resource_class is light unless its prompt explicitly asks to run
-# a full test suite, a build, a 盒子包 package, a video generation or a full clone (server/resource_rules.py).
+# The five prompt actions in resource_rules.py are independent of repository change requests.
 HEAVY_WORDS = HEAVY_TITLES + (
     "playwright", "浏览器", "browser", "headless", "无头", "chrome", "chromium", "selenium",   # i18n-skip
     "puppeteer", "webdriver", "e2e", "截图", "截屏", "录屏", "screenshot", "screen record",   # i18n-skip
@@ -6887,13 +7113,27 @@ HEAVY_LIMIT_SOURCE_LABELS = {
 }
 
 
+def requested_changes(body: TaskIn, parent=None) -> bool:
+    if body.require_changes is not None:
+        return body.require_changes
+    return (body.task_type == "coding" if body.task_type else bool(parent and code_delivery.development(parent)))
+
+
+def submission_load(body: TaskIn, task_type, push, changes, merge_work=None):
+    # Use the effective delivery request, including project defaults and continuations.
+    # A checkout alone is also used for questions, reviews and merge checks.
+    code_change = bool((body.kind or "run") == "run" and not merge_work and task_type == "coding" and body.repo
+                       and changes and (push or body.require_changes))
+    return resource_classify(body.title, body.prompt, check_resource_class(body.resource_class), code_change=code_change)
+
+
 def resource_classify(title: Optional[str] = None, prompt: Optional[str] = None,
-                      explicit: Optional[str] = None) -> tuple[str, str]:
-    """(resource_class, resource_class_from). Explicit wins; else heavy only when the prompt explicitly
-    asks for one of the five heavy actions (resource_rules v5; the title is not read); otherwise light. The
-    automatic heavy source stays "keyword" so old clients and pages keep reading it."""
+                      explicit: Optional[str] = None, *, code_change: bool = False) -> tuple[str, str]:
+    """Explicit class, repository change request, then the machine-configurable prompt actions."""
     if explicit:
         return explicit, "explicit"
+    if code_change:
+        return "heavy", "code_change"
     if resource_rules.is_heavy(title, prompt):
         return "heavy", "keyword"
     return "light", "default"
@@ -7340,7 +7580,7 @@ async def set_disk_limit(host: str, body: DiskLimitIn):
 # kept: running … unknown; removed after a check (STD-57b): already_pushed, unpushed_rescued, dirty_rescued;
 # not offered by the server yet: not_finished, retention, session(_latest), unknown_task. an earlier change#: removed by
 # the worker's own rules (counted so 立即清理 shows what went): orphan_retry, unknown_aged, mirror, codex_session
-CLEANUP_REASONS = ("rescue_pack", "rescue_upload", "rescue_verify", "repo_in_use",
+CLEANUP_REASONS = ("rescue_pack", "rescue_upload", "rescue_verify", "repo_in_use", "directory_open",
                    "running", "unpushed_kept", "push_failed", "dirty", "locked", "protected", "no_remote", "unsafe_repo", "unsafe_path",
                    "git_error", "unknown", "already_pushed", "unpushed_rescued", "dirty_rescued", "bundled",
                    "not_finished", "retention", "session", "session_latest", "unknown_task",
@@ -7575,6 +7815,7 @@ def cleanup_finished(raw) -> Optional[dict]:
     if isinstance(details, list):
         out["kept_details"] = [
             {"task": r["task"], **{k: r[k][:n] for k, n in (("reason", 32), ("why", 160), ("next", 160))},
+             **({"program": r["program"]} if r["reason"] == "directory_open" and cleanup_text.valid_program(r.get("program")) else {}),
              **({"bytes": r["bytes"]} if _size(r.get("bytes")) else {}),
              **({"seconds": r["seconds"]} if type(r.get("seconds")) in (int, float) and 0 <= r["seconds"] < 86400 else {})}
             for r in details[:60] if isinstance(r, dict) and cleanup_task_names([r.get("task")])
@@ -7586,7 +7827,8 @@ def cleanup_finished_text(f: Optional[dict]) -> str:
     """「已结束任务目录：删除 3 个，释放 12.40 GB；保留 2 个（24 小时内可续接 1、运行中 1）。」"""
     if not f:
         return ""
-    labels = {**cleanup_text.KEPT, **CLEANUP_KEPT_LABELS, "not_finished": "运行/排队/租约中", "retention": "结束不足 2 小时"}
+    labels = {**cleanup_text.KEPT, **CLEANUP_KEPT_LABELS, "directory_open": cleanup_text.open_label(f),
+              "not_finished": "运行/排队/租约中", "retention": "结束不足 2 小时"}
     reasons = "、".join(f"{labels.get(k, k)} {n}" for k, n in sorted(f["kept_reasons"].items(), key=lambda kv: -kv[1]))
     text = ""
     if f.get("retention_days"):   # the one number first
@@ -7882,7 +8124,7 @@ def note_cleanup(host: str, report: Optional[dict], machine: Optional[dict]) -> 
 
 
 # an earlier change#: 立即清理's receipt and the device page say why space was not freed, per reason, in words.
-CLEANUP_KEPT_LABELS = {**{k: cleanup_text.KEPT[k] for k in ("rescue_pack", "rescue_upload", "rescue_verify", "repo_in_use")},
+CLEANUP_KEPT_LABELS = {**{k: cleanup_text.KEPT[k] for k in ("rescue_pack", "rescue_upload", "rescue_verify", "repo_in_use", "directory_open")},
                        "session_slim_kept": "会话检出保留", "session_slim_partial": "会话检出部分释放，残留已保护",
                        "session_latest": "会话最新", "session": "会话目录", "running": "运行中",
                        "not_finished": "任务未结束", "retention": "保留期内", "unknown_task": "无对应任务（未过期）",
@@ -7977,6 +8219,11 @@ def machine_view(host: str, num: Optional[int] = None, note: Optional[str] = Non
         read_machine_view(host, num, note)
 
 
+def cloud_display_name(name: str, num: Optional[int]) -> str:
+    return name or (i18n.tr(i18n.asked.get(), "云服务器 {0}", num) if num is not None
+                    else i18n.tr(i18n.asked.get(), "云服务器"))
+
+
 def read_machine_view(host: str, num: Optional[int], note: Optional[str]) -> dict:
     batch = console_batch.current()
 
@@ -7984,6 +8231,10 @@ def read_machine_view(host: str, num: Optional[int], note: Optional[str]) -> dic
         return batch.row(table, host) if batch else db.one(sql, host)
     i = row("machine_info", "SELECT * FROM machine_info WHERE host=?") or {}
     d = machinemod.describe({"name": i.get("computer_name"), "model": i.get("model"), "os": i.get("os")}, host, num, note)
+    if i.get("cloud_name") is not None:  # independent of the OS hostname reported on every heartbeat
+        d["name"] = cloud_display_name(i["cloud_name"], num)
+        d["title"] = (f"{num}# " if num is not None and i["cloud_name"] else "") + d["name"]
+        d["cloud_setup"] = True
     if i.get("os") == "wsl":
         d.update({k: i[k] for k in ("wsl_distro", "wsl_user", "wsl_opener") if i.get(k) is not None})
     d["recent_load"] = host_spread.measurements(db, host, now(-86400))
@@ -8268,7 +8519,7 @@ def default_machine_rules():
 
 def candidate_class(task: dict, host: str, fresh=False) -> tuple[str, Optional[str]]:
     source = task.get("resource_class_from")
-    if source == "explicit" or (source is None and task.get("resource_class") in RESOURCE_CLASSES):
+    if source in ("explicit", "code_change") or (source is None and task.get("resource_class") in RESOURCE_CLASSES):
         return resource_class_of(task), source
     # A subset of the five actions cannot promote a v5 non-match.
     if source == "default" and task.get("resource_class") == "light":
@@ -8410,14 +8661,8 @@ def host_heavy_running(host: str, fresh: bool = False) -> int:
 
 @_fresh_host_read
 def host_heavy_full(host: str, fresh: bool = False) -> bool:
-    # Borrow a heavy place only on positive evidence. Unknown/stale memory keeps the configured limit.
-    row = admission_sample(host, fresh)
-    if ((row.get("reported_at") or "") >= now(-slotmod.MEM_REPORT_STALE_S)
-            and (_mem_int(row.get("mem_avail_mb")) or 0) >= slotmod.MEM_IDLE_MIN_MB):
-        return False  # pressure and the local cgroup veto are independent
-    if fresh:
-        return host_heavy_running(host, fresh=True) >= host_heavy_limit_info(host, fresh=True)["value"]
-    return host_heavy_running(host) >= host_heavy_limit_info(host)["value"]
+    # Free memory can veto admission separately, but cannot create extra heavy slots.
+    return host_heavy_running(host, fresh) >= host_heavy_limit_info(host, fresh)["value"]
 
 
 def heavy_wait_text(host: str) -> str:
@@ -8822,7 +9067,7 @@ def stop_label(u: Optional[dict]) -> Optional[str]:
     if not u or not u.get("blocked"):
         return None
     if u.get("unused"):
-        return NOT_CONNECTED
+        return SIGN_IN if u.get("site_api") is False else NOT_CONNECTED
     health = u.get("health")
     if u.get("adapter") == "gemini":
         if u.get("call_status") == "disabled":
@@ -8839,7 +9084,7 @@ def stop_label(u: Optional[dict]) -> Optional[str]:
 def host_groups(host: str, h: dict, *, show_recovery: bool = False, allocation=None, own_reports=False) -> list:
     """One entry per executor of the 工位图 row: its slots, whether it is installed and may take orders now.
     The restricted view only receives a minute-level display estimate."""
-    usage = {u["adapter"]: u for u in shown_usage(host_usage(host, h["adapters"]), h["workers"])}
+    usage = {u["adapter"]: u for u in pool_usage(host, h)}
     names = list(SLOT_GROUPS) + sorted(a for a in h["adapters"] if a not in SLOT_GROUPS)
     cap = host_slots(host, names)
     out = []
@@ -8864,7 +9109,11 @@ def host_groups(host: str, h: dict, *, show_recovery: bool = False, allocation=N
         if own_reports and a in ("claude_code", "codex") and u:
             out[-1]["login_report"] = {k: u.get(k) for k in (
                 "adapter", "health", "health_at", "reported_at", "account_type", "blocked", "usable", "stale")}
-        if installed and not usable:
+        if "site_api" in u:
+            out[-1]["site_api"] = u["site_api"]
+            if u["site_api"]:
+                out[-1]["gateway_label"] = SITE_API
+        elif installed and not usable:
             ch = None
             for worker in h["workers"]:
                 if (worker_online(worker) and worker["status"] != "offline" and not worker.get("maintenance_at")
@@ -8873,7 +9122,7 @@ def host_groups(host: str, h: dict, *, show_recovery: bool = False, allocation=N
                     break
             out[-1].update(machine_block_labels(u, ch))
         if u.get("unused") and not out[-1]["usable"]:      # no seat here, and nothing to repair
-            out[-1].update(installed=False, unused=u["health"], stop_label=None)
+            out[-1].update(installed=False, unused="auth" if "site_api" in u else u["health"], stop_label=None)
         if a == "gemini":
             out[-1]["active_model"] = u.get("active_model")
             if u.get("call_status") == "disabled":
@@ -8940,11 +9189,14 @@ def slot_machines(allow: Optional[list[str]], owner_email: Optional[str] = None)
                     project() if owner_email else None)
     finishing.annotate(db, active_orders)
     private = ide_remote.private_active(sys.modules[__name__], caller)
+    trial_mid = trial_caller(caller)
     for t in active_orders:
         if t["host"] not in hosts:
             continue
         p = task_project(t)
         mine = (allow is None or p in allow) and local_projects.visible(sys.modules[__name__], t, caller)
+        if trial_mid and t["submitter_member_id"] != trial_mid:
+            mine = False
         cell = {"other": True, "color": slotmod.OTHER_COLOR}
         if mine and t["id"] in private:
             if private[t["id"]]:
@@ -9001,7 +9253,7 @@ def slot_machines(allow: Optional[list[str]], owner_email: Optional[str] = None)
             reason = capacity_block("online" if providers else "offline",
                                     all(w.get("maintenance_at") for w in providers), mv)
             if not g["installed"]:
-                g["status_label"] = NOT_CONNECTED if g.get("unused") else "未安装"
+                g["status_label"] = (SIGN_IN if g.get("site_api") is False else NOT_CONNECTED) if g.get("unused") else "未安装"
             elif reason:
                 g.update(executor_status({}, reason, free, g["slots"]))
                 g.update(usable=False, stop_label=g["status_label"])
@@ -9147,6 +9399,13 @@ def _op_slots() -> dict:
            "machines": machines, "projects": projects, "scoped": allow is not None,
            "other_color": slotmod.OTHER_COLOR, "slots_default": slotmod.SLOTS_DEFAULT,
            "heavy_limit_default": heavy_limit_default(), "at": now()}
+    if trial_caller(CUR_USER.get() or mcp_app.CURRENT_USER.get()):
+        for p in projects:
+            p["trusted"] = False
+        for field in ("waiting_merge_tasks", "waiting_previous_tasks", "blocked_previous_tasks"):
+            out[field] = []
+        out["lease_attention"] = []
+        return out
     out["lease_attention"] = lease_watch.attention(sys.modules[__name__], allow, CUR_USER.get() or mcp_app.CURRENT_USER.get())
     if allow is None and not unassigned and not restricted_machine_view(CUR_USER.get() or {}):
         out |= {"heavy_limit_mode": heavy_limit_mode(), "heavy_limit_rule": heavy_rules.RULE}
@@ -9179,6 +9438,12 @@ def op_pool_summary(user: Optional[dict]) -> dict:
     this function, and it changes nothing (dispatch, queues and reserves read the same tables on their own)."""
     with console_batch.scope(db):
         return _op_pool_summary(user)
+
+
+def op_pool_page(user: Optional[dict]) -> dict:
+    """GET /v1/pool/summary: the counts, and for the pages of ROAN IDE the channels and terminals behind them."""
+    with console_batch.scope(db):
+        return _op_pool_summary(user) | pool_reach.view(sys.modules[__name__], user)
 
 
 def _op_pool_summary(user: Optional[dict]) -> dict:
@@ -9255,9 +9520,16 @@ def ps_key(project: str, name: str) -> str:
     return f"{PS_PREFIX}{project}/{name}"
 
 
+def trial_owns_session(row, user, mid):
+    return (row["created_by"] == pool_actor(user) or
+            db.one("SELECT 1 FROM client_keys WHERE id=? AND owner_member_id=?", row["creator_client"], mid)) and not db.one(
+        "SELECT 1 FROM tasks WHERE session_key=? AND submitter_member_id IS NOT ?", ps_key(row["project"], row["name"]), mid)
+
+
 def psession_get(project: str, name: str) -> dict:
     s = db.one("SELECT * FROM project_sessions WHERE project=? AND name=?", project, name)
-    if not s:
+    caller = CUR_USER.get() or mcp_app.CURRENT_USER.get()
+    if not s or ((mid := trial_caller(caller)) and not trial_owns_session(s, caller, mid)):
         raise HTTPException(404, {"error_code": "UNKNOWN_SESSION", "error_msg": f"no session {project_label(project)}/{name}"})
     return s
 
@@ -9420,6 +9692,8 @@ def op_psessions(project: Optional[str] = None, user: Optional[dict] = None) -> 
         rows = db.all("SELECT * FROM project_sessions"
                       + ("" if only is None else f" WHERE project IN ({','.join('?' * len(only))})" if only else " WHERE 0")
                       + " ORDER BY closed_at IS NOT NULL, project, name", *(only or []))
+        if mid := trial_caller(user):
+            rows = [r for r in rows if trial_owns_session(r, user, mid)]
         with console_batch.scope(db) as batch:
             batch.memo["psessions"] = psession_tasks(rows)   # of these rows only: gone when the list is made
             try:
@@ -10098,15 +10372,23 @@ def connector_session(user: dict, project: Optional[str], name: str, machine: Op
     # A new named session created as part of submit_task has no affinity yet.
     selection = None
     person = gemini_caller(user, project)
-    candidate = staff.model_dump() if isinstance(staff, TaskIn) else None
-    if candidate:
-        candidate["task_type"] = order_type(staff, staff.repo, staff.push)
+    candidate, heavy_order, subscriptions_first = None, False, False
+    if isinstance(staff, TaskIn):
+        order = project_code_defaults(staff.model_copy(update={"project": project}), staff)
+        candidate = order.model_dump()
+        candidate["task_type"] = order_type(order, order.repo, order.push)
+        candidate["resource_class"], candidate["resource_class_from"] = submission_load(
+            order, candidate["task_type"], check_push(order, "run", user), requested_changes(order))
+        heavy_order = candidate["resource_class"] == "heavy"
     if candidate and not adapter:
         shared = dispatch.for_order(db, project)
         plan = dispatch.freeze_plan(shared, candidate["task_type"], check_prefer(staff, "run"), personal=bool(person))
         _, _, items = dispatch.freeze(db, project, candidate["task_type"], check_prefer(staff, "run"),
                                       personal=bool(person), policy=shared)
         selection = {"policy_items": items, "policy_plan": plan, "task_type": candidate["task_type"]}
+        if heavy_order:
+            policy = source_policy.state().plan(selection)
+            subscriptions_first = policy.seat_first or policy.guard_heavy(candidate)
         adapter = project_get(project)["default_adapter"]
         if adapter == "gemini" and (not gemini_opted_in(person) or staff.prefer):
             adapter = None
@@ -10123,11 +10405,14 @@ def connector_session(user: dict, project: Optional[str], name: str, machine: Op
         limits, occupied, full = slot_facts(w)
         room = host_mem_room(w["host"])
         available = budget.room
+        load_class = candidate_class(candidate, w["host"])[0] if candidate else None
+        if load_class == "heavy" and host_heavy_full(w["host"]):
+            available = 0
         if room:
             # The host's counts already include sustained pressure and reservations.
             memory_slots = memory_capacity(room, available)
             if candidate:
-                estimate = mem_estimate(candidate, candidate_class(candidate, w["host"])[0],
+                estimate = mem_estimate(candidate, load_class,
                                         room["mem_per_order_mb"], room["mem_per_light_order_mb"])
                 if estimate == room["mem_per_order_mb"]:
                     memory_slots = memory_capacity(room, available, standard=True)
@@ -10139,7 +10424,8 @@ def connector_session(user: dict, project: Optional[str], name: str, machine: Op
                 continue
             if a not in PSESSION_ADAPTERS or (adapter and adapter != a):
                 continue
-            if not source_policy.choose(selection or {}, w, a, slots=False).ok:
+            offer = source_policy.choose(selection or {}, w, a, slots=False)
+            if not offer.ok:
                 continue
             usage = db.one("SELECT * FROM adapter_usage WHERE host=? AND adapter=?", w["host"], a)
             account = "subscription" if a == "gemini" else usage_view(usage)["account_type"] if usage else None
@@ -10153,8 +10439,10 @@ def connector_session(user: dict, project: Optional[str], name: str, machine: Op
                 rank = policy_rank(selection, w, a)
                 if rank is None:
                     continue
-            load = spread_host(w["host"], load_cache)["score"] if spread_on and free > 0 else ()
-            choices.append((free <= 0, rank, load, -free, counts.get(w["host"], 0), budget.load, w["id"], a))
+            load = spread_host(w["host"], load_cache, heavy=heavy_order)["score"] if spread_on and free > 0 else ()
+            # Binding to a paid machine now would bypass the subscription wait at lease time.
+            paid = subscriptions_first and source_policy.is_api(offer.source)
+            choices.append((paid, free <= 0, rank, load, -free, counts.get(w["host"], 0), budget.load, w["id"], a))
     if not choices:
         raise HTTPException(409, {"error_code": "NO_USABLE_EXECUTOR"})
     *_, wid, chosen = min(choices)
@@ -10935,6 +11223,7 @@ def op_redirect(task_id: str, body: RedirectIn, user: Optional[dict] = None) -> 
             adapter, from_project = None, False
         if admission.kind == "run" or admission.plan is not None:
             require_settlement_balance(db)
+        member_quota.require(db, t.get("submitter_member_id"))
         if db.run("""UPDATE tasks SET status='cancelled', error_code='CONVERTED', error_msg=?, finished_at=?
                      WHERE id=? AND kind='inbox' AND status='queued'""",
                   f"made a run task: {new_id}", now(), task_id).rowcount != 1:
@@ -11291,7 +11580,7 @@ OWNER_WORKER_FIELDS = ("startup_warnings", "gemini_available", "gemini_setup", "
                        "capacity_summary", "capacity_summary_en", "mem_short", "mem_light_only", "mem_status_label",
                        "mem_status_label_en", "mem_resume_at", "claude_default_warning")
 OWNER_USAGE_FIELDS = ("adapter", "exec_mode", "exec_label", "account_type", "account_label", "usable", "blocked",
-                      "health", "health_label", "unused", "recovery_label")
+                      "health", "health_label", "unused", "recovery_label", "site_api")
 OWNER_MACHINE_FIELDS = ("machine_type", "pool_state", "pool_label", "can_pin", "name", "reported_name", "title", "kind", "kind_label", "icon", "model_label", "os_label")
 
 
@@ -11327,6 +11616,17 @@ def lease_diag_allowed(caller: Optional[dict]) -> bool:
     return caller.get("role") == "admin" and not restricted_machine_view(caller)
 
 
+def listed_workers(caller: dict) -> list:
+    """The worker rows GET /v1/workers lists for this caller. (A member without a project has only their own cloud desktops.)"""
+    batch = console_batch.current()
+    rows = batch.table("workers") if batch else db.all("SELECT * FROM workers ORDER BY id")
+    if not primary_site():
+        rows = [r for r in rows if machine_types.lookup(db, r["host"])]
+    if (shown := own_dispatch.visible_hosts(sys.modules[__name__], caller)) is not None:
+        rows = [r for r in rows if r["host"] in shown]
+    return rows
+
+
 def op_workers(project: Optional[str] = None, diagnostics: bool = False) -> dict:
     """The per-machine and per-worker rows are read once for the whole list (console_batch)."""
     with site_reset.display(db), console_batch.scope(db), heavy_poll_scope():
@@ -11337,14 +11637,21 @@ def _op_workers(project: Optional[str], diagnostics: bool) -> dict:
     caller = CUR_USER.get() or mcp_app.CURRENT_USER.get() or {}
     if diagnostics and not lease_diag_allowed(caller):
         raise HTTPException(403, {"error_code": "ADMIN_ONLY", "error_msg": "仅管理员可操作"})
+    desktops = cloud_desktop.visible_ids(sys.modules[__name__], caller)
     if member_session(caller) and not allowed_projects(caller):
-        return {"workers": []}
-    batch = console_batch.current()
-    rows = batch.table("workers") if batch else db.all("SELECT * FROM workers ORDER BY id")
-    if not primary_site():
-        rows = [r for r in rows if machine_types.lookup(db, r["host"])]
-    if (shown := own_dispatch.visible_hosts(sys.modules[__name__], caller)) is not None:
-        rows = [r for r in rows if r["host"] in shown]
+        # Desktop ownership doesn't grant project data, task details or access to any other hosts.
+        owned = []
+        if desktops:
+            batch = console_batch.current()
+            for w in batch.table("workers"):
+                if w["id"] in desktops:
+                    beat = w.get("last_heartbeat_at")
+                    age = max(0, round((batch.at - parsed.utc(beat)).total_seconds())) if beat else None
+                    owned.append(dict(id=w["id"], host=w["host"], name=w["name"], status=w["status"],
+                                      heartbeat_age_s=age, cloud_desktop=True, adapters=[], usage=[],
+                                      machine={"title": w["name"] or w["host"]}))
+        return {"workers": owned}
+    rows = listed_workers(caller)
     release = current_release_code(), current_version()["version"]
     allocation = gemini_capacity(rows, caller, project)
     workers = [worker_view(w, project, allocation, release=release) for w in rows]
@@ -11353,6 +11660,7 @@ def _op_workers(project: Optional[str], diagnostics: bool) -> dict:
     worker_disk_view.attach(sys.modules[__name__], workers, caller, project)
     if restricted_machine_view(caller):
         workers.sort(key=lambda w: (w["num"] is None, w["num"] if w["num"] is not None else 0, w["host"], w["wnum"] or 0))
+        trial_mid = trial_caller(caller)
         led = managed_projects(caller.get("email")) if caller.get("via") == "session" else []
         if project:
             led = [p for p in led if p == project]
@@ -11360,10 +11668,19 @@ def _op_workers(project: Optional[str], diagnostics: bool) -> dict:
         for w in workers:
             if w["status"] != "revoked":
                 view = owner_worker_view(w)
-                if pending := recovery_review.owner_view(db, w, led):
+                if trial_mid:
+                    view.pop("account_checks", None)
+                    for usage in view["usage"]:
+                        usage.pop("account_label", None)
+                if w["id"] in desktops:
+                    view["cloud_desktop"] = True
+                if not trial_mid and (pending := recovery_review.owner_view(db, w, led)):
                     view["machine"]["cleanup"] = pending
                 views.append(view)
         return {"workers": views}
+    for w in workers:
+        if w["id"] in desktops:
+            w["cloud_desktop"] = True
     # by machine number (21#, 22#, 23#...; unnumbered last), then W number
     workers.sort(key=lambda w: (w["num"] is None, w["num"] if w["num"] is not None else 0, w["host"], w["wnum"] or 0))
     if lease_diag_allowed(caller):
@@ -11598,7 +11915,7 @@ def _op_list_tasks(status: Optional[str], worker_id: Optional[str], limit: int,
         t["failure"] = fail_reasons.view(t, bool(t.pop("no_changes")), t.pop("push_cause"))
         route = route | q
         merge_wait = q.get("queue_reason") == "merge_wait"     # no slot and no executor would change that
-        own_wait = (q.get("queue_reason") or "").startswith("own_")
+        own_wait = q.get("waiting_reason") == member_quota.WAIT or (q.get("queue_reason") or "").startswith("own_")
         t["no_executor_reason"] = None if merge_wait or own_wait else executor_reason(route, online, drain, healthy)
         t["no_executor"] = bool(t["no_executor_reason"])
         if t["no_executor_reason"] == "low_resource":
@@ -11679,7 +11996,7 @@ def op_facets(project: Optional[str] = None) -> dict:
     clients.sort(key=lambda c: list(CLIENTS).index(c["client"]) if c["client"] in CLIENTS else 99)
     targets = [r["target"] for r in db.all(f"""SELECT target, MAX(created_at) last FROM tasks WHERE kind='inbox'{pw}
                                               GROUP BY target ORDER BY last DESC""", *pa)]
-    return {"me": ADMIN_SUBMITTER, "submitters": subs, "clients": clients, "targets": targets,
+    return {"me": (pool_actor(CUR_USER.get()) if trial_caller(CUR_USER.get()) else ADMIN_SUBMITTER), "submitters": subs, "clients": clients, "targets": targets,
             "client_labels": CLIENTS}
 
 
@@ -11781,6 +12098,8 @@ def op_inbox(target: str, status: str = "queued,running", client: Optional[str] 
         rows = db.all(f"""SELECT id, kind, title, prompt, status, target, submitter, created_by, created_at, started_at,
                           overdue_at FROM tasks WHERE kind='inbox' AND target=? AND status IN ({','.join('?' * len(statuses))})
                           {f"AND {p_sql(only)} " if only is not None else ""}ORDER BY created_at""", target, *statuses, *(only or []))
+    if rows and (mid := trial_caller(user)):
+        rows = [r for r in rows if db.one("SELECT 1 FROM tasks WHERE id=? AND submitter_member_id=?", r["id"], mid)]
     if user and rows:
         mid = member_instance(project_roles.caller_email(user))
         hidden = {r["ticket_id"] for r in db.all("""SELECT ticket_id FROM inbox_delivery WHERE system=0
@@ -12184,9 +12503,10 @@ def waiting_reason(t, online):
     if t["status"] == "leased":
         return {"reason": "preparing", "stage": t["stage"] or "准备中"}
     if (t["kind"] == "run" and t["status"] == "queued" and
-            (db.plan.paused or db.plan.hosts is not None or getattr(db, "settlement_admission", None) is not None)):
+            (db.plan.paused or db.plan.hosts is not None or db.quota_enabled or getattr(db, "settlement_admission", None) is not None)):
         fact = queue_view.views(sys.modules[__name__], [t], online=online)[t["id"]]
-        if fact["queue_reason"] in site_plan.LABELS or fact["queue_reason"] in settlement_admission.WAIT_TEXT:
+        if (fact["queue_reason"] in site_plan.LABELS or fact["queue_reason"] in settlement_admission.WAIT_TEXT
+                or fact["queue_reason"] == member_quota.WAIT):
             return {"reason": fact["queue_reason"], "wait_reason_text": fact["queue_reason_text"]}
         online = [w for w in online if not site_plan.block(db, w["host"])]
     if t["kind"] == "run" and t["status"] == "queued" and (block := dispatcher_task_block(t)):
@@ -12338,6 +12658,8 @@ async def console_page(request: Optional[Request], key: tuple, compute, scope: O
     request, so changed rights never meet an older result. scope: what the result depends on instead, for the reads
     that are the same for everyone with those projects."""
     user = request and user_of(request)
+    if trial_caller(user):
+        scope = None  # private task and station views cannot share a cache key with other members
     if not user or user.get("via") == "worker":   # direct calls; a worker's rights are observed on every read
         with site_reset.display(db):
             return compute()
@@ -12395,7 +12717,7 @@ async def reconciliation_query(month: Optional[str] = None, start: Optional[str]
     allowed = scope_of()
     own = None
     if not _admin_role(user):
-        led = managed_projects(user["email"]) if user.get("via") == "session" else []
+        led = managed_projects(user["email"]) if user.get("via") == "session" and not trial_caller(user) else []
         if led:
             allowed = [p for p in led if allowed is None or p in allowed]
         else:
@@ -12470,7 +12792,7 @@ def reconciliation_postings(posted_day: str, page: int = 1, size: int = 25,
 @app.get("/v1/stats/usage/reconciliation/export")
 def reconciliation_export(kind: Literal["summary", "details", "unposted"], by: str = "day",
                           unposted_reason: Optional[str] = None, order_id: Optional[str] = None,
-                          lang: Literal["zh", "en", "es", "ko"] = "zh",
+                          lang: Literal["zh", "en", "ja", "es", "ko"] = "zh",
                           query: usage_report.Query = Depends(reconciliation_query)):
     if by == "caller" and not query.scope.admin:
         raise HTTPException(403, {"error_code": "ADMIN_ONLY"})
@@ -12754,6 +13076,9 @@ async def projects_list(request: Request = None, user: dict = Depends(api_auth))
 
 def projects_page(user: dict) -> dict:
     result = op_projects(user)
+    if _admin_role(user) and (policy := auto_open.policy(db)):
+        # Use the menu's existing refresh. Never include addresses or the QR link here.
+        result["trial_summary"] = trial_admin_data(policy, summary=True)
     if user.get("via") == "session" and user.get("email"):
         # The menu polls projects on every page. Mirror workbench's two kinds of observations
         # without loading a whole board, or counting an unused key or someone else's shared tool.
@@ -13054,9 +13379,9 @@ async def slots_map(request: Request):
     return await console_page(request, ("slots",), op_slots)
 
 
-@app.get("/v1/pool/summary")   # read-only counts for the workbench; /v1/workers and /v1/slots are unchanged
+@app.get("/v1/pool/summary")   # read-only, for the workbench and ROAN IDE; /v1/workers and /v1/slots are unchanged
 async def pool_summary(request: Request = None, user: dict = Depends(api_auth)):
-    return await console_page(request, ("pool",), lambda: op_pool_summary(user))
+    return await console_page(request, ("pool",), lambda: op_pool_page(user))
 
 
 @app.put("/v1/projects/{name}/reserved", dependencies=[Depends(admin_auth)])
@@ -13554,48 +13879,86 @@ def public_site(request: Request) -> bool:
     return station_site() and request.headers.get("host", "").lower() in (PRIMARY_HOST, PRIMARY_HOST + ":443")
 
 
-def home_page(request: Request):
-    path = request.url.path
-    headers = ADMIN_HEADERS | {"Vary": "Cookie"}
-    public = public_site(request)
-    if not public and path != "/":
+def public_trial_host():
+    host = os.environ.get("ROAN_PUBLIC_TRIAL_HOST", deployment.value("AGENT_RUNTIME_DEFAULT_TRIAL_HOST")).strip().lower()
+    if host != PRIMARY_HOST and len(host) <= 253 and site_spec.DOMAIN.fullmatch(host):
+        return host
+    return ""
+
+
+def public_trial_site(request: Request):
+    host = public_trial_host()
+    return bool(host and request.headers.get("host", "").lower() in (host, host + ":443") and trial_host() == host)
+
+
+@app.api_route("/try", methods=["GET", "HEAD"], include_in_schema=False)
+def start_trial(request: Request):
+    if not public_trial_site(request):
         raise HTTPException(404)
-    if not public or session_user(request):
-        return RedirectResponse("/admin", status_code=303, headers=headers)
-    if request.scope["query_string"]:
-        # Only canonical URLs are public. Preserve the existing private entry point.
-        params = request.query_params
-        target = "/admin"
-        if set(params) == {"lang"} and (lang := i18n.known(params["lang"])):
-            target = home.PATHS[lang]
-        elif all(k.startswith("utm_") or k in ("gclid", "fbclid") for k in params):
-            target = path
-        return RedirectResponse(target, status_code=303, headers=headers)
-
-    lang = next(key for key, value in home.PATHS.items() if path == value)
-    result = HTMLResponse(home.render(lang, ide_downloads(), current_release_info()["commit"]), headers=headers)
-    request.scope["roan.public"] = True
-    return result
+    target = "/admin"
+    # Read the existing site link only. Never request an inviter link or rotate a campaign.
+    with db.conn.reading():
+        campaign = trial_campaign()
+        if campaign and not campaign["enabled"] and db.one(
+                "SELECT 1 FROM trial_links WHERE campaign_id=? AND inviter_id=''", campaign["id"]):
+            target = trial_url(campaign)
+        elif trial_open(campaign) and (auto_open.policy(db) or op_pool_summary({})["public_total"] >= 1):
+            target = trial_url(campaign)
+    return RedirectResponse(target, status_code=302, headers=ADMIN_HEADERS)
 
 
-for _path in home.PATHS.values():
-    app.add_api_route(_path, home_page, methods=["GET", "HEAD"], include_in_schema=False)
+
+
+
+
+@app.get("/v1/trial/public-offer", include_in_schema=False)
+def public_trial_offer(request: Request):
+    """Return only the advertised benefit, never an invitation or the admin settings."""
+    if not public_trial_site(request):
+        raise HTTPException(404)
+    return JSONResponse(_local_trial_offer(), headers={"Cache-Control": "no-store"})
+
+
+def _local_trial_offer():
+    campaign = trial_campaign()
+    policy = auto_open.policy(db)
+    if trial_open(campaign) and policy and not auto_open.local(db):
+        return dict(credit_usd=policy["amount_usd"], approval_required=True)
+    offer = trial_open(campaign) and auto_open.offer(db, op_pool_summary({})["public_total"])
+    return dict(credit_usd=offer["amount_usd"] if offer else None)
+
+
+def _trial_credit(offer):
+    """The amount as the pages write it, or None. TrialApplication: a visitor applies and an administrator opens it."""
+    value = str(offer.get("credit_usd"))
+    if not re.fullmatch(r"[0-9]{1,9}(?:[.][0-9]{1,2})?", value) or float(value) <= 0:
+        return None
+    amount = value.rstrip("0").rstrip(".") if "." in value else value
+    return home.TrialApplication(amount) if offer.get("approval_required") is True else amount
+
+
+def trial_credit():
+    host = public_trial_host()
+    if not host or db is None:
+        return None
+    try:
+        if trial_host() == host:
+            return _trial_credit(_local_trial_offer())
+    except (OSError, sqlite3.Error, ValueError):
+        pass
+    return None
+
+
+
+
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+def home_page():
+    return RedirectResponse("/admin", status_code=303, headers=ADMIN_HEADERS | {"Vary": "Cookie"})
 
 
 @app.api_route("/robots.txt", methods=["GET", "HEAD"], include_in_schema=False)
-@app.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
-@app.api_route("/llms.txt", methods=["GET", "HEAD"], include_in_schema=False)
-def discovery(request: Request):
-    path = request.url.path
-    if not public_site(request):
-        if path == "/robots.txt":
-            return Response("User-agent: *\nDisallow: /\n", media_type="text/plain")
-        raise HTTPException(404)
-    render = {"/robots.txt": home.robots, "/sitemap.xml": home.sitemap, "/llms.txt": home.llms}[path]
-    response = Response(render(), media_type="application/xml" if path == "/sitemap.xml" else "text/plain",
-                        headers={"Cache-Control": "public, max-age=300"})
-    request.scope["roan.public"] = True
-    return response
+def discovery():
+    return Response("User-agent: *\nDisallow: /\n", media_type="text/plain")
 
 
 # An opaque tag can itself contain commas. Compare complete tags, ignoring only the weak prefix.
@@ -13659,10 +14022,12 @@ class _AdminInputs(NamedTuple):
     mirror: bool
     brand: site_brand.Brand
     links: tuple
+    trial: Optional[tuple[bool, Optional[str]]]
 
 
 class _AdminShell:
-    def __init__(self, inputs: _AdminInputs, body: bytes, source_sha: str):
+    def __init__(self, inputs: _AdminInputs, body: bytes, source_sha: str, prepared=None):
+        self.prepared = prepared
         self.inputs = inputs
         self.body = body
         self.source_sha = source_sha
@@ -13689,7 +14054,9 @@ class _AdminShell:
         with self.gzip_lock:
             if self.packed is not None:
                 return self.packed
-            packed = _admin_gzip(self.body)
+            packed = (release_assets.compress_admin(self.body, self.prepared)
+                      if self.prepared else _admin_gzip(self.body))
+            self.prepared = None
             if len(self.body) + len(packed) <= _ADMIN_BYTES:
                 self.packed = packed
             return packed
@@ -13711,7 +14078,10 @@ def _language_stamp(root: Path, lang: str) -> tuple:
     return _file_stamp(root / f"server/static/i18n/{lang}.json")
 
 
-def _admin_inputs(root: Path, path: Path, commit: str) -> _AdminInputs:
+_ADMIN_STATIC = release_assets.ADMIN_STATIC
+
+
+def _admin_inputs(root: Path, path: Path, commit: str, trial=None) -> _AdminInputs:
     site = (str(config.ENV_FILE.parent), config.get("AGENT_RUNTIME_PUBLIC_HOST"), config.get("AGENT_RUNTIME_PROJECT"),
             self_host_ui.admin_mode(PRIMARY_HOST), config.get("ROAN_WINDOWS_TERMINAL") == "1")
     words = tuple((lang, _language_stamp(root, lang)) for lang in (*i18n.LANGS, i18n.MAIN_ONLY) if lang != "zh")
@@ -13726,15 +14096,18 @@ def _admin_inputs(root: Path, path: Path, commit: str) -> _AdminInputs:
         except OSError:
             pass
     stamps = (_file_stamp(path), _file_stamp(panel) if panel else (),
-              _file_stamp(terminal_panel) if terminal_panel else (), words)
+              _file_stamp(terminal_panel) if terminal_panel else (), words,
+              tuple(_file_stamp(root / "server/static" / f) for files in _ADMIN_STATIC.values() for f in files))
     return _AdminInputs(root, path, commit, panel, terminal_panel, stamps, site, install_pkg.INSTALL_CURL, default_label(),
                         mirror_models.is_mirror(db), site_brand.current(),
-                        tuple(login_links.link(name) for name in login_links.DEFAULTS))
+                        tuple(login_links.link(name) for name in login_links.DEFAULTS), trial)
 
 
 def _render_admin(inputs: _AdminInputs) -> tuple[_AdminShell, bool]:
-    html, source_sha = admin_source.load(sys.modules[__name__], _read_regular(inputs.path),
-                                         admin_source.site(inputs.mirror, inputs.site[3] == "self"))
+    raw = _read_regular(inputs.path)
+    kind = admin_source.site(inputs.mirror, inputs.site[3] == "self")
+    prepared = release_assets.admin(inputs.root, kind, raw)
+    html, source_sha = admin_source.load(sys.modules[__name__], raw, kind, prepared[0].decode() if prepared else None)
     if config.get("AGENT_RUNTIME_SITE_MODE") == "self":
         from server import self_update
         html = self_update.panel(html, inputs.root)
@@ -13750,7 +14123,11 @@ def _render_admin(inputs: _AdminInputs) -> tuple[_AdminShell, bool]:
     html = html.replace("__IDE_RELEASE_BASE__", escape(ide_current.OFFICIAL_BASE))
     html = html.replace("__DISPATCH_DEFAULTS__", "{}")
     html = html.replace("__DOCS_RELEASE__", inputs.commit).replace("__I18N_VERSIONS__", language_versions(inputs.root, inputs.mirror))
-    html = login_links.fill(html, inputs.brand)
+    actions = None
+    if inputs.trial and not inputs.brand.custom and not inputs.brand.simple:
+        primary, credit = inputs.trial
+        actions = home.login_actions(credit, primary=primary)
+    html = login_links.fill(html, inputs.brand, actions=actions).replace(ide_download_page.INTRO_MARK, ide_download_page.intro())
     cacheable = True
     if "/*__LOCAL_PROJECT_JS__*/" in html:
         try:
@@ -13759,20 +14136,29 @@ def _render_admin(inputs: _AdminInputs) -> tuple[_AdminShell, bool]:
             script = ""   # Don't pin a transient read failure until the next release.
             cacheable = False
         html = html.replace("/*__LOCAL_PROJECT_JS__*/", script)
+    for marker, files in _ADMIN_STATIC.items():
+        if marker in html:
+            try:
+                source = "\n".join(_read_regular(_safe_file_under(inputs.root, "server/static/" + f)).decode("utf-8")
+                                   for f in files)
+            except OSError:
+                cacheable = False
+                break
+            html = html.replace(marker, source + "\n")
     body = site_brand.page(html, inputs.brand).encode("utf-8")
-    return _AdminShell(inputs, body, source_sha), cacheable and len(body) <= _ADMIN_BYTES
+    return _AdminShell(inputs, body, source_sha, prepared), cacheable and len(body) <= _ADMIN_BYTES
 
 
-def _admin_shell(root: Path, path: Path, commit: str) -> _AdminShell:
+def _admin_shell(root: Path, path: Path, commit: str, trial=None) -> _AdminShell:
     global _admin_cached
     # Serialize cold fills across requests, including requests from different event loops.
     with _admin_build_lock:
-        inputs = _admin_inputs(root, path, commit)
+        inputs = _admin_inputs(root, path, commit, trial)
         while True:
             if _admin_cached and _admin_cached.inputs == inputs:
                 return _admin_cached
             shell, cacheable = _render_admin(inputs)
-            latest = _admin_inputs(root, path, commit)
+            latest = _admin_inputs(root, path, commit, trial)
             if latest == inputs:
                 if cacheable:
                     _admin_cached = shell
@@ -13790,15 +14176,24 @@ async def admin_page(request: Request):
     return await asyncio.to_thread(_admin_response, request)
 
 
+def _login_offer(primary: bool, demo: bool):
+    # Fetch outside the shell lock. Both eligibility and credit affect the cached public page.
+    brand = site_brand.current()
+    if not (primary or demo) or brand.custom or brand.simple or config.self_managed():
+        return None
+    return primary, trial_credit()
+
+
 def _admin_response(request: Request):
     root = selected_release_root()
+    trial = _login_offer(public_site(request), public_trial_site(request))
     try:
         info = _release_info_for(root)
-        shell = _admin_shell(root, _safe_file_under(root, "server/static/admin.html"), info["commit"])
+        shell = _admin_shell(root, _safe_file_under(root, "server/static/admin.html"), info["commit"], trial)
     except (OSError, page_marks.MarkError):
         info = SERVER_VERSION
         try:
-            shell = _admin_shell(CODE_ROOT, ADMIN_HTML, info["commit"])
+            shell = _admin_shell(CODE_ROOT, ADMIN_HTML, info["commit"], trial)
         except (OSError, page_marks.MarkError):  # No valid page for this site. Never serve the main page instead.
             return HTMLResponse(i18n.page(site_brand.WAIT_PAGE, browser_language(request)), status_code=503,
                                 headers=admin_headers() | {"Retry-After": "3"})
@@ -13843,17 +14238,23 @@ WARM_ADMIN_DELAY = 15   # seconds after the other start work; a visitor before t
 def warm_admin() -> None:
     """After listen: cut and compress the page once, before the first visitor asks for it."""
     root = selected_release_root()
-    _admin_shell(root, _safe_file_under(root, "server/static/admin.html"), _release_info_for(root)["commit"]).compressed()
+    primary = station_site()
+    demo = (config.get("AGENT_RUNTIME_PUBLIC_HOST") or "").split(",")[0].strip().lower()
+    trial = _login_offer(primary, bool(demo) and demo == public_trial_host())
+    _admin_shell(root, _safe_file_under(root, "server/static/admin.html"), _release_info_for(root)["commit"], trial).compressed()
 
 
 @lru_cache(maxsize=16)
-def _language_file(root: Path, lang: str, stamp: tuple, site: Optional[str]) -> tuple[bytes, bytes, str]:
-    body = i18n.body(lang, root / "server/static/i18n", site)
-    return body, gzip.compress(body, mtime=0), i18n.version(body)
+def _language_file(root: Path, lang: str, stamp: tuple, site: Optional[str]) -> tuple[bytes, bytes, str, bool]:
+    return release_assets.language(root, lang, site)
 
 
 def language_file(root: Path, lang: str, mirror: bool) -> tuple[bytes, bytes, str]:
     """(words of a language, the same gzipped, its version) of one release; read again when a file changes."""
+    return _language_entry(root, lang, mirror)[:3]
+
+
+def _language_entry(root, lang, mirror):
     return _language_file(root, lang, tuple(_language_stamp(root, name) for name in ("en", lang, i18n.MAIN_ONLY)),
                           admin_source.site(mirror, config.self_managed()))
 
@@ -13861,8 +14262,13 @@ def language_file(root: Path, lang: str, mirror: bool) -> tuple[bytes, bytes, st
 def language_versions(root: Path, mirror: Optional[bool] = None) -> str:
     """The languages a page offers besides Chinese: English, and the others from the moment they are translated."""
     mirror = mirror_models.is_mirror(db) if mirror is None else mirror
-    ready = [lang for lang in i18n.LANGS if lang == "en" or lang != "zh" and i18n.ready(lang, root / "server/static/i18n")]
-    return json.dumps({lang: language_file(root, lang, mirror)[2] for lang in ready}, separators=(",", ":"))
+    versions = {}
+    for lang in i18n.LANGS:
+        if lang != "zh":
+            _, _, version, ready = _language_entry(root, lang, mirror)
+            if ready:
+                versions[lang] = version
+    return json.dumps(versions, separators=(",", ":"))
 
 
 @app.get("/admin/i18n/{lang}.json", include_in_schema=False)
@@ -13870,7 +14276,7 @@ async def admin_words(lang: str, request: Request, v: str = ""):
     """The words of one page language; a page in Chinese never asks. The address changes with the content."""
     if lang not in i18n.LANGS or lang == "zh":
         raise HTTPException(404, {"error_code": "NOT_FOUND"})
-    body, packed, version = language_file(selected_release_root(), lang, mirror_models.is_mirror(db))
+    body, packed, version = await asyncio.to_thread(language_file, selected_release_root(), lang, mirror_models.is_mirror(db))
     headers = {"Cache-Control": "public, max-age=31536000, immutable" if v == version else "no-cache",
                "X-Content-Type-Options": "nosniff", "Vary": "Accept-Encoding"}
     if _admin_encoding_weights(request.headers).get("gzip", 0) > 0:
@@ -13882,11 +14288,8 @@ async def admin_words(lang: str, request: Request, v: str = ""):
 # this process is running, so keep compiled guides keyed by immutable release root.
 @lru_cache(maxsize=2)
 def _api_guides(root: Path, mirror: bool) -> bytes:
-    parts = []
-    for name in docs_center.GUIDES:
-        source = _read_regular(_safe_file_under(root, "docs/" + name)).decode("utf-8")
-        parts.append(docs_center.render(name, source, mirror=mirror))
-    return json.dumps({"parts": parts}, ensure_ascii=False).encode()
+    sources = [_read_regular(_safe_file_under(root, "docs/" + name)) for name in docs_center.GUIDES]
+    return release_assets.guides(root, mirror, sources)
 
 
 def warm_api_guides() -> None:
@@ -13908,9 +14311,14 @@ def docs_asset(asset: str, request: Request, user: dict = Depends(api_auth)):
         raise HTTPException(403)
     root = selected_release_root()
     headers = {"Cache-Control": "private, no-cache, must-revalidate", "X-Content-Type-Options": "nosniff"}
+    lang = i18n.asked.get()
+    if asset in ("manual/index.json", "manual/manual.pdf", "api/index.json"):
+        headers["Vary"] = "X-AR-Lang"
     try:
         if asset == "api/index.json":
             body, mime = _api_guides(root, mirror_models.is_mirror(db)), "application/json"
+            if lang == "ja":
+                body = docs_center.japanese_guides(body)
         else:
             mime = {"manual/index.json": "application/json", "reader.css": "text/css",
                     "manual/manual.pdf": "application/pdf"}.get(asset)
@@ -13920,7 +14328,7 @@ def docs_asset(asset: str, request: Request, user: dict = Depends(api_auth)):
                 raise HTTPException(404)
             if asset.startswith("manual/img/self-"):
                 # Only admit a referenced screenshot from an enabled chapter.
-                match = re.fullmatch(r"manual/img/self-(zh|en|ko|es)-[a-z]+\.webp", asset)
+                match = re.fullmatch(r"manual/img/self-(zh|en|ja|es|ko)-[a-z]+\.webp", asset)
                 if not match or not self_host_release.on():
                     raise HTTPException(404)
                 chapter = _safe_file_under(root, f"server/static/docs/manual/self-{match[1]}.json")
@@ -13939,19 +14347,24 @@ def docs_asset(asset: str, request: Request, user: dict = Depends(api_auth)):
             deployment = asset.startswith("manual/") and self_host_release.on()
             if deployment and mime == "application/pdf":
                 asset = asset.removesuffix(".pdf") + "-self.pdf"
-            path = _safe_file_under(root, "server/static/docs/" + asset)
+            # Keep bookmarked routes and the deployment gate. Japanese readers use
+            # the English illustrated edition until a Japanese one is published.
+            edition = "en" if lang == "ja" else lang
+            filename = asset
+            if lang == "ja" and mime in ("application/json", "application/pdf"):
+                stem, ext = asset.rsplit(".", 1)
+                filename = f"{stem}-{edition}.{ext}"
+            path = _safe_file_under(root, "server/static/docs/" + filename)
             if mime == "application/pdf":
                 return FileResponse(path, filename="manual.pdf", media_type=mime, headers=headers)
             body = _read_regular(path)
             if deployment and mime == "application/json":
-                lang = i18n.asked.get()
-                chapter = _safe_file_under(root, f"server/static/docs/manual/self-{lang}.json")
+                chapter = _safe_file_under(root, f"server/static/docs/manual/self-{edition}.json")
                 body = docs_center.with_self_deployment(body, _read_regular(chapter),
                                                         mirror=asset == "manual/mirror/index.json")
-                headers["Vary"] = "X-AR-Lang"
         if (asset == "manual/mirror/index.json" and own_terminal.available(db)
                 and (user.get("role") == "admin" or own_terminal.mode(db) != "shared")):
-            body = docs_center.with_terminal_guide(body, i18n.asked.get())
+            body = docs_center.with_terminal_guide(body, lang)
         if mime == "application/json":
             body = site_brand.documents(body)
     except (OSError, ValueError):
@@ -13972,6 +14385,14 @@ async def login_hero():
     return FileResponse(LOGIN_HERO, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
 
+@app.get("/admin/img/terminals.webp", include_in_schema=False)
+@app.get("/admin/img/terminals-plain.webp", include_in_schema=False)
+async def login_terminals(request: Request):
+    """The two fixed illustrations used on the full sign-in page."""
+    image = LOGIN_HERO.with_name(request.url.path.rsplit("/", 1)[1])
+    return FileResponse(image, media_type="image/webp", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
 # ---- worker install package (AR-INSTALL-NOGIT): no git / GitHub on the new machine. Only these three
 # paths exist under /install/ (the tunnel lets ^/install/ through).
 
@@ -13983,7 +14404,7 @@ def worker_package() -> dict:
     global _package
     with _package_lock:
         if _package is None:
-            _package = install_pkg.build(Path(__file__).resolve().parent.parent)
+            _package = release_assets.package(CODE_ROOT)
         return _package
 
 
@@ -14048,7 +14469,7 @@ async def install_program_windows(request: Request):
 @app.get("/install/worker.tar.gz", include_in_schema=False)
 async def install_package(authorization: Optional[str] = Header(None)):
     from fastapi.responses import Response
-    install_auth((authorization or "").removeprefix("Bearer ").strip())
+    await asyncio.to_thread(install_auth, (authorization or "").removeprefix("Bearer ").strip())
     pkg = await asyncio.to_thread(worker_package)
     return Response(pkg["data"], media_type="application/gzip",
                     headers={"Cache-Control": "no-store", "X-Package-Sha256": pkg["sha256"],
@@ -14134,9 +14555,7 @@ async def ide_downloads_route(request: Request):
     if ide_download_page.is_navigation(request.headers):
         lang = browser_language(request)
         notes = ide_catalog.changes(sys.modules[__name__], request, lang)
-        versions = {downloads["version"], (downloads["mac"] or {}).get("version"), (downloads["win"] or {}).get("version")}
-        available = any(entry["version"] in versions for entry in notes)
-        page = i18n.page(ide_download_page.render(downloads, has_notes=available), lang)
+        page = i18n.page(ide_download_page.render(downloads, notes=notes), lang)
         return HTMLResponse(site_brand.localized_page(page), headers=headers | ide_download_page.PAGE_HEADERS)
     return JSONResponse(downloads, headers=headers)
 
@@ -14542,8 +14961,9 @@ def mail_language(email: str, otherwise: Optional[str] = None) -> str:
     return i18n.known(row.get("ui_lang") or row.get("ui_lang_seen") or otherwise) or "zh"
 
 
-def inviter_language(request: Request, user: dict) -> str:
-    return mail_language(user.get("email") or "", request.headers.get("x-ar-lang"))
+def invitation_language(email: str, request: Request, user: dict) -> str:
+    inviter = mail_language(user.get("email") or "", request.headers.get("x-ar-lang"))
+    return mail_language(email, inviter)
 
 
 @app.get("/v1/me")
@@ -14552,6 +14972,8 @@ async def me(request: Request, user: dict = Depends(api_auth)):
         {k: user.get(k) for k in ("worker_id", "host", "bound_host", "machine")} if user["via"] == "worker" else {}
     if user["role"] == "admin" and db.plan.site:
         extra["mirror_plan"] = True
+    if member_session(user) and cloud_desktop.visible_ids(sys.modules[__name__], user):
+        extra["cloud_desktop_owner"] = True
     extra.update(site_brand.menu(user))
     return {k: user.get(k) for k in ("email", "name", "role", "via")} | {"role_label": ROLES[user["role"]]} | extra \
         | ({"project": key_project(user), "display_name": project_display(key_project(user))} if key_project(user) else {}) \
@@ -14827,6 +15249,8 @@ async def my_openings(user: dict = Depends(api_auth)):
         raise HTTPException(403, {"error_code": "SESSION_REQUIRED"})
     m = db.one("SELECT role FROM members WHERE project=? AND email=?", project(), user["email"])
     names = owner_projects(user["email"], m["role"]) if m else []
+    if trial_caller(user):
+        names = allowed_projects(user)
     return {"projects": [{**project_identity(project_get(n)), "repos": [repo_display(r) for r in project_repos(n)],
                           "opening": project_opening(n)} for n in names]}
 
@@ -14886,6 +15310,8 @@ def workbench_data(email, since, user, include_inbox):
     ide_remote.project_rows(sys.modules[__name__], tasks)
     machines, _ = slot_machines(allow, email)
     managed = None if member["role"] == "admin" else member_projects(email)
+    if trial_caller(user):
+        managed = allowed_projects(user)
     ordered = {r["project"] for r in db.all(f"""SELECT DISTINCT COALESCE(project,'default') project
                                                FROM tasks WHERE {mine}""", *mine_args)}
     runs = None if member["role"] == "admin" else set(managed_projects(email))   # None: every one listed
@@ -14946,6 +15372,16 @@ def workbench_data(email, since, user, include_inbox):
             client["project"] = None
     scopes = [{"id": v["id"], "label": v["label"], "tool": v["tool"], "configured": v["configured"],
                "projects": v["projects"]} for v in dispatcher_scope_views(dispatcher_rows(email))]
+    if trial_caller(user):
+        for p in projects:
+            p["trusted"] = False
+        for client in clients:
+            client["effective_projects"] = [p for p in client["effective_projects"] if p in allow]
+            if client["project"] not in allow:
+                client["project"] = None
+        dispatch_clients = [c for c in dispatch_clients if c["project"] in allow]
+        for scope in scopes:
+            scope["projects"] = [p for p in scope["projects"] if p in allow]
     add_project_displays(tasks + clients)
     merge_queue.inbox_display(tasks)
     if user["role"] == member["role"] == "admin":
@@ -15146,6 +15582,17 @@ class TrialSettings(BaseModel):
     allow_referrals: StrictBool = False
 
 
+class TrialApproval(BaseModel):
+    required: StrictBool
+    waiting: StrictInt = Field(ge=0)
+    approve_waiting: StrictBool = False
+
+
+class TrialDecision(BaseModel):
+    action: Literal["approve", "reject", "restore", "approve_all"]
+    email: Optional[str] = Field(default=None, max_length=320)
+
+
 class TrialCodeIn(CodeIn):
     ref: str = Field(min_length=1, max_length=100)
 
@@ -15199,8 +15646,9 @@ def trial_url(campaign, inviter_id=""):
     return f"https://{campaign['host']}/admin#trial={ref}"
 
 
-def trial_referrals(campaign_id, inviter_id=None):
-    sql = """SELECT r.email, r.inviter_id, m.email AS inviter, r.created_at FROM trial_registrations r
+def trial_referrals(campaign_id, inviter_id=None, *, review=False):
+    sql = """SELECT r.email, r.inviter_id, m.email AS inviter, r.created_at, r.review, r.member_id
+             FROM trial_registrations r
              LEFT JOIN members m ON m.project=? AND m.instance_id=r.inviter_id
              WHERE r.campaign_id=?"""
     args = [project(), campaign_id]
@@ -15210,6 +15658,10 @@ def trial_referrals(campaign_id, inviter_id=None):
     rows = db.all(sql + " ORDER BY r.created_at DESC, r.email", *args)
     for row in rows:
         personal = row.pop("inviter_id")
+        member = row.pop("member_id")
+        state = row.pop("review")
+        if review and inviter_id is None and member is None:
+            row["review"] = state or "waiting"
         row["source"] = "personal" if personal else "site"
         if inviter_id is not None:
             row["email"] = mailer.mask(row["email"])
@@ -15219,15 +15671,27 @@ def trial_referrals(campaign_id, inviter_id=None):
     return rows
 
 
-def trial_admin_view():
+def trial_admin_data(policy, *, summary=False):
     c = trial_campaign()
     data = {"enabled": False, "url": "", "expires_at": None, "max_uses": 0, "used": 0,
             "allow_referrals": False, "referrals": []}
+    if policy:
+        data["auto_open"] = dict(amount_usd=policy["amount_usd"], days=policy["days"],
+                                 paused=bool(c and not member_quota.settings(db)["enabled"]))
+        data.update(approval_required=auto_open.required(db), platform_required=not policy["enabled"],
+                    waiting=auto_open.waiting(db, c), remaining=auto_open.remaining(db, policy))
     if c:
-        data.update(enabled=bool(c["enabled"]), url=trial_url(c) if trial_open(c) else "",
+        data.update(enabled=bool(c["enabled"]), url=trial_url(c) if not summary and trial_open(c) else "",
                     expires_at=c["expires_at"], max_uses=c["max_uses"], used=c["used"],
-                    allow_referrals=bool(c["allow_referrals"]), referrals=trial_referrals(c["id"]))
-    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+                    allow_referrals=bool(c["allow_referrals"]),
+                    referrals=[] if summary else trial_referrals(c["id"], review=bool(policy)))
+    if summary:
+        data["summary"] = True
+    return data
+
+
+def trial_admin_view(**extra):
+    return JSONResponse(trial_admin_data(auto_open.policy(db)) | extra, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/v1/admin/trial")
@@ -15243,7 +15707,8 @@ def trial_configure(body: TrialSettings, request: Request, user: dict = Depends(
         if not body.enabled:
             if current:
                 db.run("UPDATE trial_campaigns SET enabled=0 WHERE id=?", current["id"])
-                db.run("DELETE FROM trial_links WHERE campaign_id=?", current["id"])
+                db.run("UPDATE trial_codes SET used_at=? WHERE campaign_id=? AND used_at IS NULL", now(), current["id"])
+                audit_events.record(db, "trial.pause", current["host"])
             return trial_admin_view()
         if (body.max_uses is None or not 1 <= body.max_uses <= 2**63 - 1
                 or current and body.max_uses < current["used"]):
@@ -15253,7 +15718,10 @@ def trial_configure(body: TrialSettings, request: Request, user: dict = Depends(
                    if utc_stamp_bounds(body.expires_at) else None)
         if not expires or expires <= now():
             raise HTTPException(400, {"error_code": "BAD_TRIAL_EXPIRY", "error_msg": "请填写将来的 UTC 到期时间"})
-        require_pool_for_trial(user)
+        if auto_open.policy(db):
+            auto_open.activate(sys.modules[__name__], db.mirror_models.key)
+        else:
+            require_pool_for_trial(user)
         if current and not trial_open(current):
             # Reopening an expired or full campaign must not revive a proof issued before it closed.
             db.run("UPDATE trial_codes SET used_at=? WHERE campaign_id=? AND used_at IS NULL", now(), current["id"])
@@ -15261,10 +15729,13 @@ def trial_configure(body: TrialSettings, request: Request, user: dict = Depends(
                   VALUES(?,?,1,?,?,?) ON CONFLICT(project,host) DO UPDATE SET enabled=1,
                   max_uses=excluded.max_uses, expires_at=excluded.expires_at, allow_referrals=excluded.allow_referrals""",
                project(), trial_host(), body.max_uses, expires, body.allow_referrals)
-        if not current or not current["enabled"]:
+        if not current or not db.one("SELECT 1 FROM trial_links WHERE campaign_id=? AND inviter_id=''", current["id"]):
             trial_new_link(trial_campaign()["id"])
-        if current and not body.allow_referrals:
-            db.run("DELETE FROM trial_links WHERE campaign_id=? AND inviter_id!=''", current["id"])
+        if current and current["allow_referrals"] and not body.allow_referrals:
+            db.run("""UPDATE trial_codes SET used_at=? WHERE campaign_id=? AND used_at IS NULL AND ref IN
+                      (SELECT ref FROM trial_links WHERE campaign_id=? AND inviter_id!='')""",
+                   now(), current["id"], current["id"])
+        audit_events.record(db, "trial.configure", trial_host(), after=body.model_dump())
         return trial_admin_view()
 
 
@@ -15274,10 +15745,12 @@ def trial_rotate(request: Request, user: dict = Depends(admin_auth)):
         c = trial_campaign()
         if not c or not c["enabled"]:
             raise HTTPException(409, {"error_code": "TRIAL_DISABLED", "error_msg": "请先启用扫码试用"})
-        require_pool_for_trial(user)
+        if not auto_open.policy(db):
+            require_pool_for_trial(user)
         # Codes are bound to the exact ref. Retain their rows for rate limits across rotations.
         db.run("DELETE FROM trial_links WHERE campaign_id=?", c["id"])
         trial_new_link(c["id"])
+        audit_events.record(db, "trial.rotate", c["host"])
         return trial_admin_view()
 
 
@@ -15288,9 +15761,14 @@ def trial_me(request: Request, user: dict = Depends(web_member)):
         if not instance:
             raise HTTPException(403, {"error_code": "SESSION_REQUIRED", "error_msg": "请重新登录"})
         c = trial_campaign()
-        enabled = bool(trial_open(c) and c["allow_referrals"] and op_pool_summary(user)["public_total"] >= 1)
+        enabled = bool(trial_open(c) and c["allow_referrals"] and
+                       (auto_open.policy(db) or op_pool_summary(user)["public_total"] >= 1))
+        referrals = trial_referrals(c["id"], instance) if c else []
+        if trial_caller(user):
+            for row in referrals:
+                row["email"] = "已注册成员"
         return JSONResponse({"enabled": enabled, "url": trial_url(c, instance) if enabled else "",
-                             "referrals": trial_referrals(c["id"], instance) if c else []},
+                             "referrals": referrals},
                             headers={"Cache-Control": "no-store"})
 
 
@@ -15306,16 +15784,23 @@ def trial_lookup(ref):
 @app.get("/v1/trial/info")
 def trial_info(ref: str = ""):
     c = trial_lookup(ref)
-    return JSONResponse({"enabled": trial_open(c) and op_pool_summary({})["public_total"] >= 1,
-                         "site": trial_host(), "expires_at": c["expires_at"] if c else None},
-                        headers={"Cache-Control": "no-store"})
+    public = trial_open(c) and op_pool_summary({})["public_total"] >= 1
+    data = dict(enabled=public, site=trial_host(), expires_at=c["expires_at"] if c else None)
+    if c and not c["enabled"]:
+        data["paused"] = True
+    elif trial_open(c) and auto_open.policy(db):
+        data.update(enabled=True, approval_required=not auto_open.local(db), auto_open=auto_open.offer(db, public))
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
 def require_trial(ref):
     c = trial_lookup(ref)
+    if c and not c["enabled"]:
+        raise HTTPException(409, {"error_code": "TRIAL_PAUSED", "error_msg": "试用暂未开放"})
     if not trial_open(c):
         raise HTTPException(409, {"error_code": "TRIAL_CLOSED", "error_msg": "试用链接已失效、已过期或名额已满"})
-    require_pool_for_trial({})
+    if not auto_open.policy(db):
+        require_pool_for_trial({})
     return c
 
 
@@ -15354,23 +15839,164 @@ async def trial_code(body: TrialCodeIn, request: Request):
     return {"ok": True, "resend_after": CODE_GAP, "expires_in": ttl}
 
 
-def trial_register(c, email):
-    # Only a never-admitted address can be a new child. Every parent is already a live member.
-    # Thus an edge can only add a leaf, never reparent an ancestor (including after deletion).
-    if db.one("SELECT 1 FROM trial_removed WHERE project=? AND email=?", c["project"], email):
+async def trial_mail(email, kind, parts):
+    # FastAPI runs these callbacks only after a successful transaction and response.
+    mail_later(email, kind, parts)
+
+
+def trial_notify(c, jobs):
+    admin = db.one("""SELECT email FROM members WHERE project=? AND role='admin'
+                      ORDER BY created_at,email LIMIT 1""", c["project"])
+    if admin and db.run("""INSERT INTO trial_review(owner,last_notice) VALUES(?,?)
+                           ON CONFLICT(owner) DO UPDATE SET last_notice=excluded.last_notice
+                           WHERE last_notice IS NULL OR last_notice<=?""",
+                        db.mirror_models.key, now(), now(-3600)).rowcount:
+        email = admin["email"]
+        jobs.add_task(trial_mail, email, "trial waiting", mailer.trial_notice_mail(
+            f"https://{c['host']}/admin#members", mail_language(email)))
+
+
+def trial_grant(c, registration, offer, actor=None, *, existing=None):
+    """Both automatic and reviewed grants run under the same writer lock as admission."""
+    email, key = registration["email"], db.mirror_models.key
+    address = auto_open.address(email)
+    if existing is None:
+        existing = auto_open.existing(db, c["project"])
+    if (address in existing or db.one("SELECT 1 FROM trial_grants WHERE owner=? AND address=?", key, address)
+            or db.one("SELECT 1 FROM invitations WHERE project=? AND email=? AND expires_at>?",
+                      c["project"], email, now())):
+        return None
+    if not registration["charged"]:
+        if not db.run("""UPDATE trial_campaigns SET used=used+1 WHERE id=? AND enabled=1
+                         AND expires_at>? AND used<max_uses""", c["id"], now()).rowcount:
+            return None
+        db.run("UPDATE trial_registrations SET charged=1 WHERE campaign_id=? AND email=?", c["id"], email)
+    member = admit_member(email, "member", [], actor, offer["amount_usd"])
+    opened = task_times.timestamp(member["created_at"])
+    expires = utc_text(opened + timedelta(days=offer["days"])) if offer["days"] else None
+    db.run("INSERT INTO trial_grants(owner,address,member_id,opened_at,expires_at) VALUES(?,?,?,?,?)",
+           key, address, member["instance_id"], member["created_at"], expires)
+    return member
+
+
+def trial_approve(c, email, user, jobs):
+    if not c or not c["enabled"]:
+        raise HTTPException(409, {"error_code": "TRIAL_DISABLED", "error_msg": "请先启用扫码试用"})
+    if not mailer.configured():
+        raise HTTPException(503, {"error_code": "MAIL_NOT_CONFIGURED", "error_msg": "邮件服务未配置，请联系管理员。"})
+    rows = db.all("""SELECT email,language,charged FROM trial_registrations
+                     WHERE campaign_id=? AND member_id IS NULL AND review!='rejected' AND (? IS NULL OR email=?)
+                     ORDER BY created_at,email""", c["id"], email, email)
+    if email and not rows:
+        raise HTTPException(409, {"error_code": "TRIAL_CHANGED", "error_msg": "申请状态已变更，请刷新后重试。"})
+    public = op_pool_summary({})["public_total"] >= 1
+    # The writer lock holds for the whole batch. Each successful grant inserts a unique
+    # canonical address, so neither the member list nor the full grant count needs rescanning.
+    offer = auto_open.offer(db, public, approved=True)
+    seats = auto_open.remaining(db, auto_open.policy(db)) if offer else 0
+    existing = auto_open.existing(db, c["project"]) if seats else set()
+    approved = 0
+    for row in rows:
+        if approved >= seats:
+            break
+        if not trial_grant(c, row, offer, user.get("email") or user.get("name"), existing=existing):
+            continue
+        approved += 1
+        audit_events.record(db, "trial.approve", row["email"], after=offer)
+        jobs.add_task(trial_mail, row["email"], "trial approved", mailer.trial_approved_mail(
+            f"https://{c['host']}/admin", row["language"]))
+    return dict(approved=approved, skipped=len(rows) - approved)
+
+
+@app.put("/v1/admin/trial/approval")
+def trial_approval(body: TrialApproval, request: Request, jobs: BackgroundTasks, user: dict = Depends(admin_auth)):
+    with trial_access(request, user):
+        policy = auto_open.policy(db)
+        if not policy or not policy["enabled"]:
+            raise HTTPException(409, {"error_code": "TRIAL_PLATFORM", "error_msg": "主站已要求审批"})
+        c = trial_campaign()
+        before = auto_open.required(db)
+        if not body.required and (not before or auto_open.waiting(db, c) != body.waiting):
+            raise HTTPException(409, {"error_code": "TRIAL_CHANGED", "error_msg": "申请状态已变更，请刷新后重试。"})
+        db.run("""INSERT INTO trial_review(owner,required) VALUES(?,?)
+                  ON CONFLICT(owner) DO UPDATE SET required=excluded.required""", db.mirror_models.key, body.required)
+        audit_events.record(db, "trial.approval", trial_host(), before=before, after=body.required)
+        result = {}
+        if not body.required and body.waiting:
+            # Previously registered addresses may predate the review column.
+            db.run("""UPDATE trial_registrations SET review='waiting'
+                      WHERE campaign_id=? AND member_id IS NULL AND review=''""", c["id"])
+            if body.approve_waiting:
+                result = trial_approve(c, None, user, jobs)
+        db.conn.after_commit(db.mirror_models.dirty)
+        return trial_admin_view(**result)
+
+
+@app.post("/v1/admin/trial/review")
+def trial_review(body: TrialDecision, request: Request, jobs: BackgroundTasks, user: dict = Depends(admin_auth)):
+    with trial_access(request, user):
+        c = trial_campaign()
+        if not c or not auto_open.policy(db):
+            raise HTTPException(404)
+        email = None if body.action == "approve_all" else norm_email(body.email)
+        result = {}
+        if body.action in ("approve", "approve_all"):
+            result = trial_approve(c, email, user, jobs)
+        else:
+            restore = body.action == "restore"
+            if not db.run("""UPDATE trial_registrations SET review=? WHERE campaign_id=? AND email=?
+                             AND member_id IS NULL AND (review='rejected')=?""",
+                          "waiting" if restore else "rejected", c["id"], email, restore).rowcount:
+                raise HTTPException(409, {"error_code": "TRIAL_CHANGED", "error_msg": "申请状态已变更，请刷新后重试。"})
+            audit_events.record(db, "trial." + body.action, email)
+        db.conn.after_commit(db.mirror_models.dirty)
+        return trial_admin_view(**result)
+
+
+def trial_register(c, email, request, jobs):
+    # Only a never-admitted address can be a new child. Keep its first inviter and language.
+    policy = auto_open.policy(db)
+    if (db.one("SELECT 1 FROM trial_removed WHERE project=? AND email=?", c["project"], email)
+            or policy and auto_open.known(db, c["project"], email, removed=True)):
         return JSONResponse({"error_code": "MEMBER_REMOVED", "error_msg": "请联系本站管理员重新邀请"},
                             status_code=403)
-    if not db.one("SELECT 1 FROM trial_registrations WHERE campaign_id=? AND email=?", c["id"], email):
-        if not db.run("""UPDATE trial_campaigns SET used=used+1
-                         WHERE id=? AND enabled=1 AND expires_at>? AND used<max_uses""", c["id"], now()).rowcount:
+    row = db.one("SELECT * FROM trial_registrations WHERE campaign_id=? AND email=?", c["id"], email)
+    pending = {"ok": True, "status": "pending"}
+    address = auto_open.address(email)
+    if policy and db.one("""SELECT 1 FROM trial_registrations WHERE campaign_id=? AND member_id IS NULL
+                            AND review IN ('waiting','rejected') AND address=? AND email!=?""",
+                         c["id"], address, email):
+        return pending | {"approval_required": True}
+    if not row:
+        # Unmanaged campaigns retain their original registration limit.
+        if not policy and not db.run("""UPDATE trial_campaigns SET used=used+1
+                WHERE id=? AND enabled=1 AND expires_at>? AND used<max_uses""", c["id"], now()).rowcount:
             raise HTTPException(409, {"error_code": "TRIAL_CLOSED", "error_msg": "试用已失效或名额已满"})
-        db.run("""INSERT INTO trial_registrations(campaign_id,email,inviter_id,created_at) VALUES(?,?,?,?)""",
-               c["id"], email, c["inviter_id"] or None, now())
-    return {"ok": True, "status": "pending"}
+        lang = mail_language(email, request.headers.get("x-ar-lang"))
+        db.run("""INSERT INTO trial_registrations(campaign_id,email,inviter_id,created_at,language,charged,address)
+                  VALUES(?,?,?,?,?,?,?)""", c["id"], email, c["inviter_id"] or None, now(), lang, not policy, address)
+        row = dict(email=email, charged=not policy, review="")
+    if not policy:
+        return pending
+    # A rejected or held application cannot bypass review by verifying again after the switch is off.
+    if row["review"] in ("waiting", "rejected"):
+        return pending | {"approval_required": True}
+    db.conn.after_commit(db.mirror_models.dirty)
+    if auto_open.local(db):
+        offer = auto_open.offer(db, op_pool_summary({})["public_total"] >= 1)
+        if offer and (member := trial_grant(c, row, offer)):
+            return login_response(member, request, {"ok": True, "status": "registered"})
+        pending["manual"] = True
+    else:
+        pending["approval_required"] = True
+    db.run("UPDATE trial_registrations SET review='waiting', address=? WHERE campaign_id=? AND email=?",
+           address, c["id"], email)
+    trial_notify(c, jobs)
+    return pending
 
 
 @app.post("/v1/trial/verify")
-def trial_verify(body: TrialVerifyIn, request: Request):
+def trial_verify(body: TrialVerifyIn, request: Request, jobs: BackgroundTasks):
     email = norm_email(body.email)
     entry_access.login(email)
     audit_events.identify(dict(email=email, role="anonymous"))
@@ -15400,7 +16026,7 @@ def trial_verify(body: TrialVerifyIn, request: Request):
         if db.one("SELECT 1 FROM invitations WHERE project=? AND email=? AND expires_at>?", c["project"], email, now()):
             # The original link still chooses the grants. Do not consume or disclose any of those links.
             return {"ok": True, "status": "invited"}
-        return trial_register(c, email)
+        return trial_register(c, email, request, jobs)
 
 
 @app.get("/v1/me/agent-key")
@@ -16195,6 +16821,7 @@ async def smtp_update(request: Request):
 
 
 class MemberIn(BaseModel):
+    quota_usd: Optional[str] = None
     email: str
     role: str = "member"
     name: Optional[str] = None
@@ -16228,7 +16855,7 @@ async def me_profile(body: ProfileIn, user: dict = Depends(web_member)):
 
 
 class LanguageIn(BaseModel):
-    lang: Literal["zh", "en", "ko", "es"]
+    lang: Literal["zh", "en", "ja", "es", "ko"]
 
 
 @app.post("/v1/me/lang")
@@ -16266,10 +16893,12 @@ async def invite_member(body: MemberIn, request: Request, user: dict = Depends(a
         db.run("""INSERT INTO invitations(token_hash,project,email,name,grants,created_by,expires_at,created_at)
                   VALUES(?,?,?,?,?,?,?,?)""", token_hash(token), project(), email, None,
                json.dumps(grants), user.get("email") or user["name"], expires, now())
+        if quota := member_quota.initial(db, body.quota_usd):
+            db.run("INSERT INTO member_quota_invite VALUES(?,?)", token_hash(token), quota)
     send = body.invite and mailer.configured()
     if send:
         mail_later(email, "invite", mailer.invitation_mail(link, user["name"], email, expires,
-                                                           user.get("email") or "", inviter_language(request, user)))
+                                                           user.get("email") or "", invitation_language(email, request, user)))
     return JSONResponse(dict(email=email, invite_url=link, expires_at=expires, invited=send),
                         status_code=201, headers={"Cache-Control": "no-store"})
 
@@ -16290,11 +16919,23 @@ async def accept_invite(body: InviteAccept, request: Request):
         audit_events.identify(dict(email=email, role="anonymous"))
         if db.one("SELECT 1 FROM members WHERE project=? AND email=?", project(), email):
             raise HTTPException(409, {"error_code": "ALREADY_MEMBER"})
+        quota = db.one("SELECT initial FROM member_quota_invite WHERE token_hash=?", row["token_hash"]) if db.quota_enabled else None
         db.run("DELETE FROM invitations WHERE project=? AND email=?", project(), email)
         db.run("INSERT INTO members(project,email,name,role,created_at,created_by) VALUES(?,?,?,'member',?,?)",
                project(), email, row["name"], now(), row["created_by"])
+        member_quota.joined(sys.modules[__name__], email, quota and quota["initial"], row["created_by"])
         set_member_projects(email, json.loads(row["grants"]), row["created_by"])
         return login_response(dict(email=email, name=row["name"], role="member", instance_id=member_instance(email)), request)
+
+
+def admit_member(email, role, projects, actor, quota):
+    """Shared manual and trial admission. Caller holds the identity and quota writer lock."""
+    db.run("INSERT INTO members(project,email,name,role,created_at,created_by) VALUES(?,?,?,?,?,?)",
+           project(), email, None, role, now(), actor)
+    db.run("DELETE FROM invitations WHERE project=? AND email=?", project(), email)
+    set_member_projects(email, projects, actor)
+    member_quota.joined(sys.modules[__name__], email, member_quota.initial(db, quota), actor)
+    return db.one("SELECT * FROM members WHERE project=? AND email=?", project(), email)
 
 
 @app.post("/v1/members", status_code=201)
@@ -16303,21 +16944,18 @@ async def members_add(body: MemberIn, request: Request, user: dict = Depends(adm
     email = norm_email(body.email)
     if body.role not in ROLES:
         raise HTTPException(400, {"error_code": "BAD_ROLE"})
-    if db.one("SELECT 1 FROM members WHERE project=? AND email=?", project(), email):
-        raise HTTPException(409, {"error_code": "ALREADY_MEMBER", "error_msg": "该账号已是成员。"})
-    theirs = assigned_projects_in(body.role, body.projects) if body.role in (OWNER, "member") else []
-    # 称呼 is set by the member (POST /v1/me/profile); a name sent here is ignored
-    db.run("INSERT INTO members(project, email, name, role, created_at, created_by) VALUES(?,?,?,?,?,?)",
-           project(), email, None, body.role, now(), user.get("email") or user["name"])
-    db.run("DELETE FROM invitations WHERE project=? AND email=?", project(), email)
-    set_member_projects(email, theirs, user.get("email") or user["name"])
+    with db.conn.transaction():
+        if db.one("SELECT 1 FROM members WHERE project=? AND email=?", project(), email):
+            raise HTTPException(409, {"error_code": "ALREADY_MEMBER", "error_msg": "该账号已是成员。"})
+        theirs = assigned_projects_in(body.role, body.projects) if body.role in (OWNER, "member") else []
+        member = admit_member(email, body.role, theirs, user.get("email") or user["name"], body.quota_usd)
     invited = False
     if body.invite and mailer.configured():
         base = public_base(request) if is_tls(request) else f"{request.url.scheme}://{request.headers.get('host', '')}"
         mail_later(email, "invite", mailer.invite_mail(base + "/admin", user["name"], ROLES[body.role],
-                                                           user.get("email") or "", inviter_language(request, user)))
+                                                           user.get("email") or "", invitation_language(email, request, user)))
         invited = True
-    return member_view(db.one("SELECT * FROM members WHERE project=? AND email=?", project(), email)) | {"invited": invited}
+    return member_view(member) | {"invited": invited}
 
 
 @app.patch("/v1/members/{email}")
@@ -18468,12 +19106,34 @@ class RegisterIn(CodeReport):
 
 
 def worker_features(features):
-    supported = {ide_live.FEATURE, cloud_git.CONTINUATION, dispatch_tools.FEATURE, dispatch_tools.CONTROLLER, live.FEATURE, cloud_space.FEATURE, cloud_space.UPLOAD_FEATURE, merge_execution.FEATURE, merge_execution.ROUNDS, merge_batch.FEATURE, merge_batch.ELSEWHERE, "wb_output_isolation", "wb_history", "gemini_personal_v1", "previous_outputs", "attachments", "output_recovery", "prep", "slots",
+    supported = {trial_isolation.FEATURE, web_terminal.wire.FEATURE, ide_live.FEATURE, cloud_git.CONTINUATION, dispatch_tools.FEATURE, dispatch_tools.CONTROLLER, live.FEATURE, cloud_space.FEATURE, cloud_space.UPLOAD_FEATURE, merge_execution.FEATURE, merge_execution.ROUNDS, merge_retry.START, merge_batch.FEATURE, merge_batch.ELSEWHERE, "wb_output_isolation", "wb_history", "gemini_personal_v1", "previous_outputs", "attachments", "output_recovery", "prep", "slots",
                  "idle_upgrade", "progress_notes", "executor_view", "branch_repair", "codex_defaults_v1", repo_access.FEATURE, merge_look.FEATURE, letters.FEATURE,
                  exec_model_report.FEATURE, model_gateway.FEATURE, model_gateway.RETURN,
                  *CHECKOUT_FIELDS, SNAPSHOT_FEATURE, workspaces.FEATURE, task_append.FEATURE, task_append.FEATURE_V2, lease_diag_mod.FEATURE, task_models.FEATURE,
-                 model_policy.FEATURE, gemini_site.FEATURE, account_checks.FEATURE}
+                 model_policy.FEATURE, gemini_site.FEATURE, account_checks.FEATURE, machinemod.CLOUD_SUBSCRIPTIONS}
     return json.dumps(sorted(supported.intersection(features)))
+
+
+def initial_slots(host: str, report: dict) -> None:
+    """Seed a new small Linux host once, before any probes or downloads consume its memory."""
+    info = machinemod.clean_report(report)
+    total = info.get("mem_total_mb")
+    if info.get("os") not in ("linux", "wsl") or not slotmod.mem_small(total):
+        return
+    light = mem_per_light_order_mb(mem_per_order_mb(total))
+    if not light:
+        return
+    # Split the steady-state light task budget evenly. The normal live checks
+    # still decide what actually fits, including larger tasks and other limits.
+    room = protection.order_ceiling(total) - slotmod.MEM_SMALL_MARGIN_MB
+    each = max(1, room // light // len(SLOT_GROUPS))
+    if db.one("SELECT 1 FROM workers WHERE host=? LIMIT 1", host) or db.one(
+            "SELECT 1 FROM machine_slots WHERE host=? LIMIT 1", host):
+        return
+    for adapter in SLOT_GROUPS:
+        if each < DEFAULT_SLOTS[adapter]:
+            db.run("INSERT OR IGNORE INTO machine_slots(host, adapter, slots, updated_at) VALUES(?,?,?,?)",
+                   host, adapter, each, now())
 
 
 @app.post("/w/register", dependencies=[Depends(worker_auth)])
@@ -18487,22 +19147,26 @@ async def register(body: RegisterIn, request: Request = None):
     previous = db.one("SELECT id,host,status,last_heartbeat_at,admission,memory_gaps FROM workers WHERE id=?", wid)
     if previous and previous["host"] == body.host:
         note_memory_return(previous, body.machine)
+    if not previous and body.machine:
+        initial_slots(body.host, body.machine)
     body.self_recovered = worker_admission.clean_recovered(body.self_recovered) or worker_admission.recovered(previous)
-    db.run("""INSERT INTO workers(id, name, host, adapters, max_concurrency, status, last_heartbeat_at,
-              version, created_at, features, admission, owner_email, owner_member_id) VALUES(?,?,?,?,?,'online',?,?,?,?,?,
-              COALESCE((SELECT owner_email FROM workers WHERE host=? AND owner_email IS NOT NULL LIMIT 1),
-                       (SELECT owner_email FROM worker_tokens WHERE worker_id=? AND revoked_at IS NULL)),
-              COALESCE((SELECT owner_member_id FROM workers WHERE host=? AND owner_email IS NOT NULL
-                          AND owner_member_id IS NOT NULL LIMIT 1),
-                       (SELECT owner_member_id FROM worker_tokens WHERE worker_id=? AND revoked_at IS NULL
-                          AND owner_member_id IS NOT NULL)))
-              ON CONFLICT(id) DO UPDATE SET name=excluded.name, host=excluded.host,
-              adapters=excluded.adapters, max_concurrency=excluded.max_concurrency, status='online',
-              last_heartbeat_at=excluded.last_heartbeat_at, version=excluded.version, features=excluded.features,
-              admission=excluded.admission, slow=NULL, gemini_probe=NULL, cloud_bps=NULL, cloud_pending=NULL""",
-           wid, body.name, body.host, json.dumps(body.adapters), max(1, body.max_concurrency), now(),
-           body.version, now(), feats, worker_admission.report(body, now, lambda: worker_load(wid)),
-           body.host, wid, body.host, wid)
+    with db.conn.transaction():
+        cloud_hosts.registering(sys.modules[__name__], request, wid)
+        db.run("""INSERT INTO workers(id, name, host, adapters, max_concurrency, status, last_heartbeat_at,
+                  version, created_at, features, admission, owner_email, owner_member_id) VALUES(?,?,?,?,?,'online',?,?,?,?,?,
+                  COALESCE((SELECT owner_email FROM workers WHERE host=? AND owner_email IS NOT NULL LIMIT 1),
+                           (SELECT owner_email FROM worker_tokens WHERE worker_id=? AND revoked_at IS NULL)),
+                  COALESCE((SELECT owner_member_id FROM workers WHERE host=? AND owner_email IS NOT NULL
+                              AND owner_member_id IS NOT NULL LIMIT 1),
+                           (SELECT owner_member_id FROM worker_tokens WHERE worker_id=? AND revoked_at IS NULL
+                              AND owner_member_id IS NOT NULL)))
+                  ON CONFLICT(id) DO UPDATE SET name=excluded.name, host=excluded.host,
+                  adapters=excluded.adapters, max_concurrency=excluded.max_concurrency, status='online',
+                  last_heartbeat_at=excluded.last_heartbeat_at, version=excluded.version, features=excluded.features,
+                  admission=excluded.admission, slow=NULL, gemini_probe=NULL, cloud_bps=NULL, cloud_pending=NULL""",
+               wid, body.name, body.host, json.dumps(body.adapters), max(1, body.max_concurrency), now(),
+               body.version, now(), feats, worker_admission.report(body, now, lambda: worker_load(wid)),
+               body.host, wid, body.host, wid)
     db.run("UPDATE workers SET trust_mode=?, work_root_warning=? WHERE id=?",
            body.trust_mode, body.work_root_warning, wid)
     db.run("DELETE FROM repo_denials WHERE worker_id=? OR expires_at<=?", wid, now())
@@ -18534,9 +19198,9 @@ async def register(body: RegisterIn, request: Request = None):
 
 
 # ---------------------------------------------------------------- enrollment (one-time codes)
-# A caller with the API key mints a code; a new machine trades it once, before it expires (at most
-# AGENT_RUNTIME_ENROLL_MAX_TTL_S seconds, default 900), for the worker token. Only sha256(code) is stored; the code travels in request bodies, never in URLs, so it
-# does not reach access logs.
+# Ordinary codes use the configured cap. Only a cloud startup script gets a fixed hour.
+# Store only sha256(code). Status and revocation use an independent, non-secret ID.
+CLOUD_SETUP_TTL = 3600
 
 def code_hash(code: str) -> str:
     return hashlib.sha256(code.encode()).hexdigest()
@@ -18559,22 +19223,87 @@ async def enroll_create(body: Optional[EnrollCreateIn] = None, user: dict = Depe
         raise HTTPException(400, {"error_code": "BAD_NUM"})
     if num is not None and db.one("SELECT 1 FROM machines WHERE num=?", num):
         raise HTTPException(409, {"error_code": "NUM_TAKEN", "error_msg": f"{num}# is already used"})
-    code = "enr_" + secrets.token_urlsafe(32)
-    expires = now(ttl)
+    return mint_enrollment(user, ttl, num, note)
+
+
+def new_enrollment_code(ttl, prefix="enr_"):
+    return prefix + secrets.token_urlsafe(32), now(ttl)
+
+
+def mint_enrollment(user, ttl, num=None, note=None, cloud_setup=None):
+    code, expires = new_enrollment_code(ttl)
     db.run("DELETE FROM enroll_codes WHERE expires_at < ?", now(-7 * 86400))  # drop week-old rows
     owner_email = user.get("email")
     owner_member = member_instance(owner_email) if owner_email else None
-    db.run("""INSERT INTO enroll_codes(code_hash, created_at, expires_at, num, note, owner_email, owner_member_id)
-              VALUES(?,?,?,?,?,?,?)""",
+    db.run("""INSERT INTO enroll_codes(code_hash, created_at, expires_at, num, note, owner_email, owner_member_id, cloud_setup)
+              VALUES(?,?,?,?,?,?,?,?)""",
            code_hash(code), now(), expires, num, note, owner_email,
-           owner_member or ("" if owner_email else None))
+           owner_member or ("" if owner_email else None), cloud_setup)
     return {"code": code, "expires_at": expires, "ttl_seconds": ttl, "num": num, "note": note}
+
+
+@app.post("/v1/enroll/cloud", status_code=201)
+async def cloud_setup_create(request: Request, response: Response, user: dict = Depends(admin_auth)):
+    base = public_base(request)
+    setup_id = secrets.token_hex(12)
+    response.headers["Cache-Control"] = "no-store"
+    with db.conn.transaction():
+        row = mint_enrollment(user, CLOUD_SETUP_TTL, cloud_setup=setup_id)
+        script = install_pkg.cloud_setup_script(base, row["code"])
+    return {"id": setup_id, "script": script, "ttl_seconds": CLOUD_SETUP_TTL, "expires_at": row["expires_at"]}
+
+
+@app.get("/v1/enroll/cloud", dependencies=[Depends(admin_auth)])
+async def cloud_setup_pending():
+    return {"pending": db.all("""SELECT cloud_setup AS id, created_at, expires_at FROM enroll_codes
+                                 WHERE cloud_setup IS NOT NULL AND used_at IS NULL AND expires_at >= ?
+                                 ORDER BY created_at DESC""", now())}
+
+
+@app.delete("/v1/enroll/cloud/{setup_id}", dependencies=[Depends(admin_auth)])
+async def cloud_setup_revoke(setup_id: str):
+    # Race with redemption on the same row. Never revoke an already connected machine.
+    if not db.run("DELETE FROM enroll_codes WHERE cloud_setup=? AND used_at IS NULL", setup_id).rowcount:
+        if db.one("SELECT 1 FROM enroll_codes WHERE cloud_setup=?", setup_id):
+            raise HTTPException(409, {"error_code": "ENROLL_CODE_USED"})
+    return {"state": "revoked"}
+
+
+@app.get("/v1/enroll/cloud/{setup_id}", dependencies=[Depends(admin_auth)])
+async def cloud_setup_status(setup_id: str):
+    row = db.one("""SELECT e.expires_at, e.used_at, w.last_heartbeat_at, w.version, m.num, i.cloud_name
+                    FROM enroll_codes e LEFT JOIN workers w ON w.id=e.used_by
+                    LEFT JOIN machines m ON m.host=w.host LEFT JOIN machine_info i ON i.host=w.host
+                    WHERE e.cloud_setup=?""", setup_id)
+    if not row:
+        return {"state": "revoked"}
+    if not row["used_at"]:
+        return {"state": "expired" if row["expires_at"] < now() else "waiting"}
+    if (row["last_heartbeat_at"] or "") < row["used_at"] or row["version"] == "install-check":
+        return {"state": "starting"}
+    return {"state": "connected", "name": cloud_display_name(row["cloud_name"], row["num"])}
+
+
+def init_cloud_machine(host: str, instance_name: Optional[str]):
+    # Pick the number at redemption under the write lock, even for simultaneous first boots.
+    if not machinemod.is_cloud_host(host) or host_taken(host):
+        raise HTTPException(409, {"error_code": "HOST_TAKEN"})
+    taken = {m["num"] for m in db.all("SELECT num FROM machines WHERE num IS NOT NULL")}
+    num = next((n for n in range(10000) if n not in taken), None)
+    if num is None:
+        raise HTTPException(409, {"error_code": "NUM_TAKEN"})
+    set_machine(host, {"num": num})
+    name = machinemod.clean(instance_name) or ""
+    if re.fullmatch(r"(?:ip[-.][0-9.-]+|i-[a-f0-9]{8,17}|localhost|ubuntu)(?:\..*)?", name, re.I):
+        name = ""
+    db.run("INSERT INTO machine_info(host,cloud_name) VALUES(?,?) ON CONFLICT(host) DO NOTHING", host, name)
 
 
 class EnrollIn(BaseModel):
     code: str
     name: str
     host: str
+    instance_name: Optional[str] = None
 
 
 @app.post("/w/enroll")
@@ -18588,7 +19317,9 @@ async def enroll_redeem(body: EnrollIn):
     wid = f"{host}:{name}"
     if db.one("SELECT 1 FROM removed_workers WHERE worker_id=?", wid) and worker_load(wid):
         raise HTTPException(409, {"error_code": "WORKER_DRAINING"})
-    h, t = code_hash(body.code.strip()), now()
+    code = body.code.strip()
+    h = code_hash(code)
+    t = now()
     with db.conn.transaction():
         if db.one("""SELECT 1 FROM worker_tokens t JOIN worker_meta m USING(worker_id)
                   WHERE t.bound_host=? AND m.host!=? AND t.revoked_at IS NULL""", host, host):
@@ -18596,10 +19327,12 @@ async def enroll_redeem(body: EnrollIn):
         # single UPDATE = atomic check-and-consume: two racing redeems cannot both win
         if db.run("""UPDATE enroll_codes SET used_at=?, used_by=? WHERE code_hash=? AND used_at IS NULL
                      AND expires_at >= ?""", t, wid, h, t).rowcount == 1:
-            ec = db.one("""SELECT num,note,owner_email,owner_member_id,own_terminal FROM enroll_codes
+            ec = db.one("""SELECT num,note,owner_email,owner_member_id,own_terminal,cloud_setup FROM enroll_codes
                            WHERE code_hash=?""", h)
             audit_events.identify(dict(via="worker", role="worker", worker_id=wid))
             own_terminal.redeem(sys.modules[__name__], ec, host, wid)
+            if ec["cloud_setup"]:
+                init_cloud_machine(host, body.instance_name)
             db.run("DELETE FROM removed_workers WHERE worker_id=?", wid)
             if pool_policy(host)["state"] == "removed":
                 record_pool(host, "public", [], "重新添加 " + wid)
@@ -18622,6 +19355,7 @@ async def enroll_redeem(body: EnrollIn):
                 "" if ec["owner_email"] else None)
             db.run("""INSERT INTO worker_tokens(token_hash, worker_id, created_at, owner_email, owner_member_id,bound_host)
                       VALUES(?,?,?,?,?,?)""", token_hash(token), wid, t, ec["owner_email"], ec_member, host)
+            cloud_hosts.redeemed(db, h, wid, token_hash(token))
             if ec["owner_email"]:
                 # An explicit one-time enrollment binds the named machine to this member instance
                 # (including re-authorizing a same-email member after removal and re-add); it never
@@ -19018,6 +19752,7 @@ class HeartbeatIn(WorkerIn, CodeReport):
     space: Optional[dict] = None     # where the machine's space goes, at most hourly
     ssh_key: Optional[dict] = None        # as in RegisterIn
     capabilities: Optional[dict] = None   # as in RegisterIn
+    desktop: Any = None                  # optional cloud desktop progress; no credentials
     rustdesk: Any = None                  # {installed, id | error_code}; anything else is dropped
     lease_state: Any = None               # LEASE-DIAG: optional {limit, running, waiting, phase}; strictly cleaned
     self_stats: Any = Field(None, alias="self")   # {rss_mb, fds, sockets, close_wait, tasks, threads, age_s}
@@ -19043,8 +19778,10 @@ async def retry_busy(write, task_id: Optional[str] = None, owner: Optional[Worke
 
 
 @app.post("/w/heartbeat", dependencies=[Depends(worker_auth)])
-async def heartbeat(body: HeartbeatIn):
+async def heartbeat(body: HeartbeatIn, request: Request = None):
     reply = await uplink.heartbeat(sys.modules[__name__], body)
+    if body.cleanup and not (body.beat or body.draining):
+        cloud_hosts.cleanup_result(db, body.worker_id, body.cleanup, _req_enrollment(request))
     if body.cleanup_items and not (body.beat or body.draining):
         try:
             ack = await asyncio.to_thread(cleanup_audit.receive, sys.modules[__name__], body.worker_id, body.cleanup_items)
@@ -19113,7 +19850,7 @@ def _heartbeat(body: HeartbeatIn) -> dict:
     if type(count) is int and 0 <= count < 2**31 and count != w.get("network_rebuilds"):
         db.run("UPDATE workers SET network_rebuilds=? WHERE id=?", count, body.worker_id)
     # A late heartbeat from a replaced process must never add a registration capability.
-    if body.features is not None and (lost := {key for key in ("branch_repair", SNAPSHOT_FEATURE, workspaces.FEATURE, *CHECKOUT_FIELDS)
+    if body.features is not None and (lost := {key for key in (trial_isolation.FEATURE, "branch_repair", SNAPSHOT_FEATURE, workspaces.FEATURE, *CHECKOUT_FIELDS)
                                               if key not in body.features and has_feature(w, key)}):
         features = set(_json_list(w.get("features"))) - lost
         db.run("UPDATE workers SET features=? WHERE id=? AND features IS ?",
@@ -19130,7 +19867,7 @@ def _heartbeat(body: HeartbeatIn) -> dict:
         apply_usage_report(w["host"], body.usage, w["id"])
     if {"code_sha", "release_version"} & body.model_fields_set:
         note_code_report(body.worker_id, body)
-    if body.usage:   # after the version, so a result is counted for the version it came with
+    if body.usage or (body.release_version and body.release_version != w["release_version"]):
         upgrade_alert.observe(sys.modules[__name__], w["id"], body.usage)
     if body.machine:   # a worker from before it says nothing: the machine keeps its host name
         note_machine(w["host"], body.machine)
@@ -19140,6 +19877,12 @@ def _heartbeat(body: HeartbeatIn) -> dict:
     recovery_review.sync(db, w["host"], pending, body.machine, sys.modules[__name__])
     note_space(w["host"], body.space)
     onboard_note(body.worker_id, body.ssh_key, body.capabilities)
+    desktop_reply = {}
+    if body.desktop is not None:
+        try:
+            desktop_reply = cloud_desktop.heartbeat(sys.modules[__name__], w, body.desktop)
+        except Exception as exc:
+            print(f"desktop report error: {type(exc).__name__}", flush=True)
     try:   # loosely coupled: a bad report never fails the heartbeat
         note_rustdesk(body.worker_id, body.rustdesk)
     except Exception as e:
@@ -19153,13 +19896,14 @@ def _heartbeat(body: HeartbeatIn) -> dict:
     if back_online or w["slow"] or pause_changed:
         db.conn.after_commit(db.pages.clear)
     # an earlier change 补充1: the slots the admin set for this machine; a worker that knows them runs that many at once
-    return {"ok": True, **renewed, **task_deletion.offer(db, body.worker_id, now()), **uplink.reply(body.worker_id), **upgrade_reply(w), **slot_reply(w),
+    return {"ok": True, **desktop_reply, **renewed, **task_deletion.offer(db, body.worker_id, now()), **uplink.reply(body.worker_id), **upgrade_reply(w), **slot_reply(w),
             **({"live_tasks": db.live.watched(body.worker_id, now())} if has_feature(w, live.FEATURE) else {}),
             **(cloud_space.feature_state(db) if has_feature(w, cloud_space.FEATURE) else {}),
             "lease_probe": lease_paused(w["host"]), **cleanup_command(w["host"]),
             **deletion_command(w["host"], body.cleanup, w["id"]), **onboard_reply(body.worker_id),
             **dedicated.heartbeat(db, w["host"], w["id"], body.dedicated, disk_limit, clean_deep,
                                   ADMIN_SUBMITTER, now),
+            **upgrade_alert.recheck(sys.modules[__name__], w["id"]),
             **account_checks.offer(sys.modules[__name__], w, body), **gemini_site.reply(sys.modules[__name__], w)}
 
 
@@ -19211,6 +19955,7 @@ def drop_worker(worker_id: str, reason: str, keep_row: bool = False) -> dict:
     """Unfinished tasks back to the queue, sessions dropped (pinned to it); worker row deleted
     unless keep_row (a revoked worker stays listed as 已吊销 until removed)."""
     db.live.revoke(worker_id)
+    db.run("DELETE FROM cloud_desktops WHERE worker_id=?", worker_id)
     tasks = requeue_worker_tasks(worker_id, reason)
     sessions = db.run("DELETE FROM sessions WHERE worker_id=?", worker_id).rowcount
     if not keep_row:
@@ -19411,18 +20156,43 @@ def policy_reason(task, item, workers):
     return "、".join(sorted(reasons)) or "无可用执行器"
 
 
-def policy_trace(task, workers, selected=None):
+def full_subscription_reasons(task, chosen, st):
+    """Earlier subscriptions blocked by a host limit, including hosts between lease requests."""
+    if (not chosen.rank or source_policy.is_api(chosen.source) or resource_class_of(task) != "heavy"
+            or task.get("pin_worker") or task.get("policy_overridden") or st.plan(task).mode != "order"):
+        return {}
+    plan = st.plan(task)
+    st.compare = True
+    reasons = {}
+    for w, adapter in st.subscriptions():
+        rank = st.rank(plan, "sub:" + adapter)
+        host = w["host"]
+        if (rank is None or rank >= chosen.rank or adapter in reasons or w["status"] == "offline"
+                or candidate_class(task, host)[0] != "heavy" or not host_heavy_full(host)
+                or not _eligible(dict(task, _place=adapter), w, ignore_heavy_limit=True)):
+            continue
+        label = host_spread.label(machine_row(host)["num"])
+        reasons[adapter] = f"{label} 高负载任务已满 {host_heavy_running(host)}/{host_heavy_limit(host)}"
+    return reasons
+
+
+def policy_trace(task, workers, selected=None, heavy_reasons=None):
+    def reason(item):
+        if heavy_reasons and item["account_type"] == "subscription" and item["adapter"] in heavy_reasons:
+            return heavy_reasons[item["adapter"]]
+        return policy_reason(task, item, workers)
+
     attempts = []
     if source_policy.explicit(task):
         for item in source_policy.ahead(task, selected):
-            why = item.pop("reason") or policy_reason(task, item | {"enabled": True}, workers)
+            why = item.pop("reason") or reason(item | {"enabled": True})
             attempts.append(dict(item, reason=why))
         return json.dumps(attempts + ([dict(selected, reason=None)] if selected else []), ensure_ascii=False)
     for item in _json_list(task["policy_items"]):
         pair = {k: item[k] for k in ("adapter", "account_type")}
         if selected and all(selected[k] == v for k, v in pair.items()):
             break
-        attempts.append(dict(pair, reason=policy_reason(task, item, workers)))
+        attempts.append(dict(pair, reason=reason(item)))
     if selected:
         attempts.append(dict(selected, reason=None))
     return json.dumps(attempts, ensure_ascii=False)
@@ -19619,7 +20389,8 @@ def wb_admission(task: dict, w: dict) -> Optional[str]:
 
 
 def _offer_key(w):
-    return w["id"], w.get("_gateway_poll", True), frozenset(w.get("_exclude_adapters", ()))
+    return (w["id"], w.get("_gateway_poll", True), frozenset(w.get("_exclude_adapters", ())),
+            account_checks.cloud_poll(w))
 
 
 def eligible(task: dict, w: dict) -> bool:
@@ -19638,7 +20409,7 @@ def eligible(task: dict, w: dict) -> bool:
     return st.admission[key]
 
 
-def _eligible(task, w):
+def _eligible(task, w, *, ignore_heavy_limit=False):
     # 2026-12-17 Maintainer: a disk warning never stops a machine taking orders; the submitter owns the outcome. Memory
     # (维护者 2026-12-22: 内存不够时先不接新单) is checked by the callers through mem_ok (MEM-ROOM), not here.
     if "_own_host" in task and task["_own_host"] != w["host"]:
@@ -19646,6 +20417,8 @@ def _eligible(task, w):
     if (task.get("kind") == "run" and task.get("status") == "queued" and "_own_host" not in task
             and own_dispatch.active(db)):
         task = continuation.project(sys.modules[__name__], task, w)
+    if task.get("_move_from") == w["host"]:
+        return False  # a second worker on the same machine cannot help a slow checkout
     if task.get("internal_job") and not has_feature(w, merge_execution.FEATURE):
         return False
     if "_own_host" not in task and task.get("internal_job") in ("merge", "merge_release") and merge_execution.excluded(task, w):
@@ -19661,7 +20434,7 @@ def _eligible(task, w):
     if not task_models.worker_ok(sys.modules[__name__], task, w):
         return False   # an older worker would run its default model instead
     # a machine at its heavy limit skips heavy orders (and keeps taking light ones)
-    if candidate_class(task, w["host"])[0] == "heavy" and host_heavy_full(w["host"]):
+    if not ignore_heavy_limit and candidate_class(task, w["host"])[0] == "heavy" and host_heavy_full(w["host"]):
         return False
     if task.get("pin_worker") and task["pin_worker"] != w["id"]:
         return False  # sent to one worker (/admin 发给谁): nobody else takes it
@@ -19754,13 +20527,17 @@ def affinity_hosts(t: dict) -> list[str]:
 # preference only: never a reason to refuse an order, never across tiers, never for pinned / session /
 # continuation orders; AGENT_RUNTIME_SPREAD_WAIT_SECONDS=0 turns it off.
 
-def spread_host(host: str, cache: dict) -> dict:
+def spread_host(host: str, cache: dict, *, heavy=False) -> dict:
     """One host-wide reading per candidate pass, including preparing tasks."""
     if host not in cache:
         running = sum(host_running(host).values())
         cache[host] = {"host": host, "num": machine_row(host)["num"], "running": running,
                        **host_spread.load(db, host, running, now(-86400))}
-    return cache[host]
+    view = cache[host]
+    if heavy:
+        n = host_heavy_running(host)
+        return dict(view, heavy_running=n, score=(n, *view["score"]))
+    return view
 
 
 def lease_inventory():
@@ -19794,7 +20571,7 @@ def spread_rivals(t: dict, w: dict, adapter: str, avoid_host, avoid, cache: dict
             continue
         other = pick_adapter(t, o, session)
         if other == adapter and route_pair(t, o, other)["account_type"] == pair:
-            out[o["host"]] = spread_host(o["host"], cache)
+            out[o["host"]] = spread_host(o["host"], cache, heavy=resource_class_of(t) == "heavy")
     return list(out.values())
 
 
@@ -19840,7 +20617,7 @@ def queued_batches(order, bodies=None):
     # continuation projection, or reuse this read across the claim boundary.
     for start in (0, *range(1, len(order), 100)):
         page = order[:1] if not start else order[start:start + 100]
-        ids = [r["id"] for r in page if bodies is None or r["id"] not in bodies]
+        ids = [r["id"] for r in page if "_move" not in r and (bodies is None or r["id"] not in bodies)]
         batch = {}
         if len(ids) == 1:
             batch[ids[0]] = db.one("""SELECT *, id IN local_snapshot_tasks AS local_snapshot
@@ -19855,7 +20632,7 @@ def queued_batches(order, bodies=None):
                 if len(bodies) == 101:
                     break
         for row in page:
-            t = batch.get(row["id"]) or (bodies and bodies.get(row["id"]))
+            t = row.get("_move") or batch.get(row["id"]) or (bodies and bodies.get(row["id"]))
             if t:
                 yield t.copy() if bodies is not None else t
 
@@ -19892,8 +20669,13 @@ def full_projects():
 
 
 def runnable_queue(queue, blocked=None):
-    """Discard only hard merge waits. Keep the original order, including ties."""
-    ids = [t["id"] for t in queue if t["internal_job"] == "merge"]
+    """Filter hard waits before project floors. Keep the original order, including ties."""
+    if db.quota_enabled and (held := member_quota.waiting_ids(db, queue)):
+        if blocked is not None:
+            blocked.extend((tid, None) for tid in held)
+        queue = [t for t in queue if t["id"] not in held]
+    # A transfer already owns the repository turn. Revalidate it at claim time.
+    ids = [t["id"] for t in queue if t["internal_job"] == "merge" and "_move" not in t]
     if not ids:
         return queue, None
     waiting, expiry = merge_auto.waiting_jobs(ids)
@@ -19913,6 +20695,8 @@ def select_poll(ready, held, misses):
         return None, None, blocked, None
     lease_pins.expire(site)
     queue = lease_queue()
+    if any(p.worker["_internal_poll"] for p in ready) and not own_dispatch.active(db):
+        queue = merge_retry.candidates(queue, merge_retry.slow())
     if held:
         queue = [t for t in queue if t["id"] not in held]
     # A reconnect with the same request capabilities is not an admission
@@ -20004,7 +20788,8 @@ def lease_candidates(w: dict, search=None):
     adapters = [a for a in adapters_of(w) if a not in w.get("_exclude_adapters", ())]
     exclusive = own_dispatch.active(db)
     if search is None:
-        if not exclusive and not lease_pins.has_candidate(sys.modules[__name__], w["id"], adapters):
+        moves = merge_retry.slow() if not exclusive and poll.get("_internal_poll") else []
+        if not exclusive and not lease_pins.has_candidate(sys.modules[__name__], w["id"], adapters) and not moves:
             return None
         source_policy.state().compare = any(wid != w["id"] and n for wid, n in polling.copy().items())
     # A paused machine (repeated lease expiry) takes no pool work, but work pinned to it still
@@ -20023,7 +20808,7 @@ def lease_candidates(w: dict, search=None):
     public = policy["state"] == "public"
     # Work-conserving priorities. Keep borrowers in this scan even if every task
     # ahead is blocked by a different executor, binding or missing input.
-    rows = search["rows"] if search else runnable_queue(lease_queue())[0]
+    rows = search["rows"] if search else runnable_queue(merge_retry.candidates(lease_queue(), moves))[0]
     cutoff = now(-PREFER_WINDOW_SECONDS)
     family = os_family(w.get("machine_os"))
     queued = [t for t in rows if (not exclusive or t.get("_own_host") == w["host"])
@@ -20073,9 +20858,7 @@ def lease_candidates(w: dict, search=None):
 
     def load_of(x):
         n = worker_load(x["id"])
-        return (spread_host(x["host"], spread_cache)["score"], n) if spread_on else n
-
-    mine = load_of(w) if pollers else None
+        return (spread_host(x["host"], spread_cache, heavy=balance_heavy)["score"], n) if spread_on else n
 
     def yield_once(options, better):
         for other in options:
@@ -20154,7 +20937,10 @@ def lease_candidates(w: dict, search=None):
         need = prep_disk.estimate(site, t) if pollers else None
         short = prep_disk.short(site, w["host"], need)
         disk = merge_batch.disk_rank(t, w["host"])
-        tight = disk < merge_batch.DISK_ROOM_MB
+        spread_merge = spread_on and t.get("internal_job") in source_policy.MERGE_WORK and merge_batch.by_system(t)
+        # A spare-disk tie-break must not renew a load preference after the
+        # worker has already yielded once to an unresponsive poll.
+        tight = not spread_merge and disk < merge_batch.DISK_ROOM_MB
         others = [candidate for o in pollers if (compare or short or tight) and offers[o["id"]] and mem_ok(o, t)
                   and (candidate := other_offer(o))]
         if t.get("branch_repair") or checkout_features(t):
@@ -20188,8 +20974,9 @@ def lease_candidates(w: dict, search=None):
                     others, lambda o: o["host"] != avoid_host and eligible(t, o)):
                 continue
             others = [o for o in others if o["host"] != avoid_host]
-        # The system's own merges go to the machine with more free disk. Never back to one with less for load or cache.
-        if others and merge_batch.by_system(t):
+        # For pool merges, compare subscriptions and host load before spare disk. The minimum
+        # space and room for the actual checkout are still checked above.
+        if others and not spread_merge and merge_batch.by_system(t):
             if tight and eligible(t, w) and yield_once(
                     [o for o in others if merge_batch.disk_rank(t, o["host"]) > disk], lambda o: eligible(t, o)):
                 continue
@@ -20203,6 +20990,8 @@ def lease_candidates(w: dict, search=None):
                     db.run("UPDATE tasks SET policy_attempts=?, policy_selected=NULL WHERE id=? AND status='queued'",
                            attempts, t["id"])
             continue
+        balance_heavy = spread_on and resource_class_of(t) == "heavy"
+        mine = load_of(w) if others else None
         # a project's task without a session takes an idle session of that project on this worker
         bind = (project_candidates(t, w) or [None])[0] if project_auto(t) else None
         # Only to a machine that could take it right now (eligible: heavy limit, capabilities, repo/pool access,
@@ -20258,6 +21047,12 @@ def lease_candidates(w: dict, search=None):
                 other_rank = policy_rank(t, o, other)
                 if other_rank is None or rank is None:
                     return False
+                if spread_merge and other_rank == rank and free_choice:
+                    # A quota/rotation preference must not hide a less busy host of this subscription.
+                    if load_of(o) != mine:
+                        return load_of(o) < mine
+                    if (other_disk := merge_batch.disk_rank(t, o["host"])) != disk:
+                        return other_disk > disk
                 # at the same policy rank, an equally loaded machine with a warm cache wins the tie
                 warm = o["host"] in preferred_hosts and load_of(o) <= mine
                 can_choose = free_choice or (bind and sessions and spread_on)
@@ -20322,7 +21117,7 @@ def lease_candidates(w: dict, search=None):
             # The preference has already been offered to live polls. Heartbeat-only
             # rivals can explain the choice but cannot reserve an order.
             if others or len(queued) == 1:
-                verdict, note = host_spread.decide(spread_host(w["host"], spread_cache),
+                verdict, note = host_spread.decide(spread_host(w["host"], spread_cache, heavy=balance_heavy),
                                                    spread_rivals(t, w, adapter, avoid_host, avoid, spread_cache),
                                                    None, 0)
                 if verdict == "take":
@@ -20398,13 +21193,20 @@ def _try_lease(w: dict) -> Optional[dict]:
             continue   # its conversation is on the machine it just ran on: that one gets a moment to take it back
         # the adapter actually used is written back (tasks.adapter); the worker gets it in the lease
         sources = source_policy.state()
+        fallback_note = None
         chosen = source_policy.choose(t, w, adapter)
         selected = route_pair(t, w, adapter)
         # Only eligible offers can win. The trace should still explain why
         # an open request in an earlier tier was excluded (e.g. build disk).
         if ranked and pollers:
             sources.compare = True
-        attempts = policy_trace(t, [w, *pollers], selected) if ranked else json.dumps([dict(selected, reason=None)])
+        full = full_subscription_reasons(t, chosen, sources) if ranked and not bind else {}
+        attempts = policy_trace(t, [w, *pollers], selected, full) if ranked else json.dumps([dict(selected, reason=None)])
+        if full:
+            why = "、".join(dict.fromkeys(full.values()))
+            destination_label = host_spread.label(machine_row(w["host"])["num"])
+            subscription_label = chosen.name.removesuffix("账号")
+            fallback_note = f"{why}，改用 {subscription_label}，{destination_label}"
         with db.conn.transaction(), heavy_poll_scope(fresh=True) as cache:
             # Recheck room, account state and source limits under BEGIN IMMEDIATE. Only the
             # fleet size estimates used to rank idle sources can survive the lock boundary.
@@ -20415,9 +21217,17 @@ def _try_lease(w: dict) -> Optional[dict]:
             if poll.get("_request_id") and db.one(
                     "SELECT 1 FROM lease_replies WHERE worker_id=? AND request_id=?", w["id"], poll["_request_id"]):
                 return None
-            check_execution = getattr(db, "settlement_admission", None) is not None and bool(task_times.claimed(t))
+            check_execution = bool(t.get("_move_from")) or (
+                (getattr(db, "settlement_admission", None) is not None or db.quota_enabled)
+                and bool(task_times.claimed(t)))
             current = get_task(t["id"], check_execution=check_execution)
             executed = current.pop("_executed", False)
+            moving = None
+            if t.get("_move_from"):
+                if executed or not merge_retry.can_move(current, t, w["host"]):
+                    continue
+                moving = current
+                current = merge_retry.preparing(current)
             live = db.one("""SELECT w.*, (SELECT os FROM machine_info WHERE host=w.host) AS machine_os
                              FROM workers w WHERE w.id=?""", w["id"])
             if (current["status"] != "queued" or not live or live["host"] != w["host"]
@@ -20442,6 +21252,8 @@ def _try_lease(w: dict) -> Optional[dict]:
                 continue
             live["_exclude_adapters"] = poll.get("_exclude_adapters", ())
             live["_gateway_poll"] = poll.get("_gateway_poll", True)
+            if "_checkout_poll" in poll:
+                live["_checkout_poll"] = poll["_checkout_poll"]
             if adapter in live["_exclude_adapters"]:
                 continue
             if current.get("allow_dispatch_tools"):
@@ -20475,19 +21287,25 @@ def _try_lease(w: dict) -> Optional[dict]:
             actual = choice["adapter"] if choice else pick_adapter(fresh, live, session_row(fresh))
             if not actual:
                 continue
-                same = source_policy.choose(fresh, live, adapter).source == chosen.source
-                if same and actual != adapter:
-                    continue
-                if not same and (mirror_models.document(db) or mirror_models.rule(db, fresh.get("task_type"))):
-                    continue
-                if not same and not (source_policy.explicit(fresh) and chosen.rank is not None
-                                     and source_policy.feasible(fresh, live, adapter, chosen.source)):
-                    continue
+            same = source_policy.choose(fresh, live, adapter).source == chosen.source
+            if same and actual != adapter:
+                continue
+            if not same and (mirror_models.document(db) or mirror_models.rule(db, fresh.get("task_type"))):
+                continue
+            if not same and not (source_policy.explicit(fresh) and chosen.rank is not None
+                                 and source_policy.feasible(fresh, live, adapter, chosen.source)):
+                continue
             if current.get("subscription_only") and source_policy.is_api(chosen.source):
                 continue
-            if machinemod.is_cloud_host(live["host"]) and not (
-                    chosen.ok and chosen.channel and selected.get("platform") and chosen.rank is not None):
-                continue
+            if machinemod.is_cloud_host(live["host"]):
+                if not chosen.ok:
+                    continue
+                if selected.get("platform"):
+                    if not chosen.channel or chosen.rank is None:
+                        continue
+                elif (chosen.source != "sub:" + adapter or not account_checks.cloud_login(
+                        sys.modules[__name__], live, adapter, sources_now.usage(live["host"], adapter))):
+                    continue
             if selected.get("platform") and "_enrollment" in poll:
                 # An outstanding poll from before re-enrollment cannot obtain a fresh grant.
                 enrollment = poll["_enrollment"]
@@ -20530,6 +21348,10 @@ def _try_lease(w: dict) -> Optional[dict]:
                 handoff = None
             w = live
             # A concurrent retry changes stops, guarded by the UPDATE below.
+            trial = auto_open.trial_task(sys.modules[__name__], current)
+            if trial and (trial_isolation.FEATURE not in poll.get("_checkout_poll", ()) or
+                          auto_open.blocked(sys.modules[__name__], current, w)):
+                continue
             if placement_block(t, w, fresh=True):
                 continue
             # recheck the heavy limit under the write lock (two pollers at once cannot exceed it).
@@ -20569,16 +21391,24 @@ def _try_lease(w: dict) -> Optional[dict]:
             # including forwarded additions, before consuming any merge grant or source share.
             if not executed and settlement_admission.balance_reason(db):
                 continue
+            if (not executed and db.quota_enabled and not current.get("internal_job")
+                    and member_quota.blocked(db, current.get("submitter_member_id"))):
+                continue
             if preflight.skip_chat_channel(sys.modules[__name__], current, live, adapter, chosen, sources_now):
                 continue
             codex_defaults = codex_defaults_enabled(poll, adapter)
             accepted_at = now()
             bound = ("沿用原会话的执行器" if bind or session_row(current) else
                      "指定了执行器" if current.get("policy_overridden") else None)
-            source_why = source_policy.reason_of(
+            source_why = (fallback_note if not sources_now.mirror else None) or source_policy.reason_of(
                 fresh, chosen, sources_now, () if bound else source_policy.skipped(fresh, live, chosen, sources_now),
                 bound)
-            cur = db.run(f"""UPDATE tasks SET {task_times.RESET}, status='leased', resource_class=?, resource_class_from=?,
+            # Until every admission check passes the first machine still owns the job.
+            if moving:
+                t = current = merge_retry.move(moving, w["id"])
+                stops = _json_list(t["stops"])
+            cur = db.run(f"""UPDATE tasks SET {task_times.RESET}, status='leased', merge_preparing=NULL,
+                            resource_class=?, resource_class_from=?,
                             codex_defaults_v1=COALESCE(codex_defaults_v1, ?), exec_model_v1=?,
                             worker_id=?, worker_host=?, lease_expires_at=?, adapter=?,
                             policy_attempts=?, policy_selected=?, source_id=?, source_name=?, source_why=?,
@@ -20589,6 +21419,8 @@ def _try_lease(w: dict) -> Optional[dict]:
                          w["id"], w["host"], now(LEASE_SECONDS), adapter, attempts, json.dumps(selected),
                          chosen.source, chosen.name, source_why, accepted_at, accepted_at, accepted_at, t["id"], t["stops"])
             if cur.rowcount != 1:
+                if moving:
+                    raise RuntimeError("merge transfer lost the lease under the writer lock")
                 continue
             if "_own_host" in fresh:
                 db.run("DELETE FROM own_offline_wait WHERE task_id=? AND notified=0", t["id"])
@@ -20606,7 +21438,9 @@ def _try_lease(w: dict) -> Optional[dict]:
             if spread_on:
                 host_spread.release(t["id"])
                 host_spread.claimed(db, t["id"])
-                host_spread.record(db, t["id"], spread_note, now())
+            if spread_on or fallback_note:
+                note = "。".join(filter(None, (fallback_note, spread_note)))
+                host_spread.record(db, t["id"], note, now())
             if bind:   # from here on it is a step of that session (and stays one if it has to run again)
                 db.run("UPDATE tasks SET session_key=?, psession=? WHERE id=?", ps_key(bind["project"], bind["name"]),
                        bind["name"], t["id"])
@@ -20650,6 +21484,9 @@ def _try_lease(w: dict) -> Optional[dict]:
                 returning = model_gateway.returning(db, w, t, adapter)
                 db.run("DELETE FROM gateway_resume WHERE task_id=?", t["id"])
             event_id = db.event(t["id"], "leased", lease)
+            if contract and poll.get("_merge_start") and has_feature(w, merge_retry.START):
+                db.run("UPDATE tasks SET merge_preparing=? WHERE id=?", event_id, t["id"])
+                contract[merge_retry.START] = event_id
             source_policy.bind_lease(db, t["id"], event_id)
             if t.get("pin_original") and t.get("pin_release_note") and not t.get("pin_worker"):
                 taken = f"{t['pin_release_note']}，已由 {machine_label(w['id'])} 接收"
@@ -20879,7 +21716,9 @@ def _try_lease(w: dict) -> Optional[dict]:
                                               "checkout": pin["checkout"]}
             proj = db.one("SELECT trusted FROM projects WHERE name=?", task_project(t))
             # Protected jobs, local snapshots among them, stay sandboxed even on trusted hosts and projects.
-            out["trusted"] = (not isolation.protected_job(t) and bool(proj and proj["trusted"])
+            if trial:
+                out[trial_isolation.FEATURE] = True
+            out["trusted"] = (not trial and not isolation.protected_job(t) and bool(proj and proj["trusted"])
                               and trust_host(w["host"]))
             mode = "internal" if out["trusted"] and w.get("trust_mode") == "internal" else "sandbox"
             receipts.started(db, t, now(), worker_labels().get(w["id"]), mode)
@@ -20932,6 +21771,18 @@ def _try_lease(w: dict) -> Optional[dict]:
                     if saved_id:
                         out["native_session_id"] = saved_id["native"]
                 db.run("DELETE FROM own_resume WHERE task_id=?", t["id"])
+            if trial:
+                # A named project session can normally reuse another member's directory.
+                # Keep a private namespace even when a project has multiple dispatchers.
+                owner = t.get("submitter_member_id") or own_dispatch.member(db, t)
+                scope = t.get("psession") or (t["session_key"] if not out.get("work_subdir") else None)
+                directory = t["id"]
+                if shared_directory and db.one("SELECT 1 FROM tasks WHERE id=? AND submitter_member_id=?",
+                                               shared_directory, owner):
+                    directory = shared_directory
+                elif scope and not t.get("branch_repair"):
+                    directory = "trial_" + hashlib.sha256(f"{owner}:{scope}".encode()).hexdigest()[:32]
+                out["work_subdir"] = f"projects/{task_project(t)}/{directory}"
             if (poll.get("_request_id") or poll.get("_completion_replay")) and has_feature(w, "output_recovery"):
                 output_recovery.offer(sys.modules[__name__], out, w, poll["_enrollment"])
             if poll.get("_completion_replay") and not t.get("ide_live"):
@@ -21058,7 +21909,8 @@ async def lease(body: LeaseIn, request: Request, wait: int = LEASE_POLL_SECONDS)
     registered = require_worker(body.worker_id)
     features = getattr(body, "features", None) or ()
     supported = _json_list(registered.get("features")) if features else ()
-    checkout_poll = {key for key in (*CHECKOUT_FIELDS, ide_live.FEATURE, "branch_repair", dispatch_tools.FEATURE, dispatch_tools.CONTROLLER)
+    checkout_poll = {key for key in (*CHECKOUT_FIELDS, trial_isolation.FEATURE, ide_live.FEATURE, "branch_repair", dispatch_tools.FEATURE,
+                                     dispatch_tools.CONTROLLER, machinemod.CLOUD_SUBSCRIPTIONS)
                      if key in features and key in supported}
     if (SNAPSHOT_FEATURE in features and "attachments" in features
             and SNAPSHOT_FEATURE in supported and "attachments" in supported):
@@ -21090,6 +21942,8 @@ async def lease(body: LeaseIn, request: Request, wait: int = LEASE_POLL_SECONDS)
             w = require_worker(body.worker_id)
             if worker_token_kind(w["id"]) == "revoked":  # revoked while this poll was open
                 return {"task": None}
+            if cloud_hosts.draining(db, w["id"]):
+                return {"task": None}
             if w["status"] == "offline":  # a poll left over from before /w/offline: no task, no heartbeat
                 return {"task": None}
             # An authenticated poll refreshes liveness. Admission must see the
@@ -21118,13 +21972,22 @@ async def lease(body: LeaseIn, request: Request, wait: int = LEASE_POLL_SECONDS)
                                              workspace_capable=workspaces.FEATURE in checkout_poll
                                              and workspaces.serves(w, sys.modules[__name__]),
                                              live_capable=ide_live.FEATURE in checkout_poll and has_feature(w, ide_live.FEATURE),
-                                             snapshot_capable=can_replay_snapshot)
+                                             merge_start=merge_retry.START in features,
+                                             snapshot_capable=can_replay_snapshot,
+                                             trial_capable=trial_isolation.FEATURE in checkout_poll
+                                             and has_feature(w, trial_isolation.FEATURE),
+                                             gateway_capable=model_gateway.FEATURE in features
+                                             and has_feature(w, model_gateway.FEATURE),
+                                             local_capable=not machinemod.is_cloud_host(w["host"]) or (
+                                                 machinemod.CLOUD_SUBSCRIPTIONS in checkout_poll
+                                                 and has_feature(w, machinemod.CLOUD_SUBSCRIPTIONS)))
                 if replay is not None:
                     return replay
             w["_codex_defaults_v1"] = "codex_defaults_v1" in features
             w["_exec_model_v1"] = exec_model_report.FEATURE in features
             w["_snapshot_poll"] = work_snapshot.FEATURE in features
             w["_internal_poll"] = merge_execution.FEATURE in features
+            w["_merge_start"] = merge_retry.START in features
             w["_gateway_poll"] = model_gateway.FEATURE in features
             w["_checkout_poll"] = checkout_poll
             w["_repair_poll"] = repair_poll and has_feature(w, "branch_repair")
@@ -21276,7 +22139,8 @@ def dispatch_token(task_id: str, body: DispatchGrant):
 
 
 class MergeGrant(WorkerIn):
-    action: Literal["push", "release", "stage"]
+    action: Literal["push", "release", "stage", "start"]
+    lease: Optional[StrictInt] = None
     sha: str
     replaces: Optional[str] = None      # push: the commit granted before, whose push main's move prevented
     stage: Literal["merging", "conflict"] = "merging"
@@ -21306,8 +22170,12 @@ def merge_checks(task_id: str, body: MergeChecks):
 def grant_merge(task_id: str, body: MergeGrant):
     with db.conn.transaction():
         t = merge_lease(task_id, body)
+        if body.action == "start":
+            return merge_retry.start(t, body.lease)
         if body.action == "stage":
             return merge_execution.report_stage(t, body.stage, body.round)
+        if t.get("merge_preparing"):
+            raise HTTPException(409, {"error_code": "INVALID_MERGE_LEASE"})
         if body.jobs:
             return merge_batch.authorize(t, body.action, body.sha, body.replaces, body.jobs)
         return merge_execution.authorize(t, body.action, body.sha, body.replaces)
@@ -22035,6 +22903,10 @@ def _complete(task_id: str, body: CompleteIn, principal=None):
             status = "failed"
             body.error_code, body.error_msg = failure
     if status == "failed":
+        if body.error_code == trial_isolation.UNAVAILABLE and auto_open.trial_task(sys.modules[__name__], t):
+            body.error_msg = trial_isolation.MESSAGE
+            if preflight.unstarted(sys.modules[__name__], t, body):
+                return redispatch(t, trial_isolation.UNAVAILABLE, trial_isolation.MESSAGE, host=t["worker_host"])
         if body.error_code == command_tools.CODE:
             body.error_msg = command_tools.MESSAGE
             if retried := preflight.retry(sys.modules[__name__], t, body):
@@ -22304,6 +23176,7 @@ def _complete(task_id: str, body: CompleteIn, principal=None):
             before_view = usage_view(before) if before else {}
             db.run("UPDATE adapter_usage SET task_ok_at=?, task_ok_leased_at=?, provider_count=0 WHERE host=? AND adapter=?",
                    now(), t["leased_at"], w["host"], t["adapter"])
+            upgrade_alert.observe(sys.modules[__name__], body.worker_id, None, succeeded=t["adapter"])
             after = db.one("SELECT * FROM adapter_usage WHERE host=? AND adapter=?", w["host"], t["adapter"])
             after_blocked = bool(usage_view(after).get("blocked")) if after else True
             mark = "unblocked:" + w["host"] + ":" + t["adapter"]
@@ -22480,6 +23353,7 @@ compat_api.mount(sys.modules[__name__])
 site_plan.mount(sys.modules[__name__])
 self_host_ui.mount(sys.modules[__name__])
 own_terminal.mount(sys.modules[__name__])
+cloud_hosts.mount(sys.modules[__name__])
 merge_queue.mount(sys.modules[__name__])   # 待合并 / 项目负责人 routes
 project_approvals.mount(sys.modules[__name__])
 automations.mount(sys.modules[__name__])

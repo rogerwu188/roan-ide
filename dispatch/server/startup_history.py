@@ -4,7 +4,7 @@ import sqlite3
 import threading
 import time
 
-from server import personal_inbox, token_usage, usage_maintenance
+from server import background, personal_inbox, token_usage, usage_maintenance
 
 TOTALS = "startup_usage_v1"
 QUOTA = "startup_quota_v1"
@@ -210,6 +210,7 @@ def run(conn, stop, parse, now, *, log=False, staff_map=None):
 
 def start(path, stop, parse, now, staff_map=None):
     def worker():
+        background.lower_priority()
         while not stop.is_set():
             try:
                 with usage_maintenance.connection(path) as conn:

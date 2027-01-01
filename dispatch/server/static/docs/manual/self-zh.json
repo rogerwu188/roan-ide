@@ -74,7 +74,7 @@
    "lang": "zh",
    "toc": "数据安全与导出",
    "lead": "平台在企业站点没有账号。由企业服务器主动连接平台，无需为平台开放远程管理端口。",
-   "html": "<figure class=\"deployShot\"><img src=\"img/self-zh-reports.webp\" alt=\"按分钟汇总的发送记录\"><figcaption>按分钟汇总的发送记录</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>核对企业数据</strong><p>站点数据保存在企业自己的服务器。在「设置」打开「数据与控制」，核对数据库和附件位置。选用企业 S3 的文件保存在所选桶中。</p></div></li><li><div><strong>核对发送记录</strong><p>发送给平台的只有运营数据：用量、对账凭证、余额与套餐查询、在线台数、版本号、站点域名和品牌名称，以及激活校验和更新检查。任务内容、对话、代码、文件和成员名单不发送给平台。</p></div></li><li><div><strong>展开与导出</strong><p>按分钟和类别合并。展开查看发送字段，导出保留中文名称和内部名称。凭据和计费证明不展示。重启清空记录。使用外部模型时，另行核对服务商的数据处理方式。</p></div></li><li><div><strong>断开和重连</strong><p>自上次成功连接起满 24 小时暂停接收新任务，运行中任务继续。重连后恢复并补发凭证。</p></div></li><li><div><strong>到期或暂停后导出</strong><p>暂停后仍可登录查看。在服务器执行 <code>sudo roan-self export</code> 会短暂停站。请加密保管导出的归档。</p></div></li></ol>",
+   "html": "<figure class=\"deployShot\"><img src=\"img/self-zh-reports.webp\" alt=\"按分钟汇总的发送记录\"><figcaption>按分钟汇总的发送记录</figcaption></figure><ol class=\"deploySteps\"><li><div><strong>核对企业数据</strong><p>站点数据保存在企业自己的服务器。在「设置」打开「数据与控制」，核对数据库和附件位置。选用企业 S3 的文件保存在所选桶中。</p></div></li><li><div><strong>核对发送记录</strong><p>发送给平台的只有运营数据：用量、对账凭证、余额与套餐查询、在线台数、版本号、站点域名和品牌名称，以及激活校验和更新检查。任务内容、对话、代码、文件和成员名单不发送给平台。为了让 IDE 按邮箱找到所属站点，站点会发送成员邮箱的加密摘要，不发送邮箱原文。</p></div></li><li><div><strong>展开与导出</strong><p>按分钟和类别合并。展开查看发送字段，导出保留中文名称和内部名称。凭据和计费证明不展示。重启清空记录。使用外部模型时，另行核对服务商的数据处理方式。</p></div></li><li><div><strong>断开和重连</strong><p>自上次成功连接起满 24 小时暂停接收新任务，运行中任务继续。重连后恢复并补发凭证。</p></div></li><li><div><strong>到期或暂停后导出</strong><p>暂停后仍可登录查看。在服务器执行 <code>sudo roan-self export</code> 会短暂停站。请加密保管导出的归档。</p></div></li></ol>",
    "links": [],
    "note": "",
    "audience": "admin"

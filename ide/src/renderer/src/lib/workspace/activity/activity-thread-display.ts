@@ -12,6 +12,7 @@ import {
   orchestrationLabelsMatchLiveDispatch
 } from '../../../../../shared/agent-status/presentation/agent-row-primary-text'
 import { formatAgentToolPreview } from '../../../../../shared/agent-status/presentation/agent-row-tool-preview'
+import { chatVerdictText } from '@/components/roan/chat-verdict'
 import { agentVerdictStatusLine } from '../../../../../shared/agent-status/presentation/agent-verdict-status-line'
 
 // Terse follow-ups such as “yes” are valid prompts but poor cross-worktree task labels.
@@ -197,7 +198,7 @@ export function getActivityThreadStatusPreview(
   >,
   agentState?: AgentStatusState | null
 ): string {
-  const verdictLine = agentVerdictStatusLine(entry)
+  const verdictLine = chatVerdictText(entry) ?? agentVerdictStatusLine(entry)
   if (verdictLine) {
     return verdictLine
   }

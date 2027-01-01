@@ -18,6 +18,7 @@ export type ProjectionInput = {
   member: Member
   summary: AgentSessionStatusSummary | null
   observation: 'live' | 'unverifiable'
+  otherSite?: string
   failedAt: number | null
   sleptAt: number | null | undefined
   directory: string | undefined
@@ -55,6 +56,7 @@ export function sameCapturedInput(
     sameSemanticTab(previous.tab, next.tab) &&
     previous.summary === next.summary &&
     previous.observation === next.observation &&
+    previous.otherSite === next.otherSite &&
     previous.failedAt === next.failedAt &&
     previous.sleptAt === next.sleptAt &&
     previous.directory === next.directory
@@ -70,6 +72,7 @@ export function sameStatusInput(
     sameSemanticTab(previous.tab, next.tab) &&
     previous.summary === next.summary &&
     previous.observation === next.observation &&
+    previous.otherSite === next.otherSite &&
     previous.failedAt === next.failedAt
   )
 }

@@ -2,14 +2,17 @@
 import { createInterface } from 'node:readline'
 import { randomUUID } from 'node:crypto'
 import { liveChannel } from './live-channel.ts'
-import { record, type LiveSetup, type Wire } from './live-protocol.ts'
+import { applyLiveCatalog, record, type LiveSetup, type Wire } from './live-protocol.ts'
 import { codexWire } from './codex-wire.ts'
+import { ClaudeLiveReplay } from './claude-live-replay.ts'
 import { claudeWire } from './claude-wire.ts'
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity })
 let channel: ReturnType<typeof liveChannel> | undefined
 let setup: LiveSetup | undefined
 let closed = false
+let replay: ClaudeLiveReplay | undefined
+let reopening: NodeJS.Timeout | undefined
 let wire: Wire | undefined
 let waiting: string | undefined
 let queued = false
@@ -58,6 +61,7 @@ function stop(reason?: string, ended = false): void {
     return
   }
   closed = true
+  clearTimeout(reopening)
   channel?.close()
   input.close()
   process.stdin.pause()
@@ -70,6 +74,52 @@ function stop(reason?: string, ended = false): void {
   if (setup && !ended && !cancellation) {
     void release(setup).catch(() => {})
   }
+}
+
+function connect(config: LiveSetup) {
+  channel = liveChannel(config, {
+    output(data) {
+      const message: unknown = JSON.parse(data)
+      if (!record(message)) {
+        throw new Error('Invalid worker output')
+      }
+      if (replay) {
+        const confirmed = replay.answered
+        replay.output(message)
+        if (!confirmed && replay.answered) {
+          process.stderr.write(`${config.progressToken}confirmed\n`)
+        }
+      }
+      const value = wire?.output(message)
+      if (value) {
+        output(value)
+      }
+    },
+    startTurn: (uuid) => wire?.startTurn?.(uuid),
+    diagnostic: (data) => process.stderr.write(`${data}\n`),
+    state(state, reason, caughtUp) {
+      progress(state, reason)
+      if (state === 'idle' || state === 'moved') {
+        wire?.reset(state, caughtUp)
+      }
+    },
+    end(reason, ended) {
+      // Only the site's explicit ended frame maps to an unexpected clean exit.
+      const retry = !closed && ended && replay?.retry()
+      if (!retry) {
+        stop(reason, ended)
+        return
+      }
+      channel?.close()
+      channel = undefined
+      wire?.reset('moved')
+      progress('starting')
+      reopening = setTimeout(() => stop(reason, true), 75_000)
+      process.stderr.write(
+        `${config.progressToken}reopen:${encodeURIComponent(retry.model ?? '')}\n`
+      )
+    }
+  })
 }
 
 async function accept(line: string) {
@@ -93,32 +143,37 @@ async function accept(line: string) {
           config.attachmentRoot,
           config.codex?.catalog
         )
-    channel = liveChannel(config, {
-      output(data) {
-        const message: unknown = JSON.parse(data)
-        if (!record(message)) {
-          throw new Error('Invalid worker output')
-        }
-        const value = wire?.output(message)
-        if (value) {
-          output(value)
-        }
-      },
-      startTurn: (uuid) => wire?.startTurn?.(uuid),
-      diagnostic: (data) => process.stderr.write(`${data}\n`),
-      state(state, reason, caughtUp) {
-        progress(state, reason)
-        if (state === 'idle' || state === 'moved') {
-          wire?.reset(state, caughtUp)
-        }
-      },
-      end: stop
-    })
+    replay = config.claude && config.progressToken ? new ClaudeLiveReplay() : undefined
+    connect(config)
     return
   }
   // The provider cannot handle an interrupt before ready. Never cancel a later turn
   // if a click crossed ready or another worker move on the way to this pipe.
   if (setup.progressToken && line.startsWith(setup.progressToken)) {
+    const prefix = `${setup.progressToken}reopen:`
+    if (reopening && line.startsWith(prefix)) {
+      clearTimeout(reopening)
+      reopening = undefined
+      const next: Pick<LiveSetup, 'id' | 'channel'> | null = JSON.parse(line.slice(prefix.length))
+      const resend = replay?.resume()
+      if (!next || !resend) {
+        if (next) {
+          void release({ ...setup, ...next }).catch(() => {})
+        }
+        stop(undefined, true)
+        return
+      }
+      setup = { ...setup, ...next }
+      connect(setup)
+      channel?.enqueue(resend.initialize, false)
+      for (const turn of resend.turns) {
+        channel?.enqueue(turn, true)
+      }
+      return
+    }
+    if (applyLiveCatalog(setup, line)) {
+      return
+    }
     if (waiting && line === setup.progressToken + waiting) {
       if (queued && setup.codex) {
         // End the lease immediately. Keep the local pipe open for Codex Stop's
@@ -140,9 +195,18 @@ async function accept(line: string) {
   if (!record(message)) {
     throw new Error('Invalid live message')
   }
+  if (
+    message.type === 'control_request' &&
+    record(message.request) &&
+    message.request.subtype === 'interrupt'
+  ) {
+    replay?.cancel()
+  }
   const data = await wire?.input(message)
   if (data && !closed) {
-    channel?.enqueue(JSON.stringify(data), data.type === 'user' || data.method === 'turn/start')
+    const encoded = JSON.stringify(data)
+    replay?.input(data, encoded)
+    channel?.enqueue(encoded, data.type === 'user' || data.method === 'turn/start')
   }
 }
 

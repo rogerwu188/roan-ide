@@ -21,7 +21,7 @@ REPORTS = Reports()
 def allowed(message):
     if message == {"op": "site_plan"}:
         return True
-    if message.get("op") not in {wire.BALANCE, wire.EVENTS, wire.RATES, wire.IDE_MEMBERS,
+    if message.get("op") not in {wire.HOSTS, wire.BALANCE, wire.EVENTS, wire.RATES, wire.IDE_MEMBERS,
                                  "site_usage", "site_usage_rows", "site_usage_mix", "site_health"}:
         return False
     wire.validate(message)

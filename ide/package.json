@@ -1,6 +1,6 @@
 {
   "name": "roan-ide",
-  "version": "0.1.33",
+  "version": "0.1.39",
   "description": "ROAN IDE — 桌面 IDE，新建任务直接派到 ROAN 算力池执行",
   "homepage": "https://ide.roan.example.com",
   "author": "ROAN",

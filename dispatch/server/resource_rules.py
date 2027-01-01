@@ -1,7 +1,7 @@
-"""an earlier change 资源等级 v5: which orders are heavy (deterministic rules, no model).
+"""an earlier change 资源等级 v5: prompt-based heavy actions (deterministic rules, no model).
 
-维护者 2026-12-19: an explicit resource_class wins; otherwise every order is light, and only an order whose body
-(the caller's prompt, never the title) explicitly asks to DO one of five things is heavy:
+After explicit choices and repository edits are handled in app.resource_classify, inspect the caller's
+prompt (never the title) for an explicit request to DO one of five things:
 
   full_test   run the full / whole test suite        跑全量测试, 执行全部用例, 全量回归跑一遍, run the full test suite
   build       run a build                             执行构建, 完整构建, 构建安装包 / 镜像, npm run build, docker build

@@ -1,6 +1,7 @@
 import React, { useId, useMemo, useRef, useState } from 'react'
 import { Settings } from 'lucide-react'
 import { useTranslate } from '@/i18n/use-translate'
+import { useMemberQuota } from '@/components/roan/member-quota'
 import { cn } from '@/lib/class-names'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -62,6 +63,7 @@ export function AppRailAccountMenu({
   const auth = useRoanAuth()
   const status = auth.status
   const connected = roanAuthIsConnected(status)
+  const quota = useMemberQuota(connected ? status?.reviewOwner : undefined)
   const serverLabel = roanSiteLabel(status, t)
   const account = useMemo<AppRailAccount | null>(() => {
     if (!connected) {
@@ -150,6 +152,8 @@ export function AppRailAccountMenu({
               connected={connected}
               serverLabel={serverLabel}
               account={account}
+              quota={quota}
+              quotaOwner={status?.reviewOwner}
               help={help}
               milestones={milestones}
               settingsActive={settingsActive}

@@ -27,7 +27,7 @@ Remove-Item env:ROAN_ENROLL_CODE -ErrorAction SilentlyContinue
 
 # ---- text
 if (-not $Lang) { $Lang = (Get-UICulture).TwoLetterISOLanguageName }
-if (@('zh', 'en', 'ko', 'es') -notcontains $Lang) { $Lang = 'en' }
+if (@('zh', 'en', 'ja', 'es', 'ko') -notcontains $Lang) { $Lang = 'en' }
 function T([string]$Id) {   # NAME_app, when there is one, is how the Windows program says it
   $line = [string]$Texts.$Lang.$Id
   if ($App -and $Texts.$Lang."${Id}_app") { $line = [string]$Texts.$Lang."${Id}_app" }

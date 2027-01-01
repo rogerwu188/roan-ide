@@ -254,6 +254,69 @@ curl -fsSN -H "x-api-key: $AR_KEY" -H 'Content-Type: application/json' -d "$msg"
 
 
 
+
+## 算力池概要 · GET /v1/pool/summary
+
+登录会话或密钥均可读取。原有的终端计数字段不变，另有两个列表：`api_channels` 是本站的 API 通道，`terminals` 是各终端使用各类模型的方式。数据来自已有的检查结果，不会为此接口另外检查通道或终端。
+
+```json
+{
+  "api_channels": [{
+    "id": "ch-demo-1", "name": "示例通道", "kind": "openai", "kind_label": "OpenAI", "kind_label_en": "OpenAI",
+    "status": "ok", "status_label": "可用", "status_label_en": "Available",
+    "serves": ["gpt"], "models": [{"id": "gpt-5.4-mini", "name": "GPT 5.4 Mini"}]
+  }],
+  "terminals": [{
+    "host": "cloud-00000000000000000000000000000001", "name": "示例云主机", "number": 2, "type": "cloud",
+    "access": {
+      "claude": {"state": "signed_out", "label": "未登录", "label_en": "Signed out"},
+      "gpt": {"state": "api", "label": "使用本站 API", "label_en": "Using site API"},
+      "gemini": {"state": "off", "label": "未接入", "label_en": "Not connected"}
+    }
+  }]
+}
+```
+
+`api_channels[]`：
+
+| 字段 | 说明 |
+| --- | --- |
+| `kind` | `bedrock`、`azure`、`anthropic`、`openai`、`teamrelay`、`image`、`video` 或 `other`。`vertex` 为预留值，目前不会返回。中转站、Gemini API 和平台提供的通道为 `other` |
+| `status` | `ok` 可用；`off` 已停用、已暂停、未接入或已到期；`quota` 额度已用完或已达今日上限；`error` 不可用、认证失败或状态未知；`waiting` 连接中。具体原因见 `status_label` |
+| `serves` | 可提供的模型类别：`claude`、`gpt`、`gemini`、`image`、`video` |
+
+`terminals[].host` 与 `GET /v1/workers` 的 `host` 相同，已撤销或已移除的终端不返回。没有编号时 `number` 为 `null`。`access` 的 `state`：
+
+| 取值 | 说明 |
+| --- | --- |
+| `subscription` | 使用终端上登录的订阅账号 |
+| `api` | 使用本站 API，或使用终端自带的 API |
+| `signed_out` | `未登录` 表示从未登录且本站没有可用通道；`登录失效` 表示曾经登录、现在需要重新登录 |
+| `quota` | 额度已用完 |
+| `off` | 未安装或未接入 |
+| `offline` | 终端离线 |
+| `unknown` | 状态未知，或 `label` 所写的其他异常 |
+
+权限：
+
+- 管理员查看全部。管理员通过网页授权登录 ROAN IDE 后，IDE 的密钥读取此接口时也按管理员返回；该密钥被限制了可用项目时除外。此规则只适用于本接口，不增加密钥的其他权限。
+- 其他成员和密钥的 `api_channels[]` 只有 `name`（固定为「API 通道」）、`kind`（固定为 `null`）、`status`、`status_label`、`status_label_en` 和 `serves`。`terminals` 只包含本来可以看到的终端，名称不使用管理员备注。
+- 任何角色的这两个列表都不含比例、单价、金额、地址、密钥和平台来源。
+
+## 镜像站成员额度
+
+默认关闭。金额使用美元（官方计价），以两位小数字符串传递。主站的额度接口返回 404。详见成员额度规则和完整示例。
+
+| 接口 | 权限和用途 |
+| --- | --- |
+| `GET /v1/me/quota?days=7` | 登录成员或本人密钥查看额度、已用、剩余、厂商汇总、近 7 或 30 天明细及等待任务数。关闭时返回 `{"enabled":false}` |
+| `GET /v1/member-quotas` | 本站管理员查看默认设置和全部成员额度 |
+| `PUT /v1/member-quotas/default` | 本站管理员设置 `enabled`、`default_usd`、`apply_to_existing`，批量设置仅影响普通成员和项目负责人 |
+| `PATCH /v1/member-quotas/{member_id}` | 本站管理员增加额度、设置总额或改为不限。传入 `action`、`expected_limit_usd`、所需金额 `amount_usd` 和可选备注 `note`。原总额不一致返回 409 |
+| `GET /v1/member-quotas/{member_id}/log` | 本站管理员查看按时间倒序排列的发放和调整记录 |
+
+`POST /v1/invitations` 和 `POST /v1/members` 可带 `quota_usd`，值为金额字符串或 `"unlimited"`。省略时使用默认额度。用完后新请求返回 HTTP 402 和 `MEMBER_QUOTA_EXHAUSTED`。任务列表和详情在等待额度时返回 `waiting_reason: "member_quota"`。
+
 ## 用量对账
 
 调度中心的 `GET /v1/stats/usage` 按项目权限和 UTC 完成日统计。金额均为官方文本 API 报价折算的美元，不代表实际扣款。沿用 `days=1|7|30|0`（默认 7，0 表示全部）和可选 `project`。传 `by=member` 仍按原权限附加成员统计。

@@ -139,6 +139,8 @@ def view(s, w, u, mine=False):
         test = dict(code=code, at=at, started=row["started"], deadline=row["deadline"])
         if code == "ok":
             test.update(model=row["model"], elapsed_ms=row["elapsed_ms"])
+    if machine.is_cloud_host(w.get("host")):
+        connected = connected and cloud_login(s, w, a, u)
     if not gem and not connected:
         enabled, reason = False, "disabled"
     data = dict(worker_id=w["id"], adapter=a, status=status, checked_at=checked, reason=reason,
@@ -159,15 +161,32 @@ def view(s, w, u, mine=False):
     return data
 
 
+def cloud_poll(w):
+    """A previous generation's open poll cannot inherit a new registration's capability."""
+    return "_checkout_poll" not in w or machine.CLOUD_SUBSCRIPTIONS in w["_checkout_poll"]
+
+
+def cloud_capable(s, w):
+    return s.has_feature(w, machine.CLOUD_SUBSCRIPTIONS) and cloud_poll(w)
+
+
+def cloud_login(s, w, adapter, usage):
+    # Neither quota history, manual overrides nor a configured local API prove an official login.
+    return (adapter in machine.CLOUD_ADAPTERS and cloud_capable(s, w)
+            and usage.get("account_type") == "subscription" and usage.get("account_from") == "worker"
+            and not usage.get("base_host") and has_login(usage))
+
+
 def accounts(s, w, user):
-    if machine.is_cloud_host(w.get("host")):
+    cloud = machine.is_cloud_host(w.get("host"))
+    if cloud and not cloud_capable(s, w):
         return {}
     mine = owner(s, w, user)
     if (not mine and user.get("role") != "admin") or w["status"] == "revoked":
         return {}
     offered = s.adapters_of(w)
     usage = s.host_usage(w["host"], [a for a in offered if a in ("codex", "claude_code")])
-    if (s.has_feature(w, "gemini_personal_v1") or s.has_feature(w, s.gemini_site.FEATURE)
+    if not cloud and (s.has_feature(w, "gemini_personal_v1") or s.has_feature(w, s.gemini_site.FEATURE)
             or "gemini" in offered or w.get("gemini_probe") or s.gemini_site.setting(s, w)) and s.gemini_owned(w):
         usage.append(s.gemini_usage(w))
     return {u["adapter"]: view(s, w, u, mine) for u in usage
@@ -204,13 +223,18 @@ def enqueue(s, w, adapter, *, waiting=False):
 
 def offer(s, w, body):
     """Claim once in the heartbeat transaction, including when two heartbeats overlap."""
-    if machine.is_cloud_host(w.get("host")) or FEATURE not in (body.features or ()) or not s.has_feature(w, FEATURE):
+    cloud = machine.is_cloud_host(w.get("host"))
+    if FEATURE not in (body.features or ()) or not s.has_feature(w, FEATURE):
+        return {}
+    if cloud and (machine.CLOUD_SUBSCRIPTIONS not in body.features or not cloud_capable(s, w)):
         return {}
     jobs = []
     for r in s.db.all("""SELECT * FROM account_checks WHERE worker_id=? AND current=1
                          AND sent IS NULL AND (deadline>? OR result='waiting')""", w["id"], s.now()):
         a = r["adapter"]
         if r["binding"] != binding(s, w, a) or a not in s.adapters_of(w):
+            continue
+        if cloud and not cloud_login(s, w, a, s.host_usage(w["host"], [a])[0]):
             continue
         if a == "gemini" and (not s.gemini_enabled(w) or s.gemini_usage(w).get("call_status") == "disabled"):
             continue

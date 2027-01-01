@@ -47,6 +47,8 @@ def test_delete_controls():
         assert page.locator("#projNew").count() == 0    # the old standalone ＋ beside 选择项目 is gone
         for width in (1280, 900, 390):
             page.set_viewport_size(dict(width=width, height=800))
+            if width <= 768:
+                page.click("#mobileMore")
             boxes = [page.locator(sel).bounding_box() for sel in ("#projDelete", "#projBox .q")]
             assert len({(b["width"], b["height"], b["y"]) for b in boxes}) == 1
             sel = select.bounding_box()
@@ -100,6 +102,8 @@ def test_delete_dialog_states(width):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.route("**/*", respond)
         page.goto("http://localhost/admin")
+        if width <= 768:
+            page.click("#mobileMore")
         page.locator("#projSel").select_option(project["name"])
         dialog, go, cancel, err = (page.locator(x) for x in ("#deleteDlg", "#deleteConfirm", "#deleteCancel", "#deleteErr"))
 

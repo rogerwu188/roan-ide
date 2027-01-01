@@ -73,6 +73,7 @@ def worker_call(path: str) -> None:
 
     import httpx
     from common import machine
+    zh = (os.getenv("LC_ALL") or os.getenv("LC_MESSAGES") or os.getenv("LANG", "")).startswith("zh")
     config.load_env()
     url = config.get("AGENT_RUNTIME_SERVER_URL").rstrip("/")
     name, host = config.get("AGENT_RUNTIME_WORKER_NAME"), machine.worker_host(socket.gethostname())
@@ -84,25 +85,39 @@ def worker_call(path: str) -> None:
             os.environ["PATH"] = config.get("AGENT_RUNTIME_WORKER_PATH")
         from adapters import available
         adapters = available([x.strip() for x in config.get("AGENT_RUNTIME_ADAPTERS").split(",")])
-        missing = ("NONE (install claude or codex for the site API)" if machine.is_cloud_host(host)
-                   else "NONE (install/login claude or codex first)")
-        print(f"adapters found on PATH: {adapters or missing}")
+        if adapters:
+            print(("可用工具：" if zh else "Tools found on PATH: ") + ", ".join(adapters))
+        elif machine.is_cloud_host(host):
+            print("找不到可用工具。使用个人订阅或本站 API 都需要安装 Claude Code 或 Codex。" if zh
+                  else "No tools found on PATH. Install Claude Code or Codex to use a subscription or the site API.")
+        else:
+            print("找不到可用工具。请安装 Claude Code 或 Codex。" if zh
+                  else "No tools found on PATH. Install Claude Code or Codex.")
         body = {"name": name, "host": host, "adapters": adapters,
                 "max_concurrency": config.worker_concurrency(), "slot_cap": None,
                 "slot_cap_hint": config.worker_slot_cap(),
                 "version": "install-check"}
+        if sys.platform.startswith("linux"):
+            # This may be the host's first registration, before its service starts.
+            body["machine"] = machine.read_identity() | machine.read_memory()
     try:
         r = httpx.post(url + path, json=body, headers=headers, timeout=15)
     except httpx.HTTPError as e:
-        sys.exit(f"{path}: cannot reach {url}: {e!r}")
+        reason = type(e).__name__
+        sys.exit(f"{path}：无法连接 {url}（{reason}）。" if zh else f"{path}: cannot reach {url} ({reason}).")
     if r.status_code == 401:
-        sys.exit(f"{path}: 401 - worker token rejected by {url}")
+        sys.exit(f"{path}：{url} 拒绝了工位令牌（401）。" if zh else f"{path}: worker token rejected by {url} (401).")
     if path == "/w/deregister" and r.status_code == 404:
-        print(f"deregister: {host}:{name} was not registered")
+        print(f"工位 {host}:{name} 未登记。" if zh else f"Worker {host}:{name} was not registered.")
         return
+    # Server responses can include localized labels and machine names. Keep them out of installer logs.
     if r.status_code >= 400:
-        sys.exit(f"{path}: HTTP {r.status_code} {r.text[:200]}")
-    print(f"{path}: ok {r.json()}")
+        sys.exit(f"{path}：请求失败（HTTP {r.status_code}）。" if zh else f"{path}: HTTP {r.status_code}")
+    try:
+        r.json()
+    except ValueError:
+        sys.exit(f"{path}：站点响应无效。" if zh else f"{path}: Invalid site response.")
+    print(f"{path}：成功。" if zh else f"{path}: ok")
 
 
 CLIENT_ENV = Path(os.environ.get("AGENT_RUNTIME_CLIENT_ENV", Path.home() / ".config/agent-runtime/client.env"))

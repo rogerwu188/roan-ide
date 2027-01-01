@@ -39,6 +39,8 @@ CREATE INDEX IF NOT EXISTS merge_inbox_line ON merge_inbox_links(line_id, resolv
 
 def index(db):   # i18n-skip
     """After every column exists. Only open rows: the reaper never reads the history of finished merges."""
+    db.run("""CREATE INDEX IF NOT EXISTS preparing_merges ON tasks(leased_at)
+              WHERE internal_job='merge' AND status IN ('leased','running') AND merge_preparing IS NOT NULL""")
     db.run("CREATE INDEX IF NOT EXISTS merge_source_task ON merge_requests(project,task_id)")
     db.run("CREATE INDEX IF NOT EXISTS merge_source_branch ON merge_requests(project,branch)")
     db.run("CREATE INDEX IF NOT EXISTS merge_release_tickets ON merge_jobs(release_ticket) WHERE release_ticket IS NOT NULL")
@@ -891,6 +893,10 @@ def op_list(user: Optional[dict], project: Optional[str], state: Optional[str] =
     if state != "all":
         where.append("state=?")
         args.append(state)
+    if trial := s.trial_caller(user):
+        mine = True
+        where.append("task_id IN (SELECT id FROM tasks WHERE submitter_member_id=?)")
+        args.append(trial)
     if mine:   # 管理台: any member of the project sees the merge state of their own orders only
         s.project_get(name)
         s.project_allowed(user, name)
@@ -914,6 +920,11 @@ def op_list(user: Optional[dict], project: Optional[str], state: Optional[str] =
         requests = {} if mine else inbox_requests([r["line_id"] for r in rows])
         working = fix.progress_of([r["line_id"] for r in rows if r["state"] == "pending"])
         items = [view(r, lead, requests, working) | {"overdue": bool(r["overdue"])} for r in rows]
+        if trial:
+            if lead != email:
+                lead = None
+            for item in items:
+                item.update(resolved_by=None, notice_id=None)
         if not mine and (person := s.merge_approval.member(user)):
             reviews = s.merge_approval.records("m.line_id IN (SELECT value FROM json_each(?))",
                                                json.dumps([r["line_id"] for r in rows]))

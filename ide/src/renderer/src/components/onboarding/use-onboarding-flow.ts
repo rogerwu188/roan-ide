@@ -30,6 +30,7 @@ import { useOnboardingIntegrationsAutoAdvance } from './use-onboarding-integrati
 import { useOnboardingFlowActions } from './use-onboarding-flow-actions'
 import { useOnboardingFlowTelemetry } from './use-onboarding-flow-telemetry'
 import { appStoreActions } from '@/store/actions'
+import { desktopPoolAgents } from '@/components/roan/roan-agent-access'
 
 export function useOnboardingFlow(
   onboarding: OnboardingState,
@@ -242,8 +243,8 @@ export function useOnboardingFlow(
       if (selectedAgentRef.current !== null) {
         return
       }
-      const preferred = getAgentCatalog().find((agent) => ids.includes(agent.id))?.id ?? null
-      setSelectedAgent(preferred)
+      const available = [...ids, ...desktopPoolAgents('local')]
+      setSelectedAgent(getAgentCatalog().find(({ id }) => available.includes(id))?.id ?? null)
     })
   }, [refreshDetectedAgents])
 

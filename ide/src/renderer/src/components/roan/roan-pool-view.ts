@@ -1,17 +1,11 @@
 import { serverText } from './server-text'
 import { translate } from '@/i18n/i18n'
 import { uiNumberFormat } from '@/i18n/ui-intl-formatters'
-/**
- * 算力池与任务详情的只读整理：只读调度中心已返回的字段，不推断、不补算。
- *
- * 字段来源（服务端 server/app.py、queue_view.py、token_usage.py、run_models.py、continuation.py）：
- * - GET /v1/workers：status（online / offline / revoked）、host、adapters、usage[]（health / health_label /
- *   usable / blocked / recovery_label）、executor_capacity[]（adapter / total / free / available / reason /
- *   status_label / recovery_label）、slots[]（旧服务端兜底）。同一台机器（host）上的多个 worker 共用工位。
- * - GET /v1/tasks/{id}：queue_reason / queue_reason_text / queue_position / queue_note / wait_reason（排队中）、
- *   handoff_reason、exec_model、token_usage、continued_from、stops、receipts（type=handoff）。
- * 本地类型只在此处扩展，不改共享类型与协议。
- */
+import {
+  overviewCounts,
+  type PoolOverview,
+  type PoolAccess
+} from '../../../../shared/roan/pool-summary'
 import { taskModels } from './execution-model'
 import type { RoanTaskDetail, RoanWorker } from '../../../../shared/roan/types'
 
@@ -31,7 +25,7 @@ export function adapterLabel(adapter: string | null | undefined): string {
   return ADAPTER_LABELS[adapter] ?? adapter
 }
 
-/** ok 可接单；busy 工位已占满；quota 额度耗尽；auth 认证失败；offline 机器离线；
+/** ok 可接单；busy 工位已占满；quota 额度耗尽；auth 未登录；offline 机器离线；
  *  down 服务端给出的其他不可用原因；unknown 不可用但原因未返回；absent 未接入（未安装或未上报）。 */
 export type ExecutorKind =
   | 'ok'
@@ -124,7 +118,7 @@ const KIND_TEXT: Record<ExecutorKind, string> = {
     return translate('roan.quotaExhausted560', 'Quota exhausted')
   },
   get auth() {
-    return translate('roan.authenticationFailed', 'Authentication failed')
+    return translate('roan.poolSignedOut', 'Signed out')
   },
   get offline() {
     return translate('roan.offline', 'Offline')
@@ -303,6 +297,92 @@ export function summarizePool(workers: RoanWorker[]): PoolSummary {
     total: adapters.reduce((n, a) => n + a.total, 0),
     adapters
   }
+}
+
+const PROVIDERS = { claude_code: 'claude', codex: 'gpt', gemini: 'gemini' } as const
+export const PROVIDER_NAMES = { claude: 'Claude', gpt: 'GPT', gemini: 'Gemini' }
+
+function legacyAccess(state: ExecutorState): PoolAccess['state'] {
+  switch (state.kind) {
+    case 'ok':
+    case 'busy':
+      return 'subscription'
+    case 'auth':
+    case 'absent':
+      return 'signed_out'
+    case 'quota':
+    case 'offline':
+      return state.kind
+    default:
+      return 'unknown'
+  }
+}
+
+export function poolView(workers: RoanWorker[], summary?: PoolOverview) {
+  const groups = new Map<string, RoanWorker[]>()
+  for (const worker of workers) {
+    if (worker.status === 'revoked') continue
+    const host = worker.host || worker.id
+    const group = groups.get(host) ?? []
+    group.push(worker)
+    groups.set(host, group)
+  }
+  const details = new Map(summary?.terminals?.map((terminal) => [terminal.host, terminal]))
+  for (const host of details.keys()) {
+    if (!groups.has(host)) groups.set(host, [])
+  }
+
+  const subscriptions = POOL_ADAPTERS.map((adapter) => ({
+    adapter,
+    provider: PROVIDERS[adapter],
+    signedIn: 0,
+    idle: 0
+  }))
+  const terminals = Array.from(groups, ([host, group]) => {
+    const live = group.filter((w) => w.status === 'online')
+    const primary = live[0] ?? group[0]
+    const detail = details.get(host)
+    const online = live.length > 0
+    const access = subscriptions.map((account) => {
+      const { adapter, provider } = account
+      const candidates = (online ? live : group).map((worker) => executorState(worker, adapter))
+      const capacity = candidates.find((item) => item.kind !== 'absent') ?? candidates[0]
+      const info = detail?.access?.[provider]
+      const state = info?.state ?? (capacity ? legacyAccess(capacity) : 'unknown')
+      if (online && state === 'subscription') {
+        account.signedIn++
+        account.idle += capacity?.free ?? 0
+      }
+      return { provider, state, info, capacity }
+    })
+    const ages = (online ? live : group).flatMap((w) =>
+      w.heartbeat_age_s == null ? [] : [w.heartbeat_age_s]
+    )
+    const tasks = new Map(
+      group.flatMap((w) => w.running_tasks ?? []).map((task) => [task.id, task])
+    )
+    return {
+      host,
+      online,
+      detail,
+      access,
+      name: detail?.name || primary?.worker_label || primary?.name || host,
+      age: ages.length ? Math.min(...ages) : null,
+      total:
+        primary?.slot_total ?? access.reduce((sum, row) => sum + (row.capacity?.total ?? 0), 0),
+      running:
+        primary?.slot_running ??
+        primary?.running ??
+        access.reduce((sum, row) => sum + (row.capacity?.running ?? 0), 0),
+      tasks: [...tasks.values()]
+    }
+  })
+  const live = terminals.filter((terminal) => terminal.online)
+  const counts = overviewCounts(summary) ?? {
+    total: live.reduce((sum, terminal) => sum + terminal.total, 0),
+    idle: live.reduce((sum, terminal) => sum + Math.max(0, terminal.total - terminal.running), 0)
+  }
+  return { terminals, online: live.length, subscriptions, counts }
 }
 
 export function poolUsage(workers: RoanWorker[]) {

@@ -28,6 +28,7 @@ SETUP = """
 
 def show(page, machines, lang="zh", view="overview"):
     page.set_default_timeout(30_000)
+    page.set_default_navigation_timeout(120_000)     # loading the large page on a busy machine is not what is tested
     page.route("**/admin/i18n/*.json*", serve_words)
     open_page(page, SETUP.replace("LIST", machines) + f'\nlocalStorage.setItem("ar_lang", "{lang}");',
               (STATIC / "admin.html").read_text(encoding="utf-8").replace(BOOT, HOOK + BOOT), view)
@@ -55,6 +56,22 @@ def test_five_states(page, machine, state, note, need, condition):
             expect(items).to_contain_text(text)
         if need[0] != "磁盘空间不足":
             expect(items).not_to_contain_text("磁盘")
+
+
+def test_memory_fallback_does_not_add_an_action(page):
+    show(page, """[{worker:{memory_protection:{state:"min"}}}, {worker:{memory_protection:{state:"basic"}}},
+        {worker:{memory_protection:{state:"unavailable"},upgrade_wait:"local_changes"}}]""")
+    expect(page.locator("#ovCapacity .ovCond")).to_have_text("全部正常")
+    items = page.locator("#ovNeed .ovNeedItem")
+    expect(items).to_have_count(1)
+    expect(items).to_contain_text("版本过旧")
+    expect(page.locator("#ovBoard")).not_to_contain_text("工位内存保护")
+    expect(page.locator("#mnDevBad")).to_have_text("1")
+    page.evaluate('location.hash = "#devices"')
+    expect(page.locator("#workers .poolHint")).to_have_count(1)
+    expect(page.locator("#workers .poolHint b")).to_have_text("版本过旧")
+    page.locator('#devSeg [data-d="bad"]').click()
+    expect(page.locator("#workers .dev")).to_have_count(1)
 
 
 def test_the_upgrade_that_lacks_room_is_a_disk_shortage_but_no_fault(page):
@@ -130,7 +147,7 @@ def test_the_notice_says_which_files_where_why_and_when(page):
     expect(rows.nth(1)).to_contain_text("马上重试")
     page.set_viewport_size(dict(width=390, height=800))
     page.wait_for_timeout(500)      # the pool is painted again after a change of width
-    expect(note.locator("details")).to_have_attribute("open", "")
+    expect(note.locator("details")).to_have_js_property("open", True)    # "" when clicked, "true" when painted again
     assert note.evaluate("n => n.scrollWidth <= n.clientWidth + 1")
     if shots := os.environ.get("AR_SHOTS"):
         note.screenshot(path=shots + "/notice-390.png")

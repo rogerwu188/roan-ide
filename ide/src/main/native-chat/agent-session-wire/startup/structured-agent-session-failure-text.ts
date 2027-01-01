@@ -1,3 +1,4 @@
+import { liveQuotaFailure } from '../../../roan/live/live-quota'
 import {
   agentSessionFailureFact,
   providerDiagnostic,
@@ -136,6 +137,10 @@ export function startupAcquisitionRefusal(
 
 /** A failed start keeps its typed refusal or observed exit, and the provider diagnostic its Details show. */
 export function providerStartupFailureFact(cause?: unknown): SubmissionRejectionFact {
+  const quota = liveQuotaFailure(cause)
+  if (quota) {
+    return quota
+  }
   if (providerOutcomeLost(cause)) {
     return agentSessionFailureFact('hostFault')
   }

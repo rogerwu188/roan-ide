@@ -1,3 +1,4 @@
+import { otherSiteText } from '@/components/roan/chat-site'
 import { agentProviderSessionsEqual } from '../../../../../../shared/agent-session/lifecycle/resume/agent-provider-session-equality'
 import type { AgentSessionStatusSummary } from '../../../../../../shared/agent-session/agent-session-wire'
 import {
@@ -166,10 +167,31 @@ export function projectStatus(
   tab: StructuredTab,
   summary: AgentSessionStatusSummary | null,
   observation: 'live' | 'unverifiable',
-  launchFailedAt: number | null
+  launchFailedAt: number | null,
+  otherSite?: string
 ): void {
   const paneKey = chatPaneKey(tab.entityId)
   const store = transaction.getState()
+  if (otherSite) {
+    const at = summary?.updatedAt ?? tab.createdAt
+    transaction.apply({
+      paneKey,
+      payload: {
+        state: 'done',
+        mainAgent: { state: 'done', stateStartedAt: at },
+        interrupted: false,
+        sessionBoundary: true,
+        agentType: tab.agentSessionAgent,
+        prompt: summary?.latestPrompt ?? '',
+        lastAssistantMessage: otherSiteText(otherSite)
+      },
+      timing: { updatedAt: at, allowOlderTimestamp: true, stateStartedAt: at },
+      terminalTitle: tab.label,
+      routing: { tabId: tab.id, worktreeId: tab.worktreeId },
+      metadata: { terminalResumeEligible: false }
+    })
+    return
+  }
   if (!summary?.status && launchFailedAt !== null) {
     projectFailedStart(transaction, tab, paneKey, launchFailedAt)
     return

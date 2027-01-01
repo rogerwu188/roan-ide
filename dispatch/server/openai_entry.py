@@ -12,6 +12,7 @@ the 非编程类 policy row, slots, load); /w/lease is not involved. Live reques
 openai_requests is the record. No prompt or answer is stored."""
 import asyncio
 import contextlib
+import functools
 import hashlib
 import hmac
 import json
@@ -195,6 +196,7 @@ class Station:
         self.assist = False
         self.warm = set()
         self.images = False
+        self.trial_isolation = False
         self.seen = 0.0
         self.used = 0.0
         self.waiter: Optional[asyncio.Future] = None
@@ -209,6 +211,7 @@ class Job:
         self.seq = 0
         self.last_report = self.cli_silent_s = None
         self.retry_from = None
+        self.unavailable_hosts = set()
         self.retry_machine = self.retry_reason = self.retry_wait_ms = self.retry_kind = self.retry_usage = None
         self.restart_allowed = False
         self.model_seen = self.max_event_gap_ms = self.lease_at = None
@@ -217,6 +220,7 @@ class Job:
         self.receipt = self.channel = self.site_factor = None
         self.direct = self.source = None
         self.direct_progress_at = None
+        self.quota_member = None
         self.assist = self.effort = None
         self.source_counted, self.plan_version = False, None
         self.answer_plan = self.gateway_plan = None
@@ -319,6 +323,14 @@ def provider_error(rid: str, reason: str) -> Refuse:
 def daily_token_limit(now: int) -> Refuse:
     return Refuse(429, "account_concurrency_limit", "Daily token limit reached. Resets at 00:00 UTC.",
                   retry=86400 - now % 86400, reason="daily_token_limit")
+
+
+def check_member(mid):
+    if mid:
+        try:
+            s.member_quota.require(s.db, mid)
+        except HTTPException as exc:
+            raise Refuse(exc.status_code, exc.detail["error_code"], exc.detail["error_msg"]) from None
 
 
 def check_settlement(db) -> None:
@@ -494,6 +506,10 @@ def lane(job) -> str:
     return OTHER if job.assist else API
 
 
+def entry_trial(key):
+    return s.auto_open.trial_member(s.db, s.own_dispatch.entry_member(s, key)) if key else False
+
+
 def probe_task(adapter: Optional[str], *, policy=None, kind="other", entry_key=None) -> dict:
     """A 非编程类 order without repository, session or project, as the dispatch helpers read one. Never stored.
     kind "api": the same order, with the policy of 对外 API where it has its own."""
@@ -504,6 +520,8 @@ def probe_task(adapter: Optional[str], *, policy=None, kind="other", entry_key=N
     version, scope, items = dispatch_policy.freeze(s.db, s.DEFAULT_PROJECT, kind, policy=policy)
     t.update(id="openai-entry", kind="run", status="queued", title="", prompt="", adapter=adapter, task_type=kind,
              policy_items=items, policy_plan=plan, resource_class="light", resource_class_from="explicit", attempt=0, priority=5)
+    if entry_key:
+        t["submitter_member_id"] = s.own_dispatch.entry_member(s, entry_key)
     if s.own_dispatch.active(s.db):
         # Keys predating membership bindings may still use a direct channel.
         # Never pool their debt with other keys or infer an owner from a name.
@@ -546,7 +564,10 @@ def usable(adapter: Optional[str], model: Optional[str] = None, skip: frozenset 
         t["_own_host"] = s.own_dispatch.entry_host(s, entry_key)
         if not t["_own_host"]:
             return []
+    trial = s.auto_open.trial_member(s.db, t.get("submitter_member_id"))
     for wid, st in list(stations.items()):
+        if trial and not getattr(st, "trial_isolation", False):
+            continue
         if wid in skip or time.monotonic() - st.seen > SEEN_S or (images and not st.images):
             continue
         w = s.db.one("SELECT * FROM workers WHERE id=?", wid)
@@ -1126,6 +1147,8 @@ def hand_over(job: Job, st: Station, adapter: str, model: Optional[str]) -> None
     job.access_account = entry_access.account_label(s.db, st.host, adapter)
     job.lease_at = st.used = time.monotonic()
     lease = {"id": job.id, "adapter": adapter, "model": job.model, "messages": job.messages}
+    if entry_trial(job.entry_key):
+        lease[s.trial_isolation.FEATURE] = True
     if job.retry_from:
         job.retry_kind = "restart" if job.retry_from == st.wid else "worker"
         if job.retry_kind == "restart":
@@ -1213,11 +1236,12 @@ def try_place(job: Job, adapter: Optional[str], model: Optional[str], api_only: 
 
     Never awaits under the writer lock: task leases and API answers draw from the same token window."""
     mirror = mirror_models.current(s.db)
-    with (s.db.conn.transaction() if mirror or s.own_dispatch.active(s.db) else contextlib.nullcontext()), (
+    with (s.db.conn.transaction() if mirror or s.own_dispatch.active(s.db) or job.quota_member else contextlib.nullcontext()), (
             source_policy.scope(fresh=True) if mirror else contextlib.nullcontext()):
         # Recheck after each queue wait, before reserving or handing off. A replacement keeps the original turn.
         if not job.source:
             check_settlement(s.db)
+            check_member(job.quota_member)
         got = _try_place(job, adapter, model, api_only)
     if isinstance(got, Refuse):
         raise got  # the offline turn has committed
@@ -1232,6 +1256,18 @@ def _try_place(job, adapter, model, api_only):
     skip = {job.retry_from} if job.retry_from and not job.restart_allowed else set()
     found = usable(adapter, model, frozenset(skip), api_only=api_only, entry_key=job.entry_key,
                    images=any(m.get("images") for m in job.messages), assist=job.assist)
+    if job.unavailable_hosts:
+        # A rejected preflight sent nothing to the provider. Keep the original
+        # policy turn and source, without demoting the account for other users.
+        choices = [st for _, idle, st, _, _ in found if st.host not in job.unavailable_hosts
+                   and cli_source(st, adapter) == job.source and idle]
+        if choices:
+            hand_over(job, choices[0], adapter, model)
+        elif not any(st.host not in job.unavailable_hosts and cli_source(st, adapter) == job.source
+                     for _, _, st, _, _ in found):
+            s.auto_open.alert(s)
+            return no_route(s.trial_isolation.MESSAGE)
+        return
     if job.retry_from and not job.assist:
         return replace_stalled(job, found, api_only)
     if job.source:
@@ -1256,6 +1292,11 @@ def _try_place(job, adapter, model, api_only):
         count_choice(job, idle, directs, found)
         return "auto" if model is None else "named"
     if not found and not next(channel_options(adapter, model, full=True, kind=kind, entry_key=job.entry_key), None):
+        if not api_only and entry_trial(job.entry_key) and not any(
+                st.trial_isolation and time.monotonic() - st.seen <= SEEN_S
+                and (not adapter or adapter in st.adapters) for st in stations.values()):
+            s.auto_open.alert(s)
+            return no_route(s.trial_isolation.MESSAGE)
         if adapter == "gemini":
             raise no_route("暂无可用的 Gemini API 通道，请在「模型接入」中启用并检查每日上限。"
                            " No Gemini API channel is available.")
@@ -1500,6 +1541,8 @@ class Exchange:
             if denied:
                 raise SafetyRefused(denied)
         check_settlement(s.db)
+        member = self.key.get("member_id") if assist is not None and getattr(s.db, "quota_enabled", False) else None
+        check_member(member)
         if any(m.get("images") for m in p["messages"]):
             try:
                 await entry_images.normalize(p["messages"], image_limit)
@@ -1507,8 +1550,9 @@ class Exchange:
                 raise Refuse(400, "invalid_request_error",
                              "Invalid or oversized image. Use JPEG, PNG, GIF or WebP and public HTTPS only.") from None
         self.job = job = jobs[self.id] = Job(self.id, p["messages"])
+        job.quota_member = member
         job.assist = assist  # internal keyword only, never taken from the request body
-        if assist is not None and self.key.get("member_id") and s.own_dispatch.active(s.db):
+        if assist is not None and self.key.get("member_id"):
             job.entry_key = {"id": self.key["id"], "member_id": self.key["member_id"]}
         if assist is not None and self.key.get("digest"):
             job.entry_key = dict(id=self.key["id"], name="Assistant", member=True, access_method="web",
@@ -1520,6 +1564,8 @@ class Exchange:
                 job.safety_request_id = visit.request_id
         if assist is None:
             job.entry_key = {"id": self.key["id"], "name": self.key["name"]}
+            if self.key.get("member_id"):
+                job.entry_key["member_id"] = self.key["member_id"]
             job.output_limits = p["output_limits"]
             job.daily_remaining = remaining
             job.digest = digest
@@ -1541,9 +1587,15 @@ class Exchange:
         while True:
             got = await self.next(deadline, late)
             if got.get("error"):
-                error = failure(job, got["error"])
-                if got["error"] not in STALLS or not job.worker_id or job.retry_from:
-                    raise error
+                if (got["error"] == s.trial_isolation.UNAVAILABLE and job.worker_id
+                        and not job.model_seen and not job.worker_usage and entry_trial(job.entry_key)):
+                    job.unavailable_hosts.add(job.host)
+                    if st := stations.get(job.worker_id):
+                        st.trial_isolation = False
+                else:
+                    error = failure(job, got["error"])
+                    if got["error"] not in STALLS or not job.worker_id or job.retry_from:
+                        raise error
                 if job.model_seen and self.thinking_deadline:
                     deadline = self.thinking_deadline
                 job.release_worker(got["error"])
@@ -1934,11 +1986,31 @@ TEST_PAGE_CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'uns
                  "frame-ancestors 'self'")
 
 
+_SOURCE_MARKS = re.compile(r"/\* source-marks \*/(.*?)/\* /source-marks \*/", re.S)
+
+
+@functools.lru_cache(maxsize=2)
+def _source_marks(path, stamp):
+    return tuple(_SOURCE_MARKS.findall(path.read_text(encoding="utf-8")))
+
+
+def source_marks():
+    """(styles, script): the colours and marks of the two kinds of model source. admin.html defines them, once for all."""
+    path = TEST_PAGE.with_name("admin.html")
+    try:
+        css, js = _source_marks(path, path.stat().st_mtime_ns)
+        return css, js
+    except (OSError, ValueError):   # a page without them: the test still runs, its words tell the two apart
+        return "", "const sourceMark = () => document.createElement('i');"
+
+
 def test_page_html(primary: bool) -> str:
     """Select non-nested site-specific sections before sending HTML, styles or scripts."""
     site = "primary" if primary else "mirror"
-    return re.sub(r"<!--(primary|mirror)-->(.*?)<!--/\1-->", lambda m: m[2] if m[1] == site else "",
+    page = re.sub(r"<!--(primary|mirror)-->(.*?)<!--/\1-->", lambda m: m[2] if m[1] == site else "",
                   TEST_PAGE.read_text(encoding="utf-8"), flags=re.S)
+    css, js = source_marks()
+    return page.replace("/*__SOURCE_MARKS_CSS__*/", css).replace("/*__SOURCE_MARKS_JS__*/", js)
 
 
 # ------------------------------------------------------------------ routes
@@ -1988,6 +2060,7 @@ class ModelIn(BaseModel):
 class PollIn(BaseModel):
     worker_id: str
     checked: bool = False
+    trial_isolation: bool = False
     assist: bool = False
     warm: list[str] = Field(default_factory=list, max_length=4)
     images: bool = False
@@ -2177,6 +2250,7 @@ def mount(scheduler) -> None:
         st = stations.setdefault(w["id"], Station(w["id"], w["host"]))
         st.adapters = {a: m for a, m in body.adapters.items() if a in CLI}
         st.images = body.images
+        st.trial_isolation = body.trial_isolation
         st.assist, st.warm = body.assist, set(body.warm) if body.assist else set()
         st.seen = time.monotonic()
 

@@ -124,6 +124,11 @@ def worker_host(hostname: str) -> str:
     return "cloud-" + ident if ident else hostname
 
 
+# Older cloud workers accept site gateway grants only. Advertise support independently of login.
+CLOUD_SUBSCRIPTIONS = "cloud_subscriptions_v1"
+CLOUD_ADAPTERS = ("claude_code", "codex")
+
+
 def is_cloud_host(host: Optional[str]) -> bool:
     """Match the enrollment identity, never a display label or a generic cloud-* hostname."""
     return bool(host and host.startswith("cloud-") and re.fullmatch(r"cloud-[0-9a-f]{32}", host))

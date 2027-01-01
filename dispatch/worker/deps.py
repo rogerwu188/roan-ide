@@ -15,6 +15,7 @@ files and keeps an environment for them on the machine:
 - which Python: the worker's own, unless the repository asks for a newer one: a pyproject.toml's
   requires-python >= 3.x, or a `.python-version` file (3.x) in its top directory, read as "at least 3.x". Then a
   python3.x or newer found on the machine (on the PATH or one uv installed for the worker), or one uv fetches.
+  The venv + pip fallback uses a local Python >= 3.11 that also meets the repository minimum.
 - a failed install says which file, which package and which constraint (uv's "cause", pip's "Requires-Python").
 - the agent gets it on its PATH (`python`, `python3`, `pytest`), nothing else changes.
 A failure to build it does not stop the task: the agent is told what is missing.
@@ -55,6 +56,7 @@ from common import shield
 from worker import children
 
 ENVS = ".envs"
+UV_CACHE = ".cache/uv"    # relative to the work root when the user's cache is unavailable
 KEEP = int(os.environ.get("AGENT_RUNTIME_ENVS_KEEP") or 2)          # environments kept per repository (2026-12-16: 4 -> 2)
 IN_USE_S = 24 * 3600       # every order touches .ready when it takes an environment; a long one may still run hours later
 MAX_FILES = 16
@@ -344,24 +346,59 @@ def find_uv() -> Optional[str]:
                                        if p.is_file() and os.access(p, os.X_OK)), None)
 
 
-def pick_python(need: int) -> tuple[str, str]:
-    """-> (what to build the environment with, a label for its name). The worker's own Python when it is new
-    enough; else a python3.N on the machine; else, with uv, the version by number (uv fetches it)."""
-    own = f"{sys.version_info[0]}.{sys.version_info[1]}"
+def _check_cache(path: Path) -> None:
+    from worker.runtime import missing_volume
+    volume = missing_volume(path.resolve())
+    if volume is not None:
+        raise OSError(f"缓存所在的磁盘未挂载：{volume}")
+    # mkdir refuses a dangling link without recreating its target on an unmounted volume.
+    path.mkdir(parents=True, exist_ok=True)
+    if not path.stat().st_mode & 0o222 or not os.access(path, os.W_OK | os.X_OK):
+        raise PermissionError(f"缓存目录不可写：{path}")
+    # Also catch read-only mounts, quota errors and ACLs that prevent creating files.
+    with tempfile.NamedTemporaryFile(dir=path, prefix=".uv-probe-") as probe:
+        probe.write(b"1")
+
+
+def uv_cache(work_root: Path) -> Path:
+    """Pin both uv commands to one tested path, independent of their working directories."""
+    from worker.homecache import cache_dir
+    configured = os.environ.get("UV_CACHE_DIR")
+    try:
+        path = Path(configured).expanduser().absolute() if configured else cache_dir(Path.home()) / "uv"
+        _check_cache(path)
+        return path
+    except (OSError, RuntimeError):
+        path = work_root.absolute() / UV_CACHE
+        if path.parent.is_symlink() or path.is_symlink():
+            raise OSError(f"工位缓存路径是软链接：{path}")
+        _check_cache(path)
+        return path
+
+
+def _local_pythons(need: int):
+    """Executable candidates only. A version request such as '3.13' is meaningful only to uv."""
     if sys.version_info[0] == 3 and sys.version_info[1] >= need:
-        return sys.executable, own
+        yield sys.executable, f"3.{sys.version_info[1]}"
     for minor in range(need, need + 6):
         exe = shutil.which(f"python3.{minor}")
         if exe:
-            return exe, f"3.{minor}"
+            yield exe, f"3.{minor}"
     from worker import runtime   # a Python uv already installed for this worker user
     for exe in runtime.managed_pythons():
         minor = int(exe.name.split(".")[1])
-        if minor >= need:
-            return str(exe), f"3.{minor}"
+        if minor >= need and os.access(exe, os.X_OK):
+            yield str(exe), f"3.{minor}"
+
+
+def pick_python(need: int) -> tuple[str, str]:
+    """The worker's Python, another local Python, or a version number for uv to fetch."""
+    local = next(_local_pythons(need), None)
+    if local:
+        return local
     if find_uv():
         return f"3.{need}", f"3.{need}"
-    return sys.executable, own       # nothing newer here: the pins that need it will be named as not installed
+    return sys.executable, f"{sys.version_info[0]}.{sys.version_info[1]}"
 
 
 def plan(repo: Path) -> dict:
@@ -393,7 +430,8 @@ def plan(repo: Path) -> dict:
                         extra.append(r)
                 except DepsError:             # a path, a URL: not handed to the installer
                     extra_bad.append(str(f.relative_to(repo)))
-    python, label = pick_python(min_minor(files, repo))
+    need = min_minor(files, repo)
+    python, label = pick_python(need)
     h = hashlib.sha256(f"py{label}\n".encode())
     for f in files:
         h.update(str(f.relative_to(repo)).encode() + b"\0" + f.read_bytes() + b"\0")
@@ -401,7 +439,7 @@ def plan(repo: Path) -> dict:
         h.update(repr(included).encode())
     return {"files": [str(f.relative_to(repo)) for f in files], "req_files": req_files, "reqs": reqs, "extra": extra,
             "extra_bad": sorted(set(extra_bad)),
-            "key": h.hexdigest()[:12], "python": python, "python_label": label}
+            "key": h.hexdigest()[:12], "python": python, "python_label": label, "need": need}
 
 
 def env_dir(work_root: Path, repo_name: str, key: str) -> Path:
@@ -464,54 +502,114 @@ def _last(text: str, n: int = 300) -> str:
     return re.sub(r"(https?://)[^/@\s]+@", r"\1***@", out)[:n]
 
 
+def error_detail(exc: Exception) -> str:
+    """Keep preparation timeouts and OS errors actionable without dumping arbitrary exception payloads."""
+    from worker.prep import PrepError
+    return (_last(str(exc)) if isinstance(exc, (OSError, DepsError, PrepError)) else "") or type(exc).__name__
+
+
 PYTEST_SCRIPT = '#!/bin/sh\n# written by the worker (example-change): the environment\'s pytest\nexec "$(dirname "$0")/python" -m pytest "$@"\n'
 
 
-def pip_python(base: str, tools: Path, left) -> Optional[str]:
-    """A Python of the machine that has pip, for a machine without uv: `base` itself, or a small environment of
-    the worker's own (pip only, never a task's packages) made from it."""
-    if _run([base, "-m", "pip", "--version"], 60)[0] == 0:
+def pip_python(base: str, tools: Path, left, label: str) -> str:
+    """Use the selected Python's pip, or bootstrap a worker-only pip for the same Python version."""
+    if _run([base, "-m", "pip", "--version"], min(left(), 60), cwd=tools)[0] == 0:
         return base
-    tool = tools / ".pip"
+    tool = tools / ".pip" / label
+    tool.parent.mkdir(exist_ok=True)
     py = tool / "bin" / "python"
     with open(str(tool) + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            if not (tool / ".ready").exists():
+            if not (tool / ".ready").exists() or not py.exists():
                 shutil.rmtree(tool, ignore_errors=True)
-                if _run([base, "-m", "venv", str(tool)], min(left(), 300))[0] != 0 or not py.exists():
-                    return None
+                rc, out = _run([base, "-m", "venv", str(tool)], min(left(), 300), cwd=tools)
+                if rc != 0 or not py.exists():
+                    raise DepsError("pip", _last(out) or "无法为这个 Python 安装 pip")
                 (tool / ".ready").write_text("pip\n")
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
     return str(py)
 
 
-def build(env: Path, repo: Path, what: dict, left, say) -> dict:
-    """Make the environment in `env` (a fresh directory). -> {"ok", "failed": [...], "detail"}.
-    uv when the machine has it (seconds instead of minutes), otherwise venv + pip. an earlier change-BOUNDARY: the
-    environment's own interpreter is never started here; the installer runs under the machine's Python and
-    writes into the environment's site-packages, wheels only; what got in is read from the metadata files."""
-    uv = find_uv()
-    say("建测试环境", f"Python {what['python_label']}")
-    rc, out = _run([uv, "venv", "--quiet", "--no-config", "--python", what["python"], str(env)] if uv
-                   else [what["python"], "-m", "venv", "--without-pip", str(env)], min(left(), 300), cwd=env.parent)
+def _venv(env: Path, cmd: list[str], timeout: float) -> Path:
+    rc, out = _run([*cmd, str(env)], min(timeout, 300), cwd=env.parent)
     sp = site_packages(env)
     if rc != 0 or not (env / "bin" / "python").exists() or sp is None:
-        return {"ok": False, "failed": ["venv"], "detail": _last(out)}
-    if uv:
-        install = [uv, "pip", "install", "--quiet", "--no-config", "--python", what["python"]]
-    else:
-        tool = pip_python(what["python"], env.parent, left)
-        if not tool:
-            return {"ok": False, "failed": ["pip"], "detail": "这台机器没有 uv，它的 Python 也没有 pip"}
-        install = [tool, "-m", "pip", "install", "--quiet", "--isolated", "--ignore-installed", "--upgrade"]
-    install += ["--target", str(sp), "--only-binary", ":all:"]
+        raise DepsError("venv", _last(out) or f"未能建好虚拟环境（退出码 {rc}）")
+    return sp
 
-    def pip(args: list[str], label: str) -> tuple[bool, str]:
+
+def build(env: Path, repo: Path, what: dict, left, say) -> dict:
+    """Build under the shared lock. Both installers consume the same pre-launch snapshot."""
+    from worker.prep import PrepError
+    uv = find_uv()
+    if uv:
+        say("建测试环境", f"uv，Python {what['python_label']}")
+        stage = "检查缓存"
+        try:
+            options = ["--quiet", "--no-config", "--python", what["python"],
+                       "--cache-dir", str(uv_cache(env.parent.parent))]
+            # Leave time to retry with pip within the same preparation deadline.
+            stage = "创建环境"
+            sp = _venv(env, [uv, "venv", *options], left() / 2)
+            stage = "安装依赖"
+            result = _install(env, sp, what, [uv, "pip", "install", *options], lambda: left() / 2, say, uv=True)
+            if result["ok"]:
+                return result
+            uv_error = result["detail"]
+        except (DepsError, OSError) as exc:
+            uv_error = error_detail(exc)
+        uv_error = f"uv {stage}失败（{uv_error[:115]}）"
+    else:
+        uv_error = "未找到 uv"
+
+    try:
+        result = _build_with_pip(env, what, left, say)
+    except PrepError as exc:
+        result = {"ok": False, "failed": ["pip"], "detail": str(exc)}
+    if not result["ok"]:
+        # Both causes must fit the progress event and the executor's 300-character note.
+        result["detail"] = f"{uv_error}。venv + pip 失败（{result['detail'][:150]}）"
+    return result
+
+
+def _build_with_pip(env, what, left, say):
+    need = max(11, what.get("need", 0))
+    reason, failed = f"未找到可用的 Python 3.{need} 或更高版本", "venv"
+    tried = set()
+    for base, label in _local_pythons(need):
+        if base in tried:
+            continue
+        tried.add(base)
+        say("建测试环境", f"venv + pip，Python {label}")
+        try:
+            # Never let pip run alongside files left by a failed uv install.
+            if env.exists():
+                shutil.rmtree(env)
+            sp = _venv(env, [base, "-m", "venv", "--without-pip"], left())
+            if sp.parent.name != "python" + label:
+                raise DepsError("venv", f"{base} 创建的环境与 Python {label} 不符")
+            tool = pip_python(base, env.parent, left, label)
+        except (DepsError, OSError) as exc:
+            reason = f"Python {label}：{error_detail(exc)}"
+            failed = getattr(exc, "code", "venv")
+            continue
+        install = [tool, "-m", "pip", "install", "--quiet", "--isolated", "--ignore-installed", "--upgrade"]
+        try:
+            return _install(env, sp, what, install, left, say)
+        except OSError as exc:
+            return {"ok": False, "failed": ["pip"], "detail": error_detail(exc)}
+    return {"ok": False, "failed": [failed], "detail": reason}
+
+
+def _install(env: Path, sp: Path, what: dict, install: list[str], left, say, *, uv=False) -> dict:
+    """Install wheels into the target and read metadata without starting the task's interpreter."""
+    def pip(args: list[str], label: str, target=sp) -> tuple[bool, str]:
         say("安装测试依赖", label)
-        rc, out = _run(install + _pip_args() + args, left(), cwd=env)   # never in the checkout
-        return rc == 0, _last(out)
+        cmd = install + ["--target", str(target), "--only-binary", ":all:"] + _pip_args() + args
+        rc, out = _run(cmd, left(), cwd=env)   # never in the checkout
+        return rc == 0, _last(out) or f"安装器退出码 {rc}"
 
     def written(name: str, lines: list[str]) -> str:
         path = env / name                      # what the installer reads is the worker's own file
@@ -535,10 +633,16 @@ def build(env: Path, repo: Path, what: dict, left, say) -> dict:
     # pytest goes in with the rest, in one run of the installer into the still empty environment
     ok, d = pip([a for _, args in sets for a in args] + ["pytest"],
                 f"{len(sets)} 组依赖" if sets else "pytest")
+    if not ok and uv:
+        # Retry the whole snapshot with pip before reducing it to individual files.
+        return {"ok": False, "failed": ["uv"], "detail": d}
+    successful = []
     if not ok and sets:   # one bad file must not cost the others: each on its own, noting which did not go in
         for label, args in sets:
             ok1, d1 = pip(args, label)
-            if not ok1:
+            if ok1:
+                successful.extend(args)
+            else:
                 failed.append("pyproject.toml" if label.startswith("pyproject.toml") else label)
                 detail = f"{label}: {d1}"
         if "pytest" not in installed(env):
@@ -551,6 +655,17 @@ def build(env: Path, repo: Path, what: dict, left, say) -> dict:
         detail = d
     have = installed(env)
     twice = sorted(n for n, v in have.items() if len(v) > 1)
+    if twice and successful and failed:
+        # Separate pip --target installs can leave two versions when one file pins
+        # a package and another leaves it open. Resolve the good files together.
+        with tempfile.TemporaryDirectory(dir=env) as staging:
+            target = Path(staging) / "site-packages"
+            resolved, _ = pip(successful + ["pytest"], "合并可安装的依赖", target)
+            if resolved and _dists(target, "pytest"):
+                shutil.rmtree(sp)
+                target.rename(sp)
+                have = installed(env)
+                twice = sorted(n for n, v in have.items() if len(v) > 1)
     if twice:
         failed.append("重复版本")
         detail = "同一个包装了两个版本：" + "、".join(twice[:6])
@@ -561,6 +676,9 @@ def build(env: Path, repo: Path, what: dict, left, say) -> dict:
             script.unlink()
         script.write_text(PYTEST_SCRIPT)
         script.chmod(0o755)
+    elif not detail:
+        failed.append("pytest")
+        detail = "安装后未找到 pytest"
     return {"ok": has_pytest, "failed": failed, "detail": detail if (failed or not has_pytest) else ""}
 
 
@@ -614,6 +732,12 @@ def _info(env, what):
             "built": False, "python": what["python_label"]}
 
 
+def _env_version(env, default):
+    """A second local interpreter may have succeeded after the planned one failed."""
+    sp = site_packages(env)
+    return sp.parent.name.removeprefix("python") if sp else default
+
+
 def _ready(env):
     ready = env / ".ready"
     if ready.is_file() and not ready.is_symlink() and has(env, "pytest"):
@@ -665,11 +789,14 @@ def ensure(work_root: Path, repo_name: str, repo: Path, ctx=None, *, what=None) 
                 ctx.check()
             ready = env / ".ready"
             if _ready(env):
-                return out | {"ok": True, "seconds": round(time.monotonic() - t0, 1)}
+                return out | {"ok": True, "python": _env_version(env, out["python"]),
+                              "seconds": round(time.monotonic() - t0, 1)}
             shutil.rmtree(env, ignore_errors=True)       # what a build that was cut short left behind
             res = build(env, repo, what, left, say)
             out |= {"built": True, "ok": res["ok"], "failed": res["failed"], "detail": res["detail"],
                     "seconds": round(time.monotonic() - t0, 1)}
+            if res["ok"]:
+                out["python"] = _env_version(env, out["python"])
             if res["ok"] and not res["failed"]:
                 ready.write_text("\n".join(what["files"]) + "\n")
                 prune(env.parent, env.name.rsplit("-", 1)[0], env)
@@ -696,7 +823,11 @@ here=${{0%/*}}
 left={int(timeout or 1800) + 5}
 while [ ! -d "$here/ready" ]; do
     if [ -d "$here/failed" ] || [ "$left" -le 0 ]; then
-        echo '测试环境准备失败或超时，请查看任务的测试环境记录。' >&2
+        if [ -s "$here/error.txt" ]; then
+            cat "$here/error.txt" >&2
+        else
+            echo '测试环境准备失败或超时，请查看测试环境记录，继续完成其他工作。' >&2
+        fi
         exit 1
     fi
     sleep 1
@@ -719,7 +850,16 @@ exec "$VIRTUAL_ENV/bin/${{0##*/}}" "$@"
         except FileNotFoundError:
             return False
 
-    def complete(self, ok):
+    def complete(self, ok, message=""):
+        if not ok and message:
+            # Write only a new file in the pinned scratch directory. Installer output
+            # is data for the executor, never interpolated into the launcher script.
+            try:
+                fd = os.open("error.txt", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=self.fd)
+                with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as f:
+                    f.write(message + "\n")
+            except OSError:
+                pass  # publish the failure marker even if the detail could not be saved
         os.mkdir("ready" if ok else "failed", dir_fd=self.fd)
 
     def close(self):
@@ -749,7 +889,7 @@ def prepare(work_root, repo_name, repo, tmp, timeout, *, seen=False):
     info = _info(env, what)
     # looked at a moment ago: a prune since then is noticed, a build finished since then is found on first use
     if ready and (env / ".ready").is_file():
-        return info | {"ok": True, "seconds": seconds}, None
+        return info | {"ok": True, "seconds": seconds, "python": _env_version(env, info["python"])}, None
     if not tmp:
         raise OSError("no private temporary directory")
     request = OnDemand(tmp, env, what, timeout)
@@ -767,19 +907,34 @@ def task_env(info: Optional[dict]) -> dict:
 
 PROJECT_NOTES = {
     "zh": ("\n不要改动系统和共用测试环境，不从远端拉取 Git 对象。缺项目依赖时可联网下载，按仓库的锁文件装到任务目录再继续测试"
-           "（npm ci、npx pnpm@锁定版本 install --frozen-lockfile，或用 python -m venv .venv 建独立环境安装）。"
+           "（npm ci、npx pnpm@锁定版本 install --frozen-lockfile，或用 {python} -m venv .venv 建独立环境安装）。"
            "不改锁文件。装不上就先完成其他部分，在回执里写明缺什么、报错和未跑的测试。"),
     "en": ("\nLeave the system and shared test environment unchanged. Do not fetch Git objects. "
            "Download and install missing project dependencies in the task directory using the repo lockfile "
            "(npm ci, npx pnpm@VERSION install --frozen-lockfile with the pinned version, or install in a venv "
-           "created with python -m venv .venv). Keep the lockfile unchanged and resume testing. "
+           "created with {python} -m venv .venv). Keep the lockfile unchanged and resume testing. "
            "If installation fails, finish other work and report missing dependencies, errors and skipped tests."),
 }
 
 
+def failure_note(info: dict, project_lang: Optional[str]) -> str:
+    detail = (info.get("detail") or "原因不明")[:300]
+    # The unversioned python/python3 launchers still point here after failure.
+    python = "python" + (info.get("python") or "3.11")
+    if project_lang == "en":
+        return (f"Test environment setup failed ({detail}). Continue the task. Use a versioned Python in the task "
+                f"directory (e.g. {python} -m venv .venv), install dependencies there and run .venv/bin/python -m pytest.")
+    failure = f"测试环境准备失败（{detail}）。"
+    if project_lang == "zh":
+        return (failure + f"请继续任务。可在任务目录里用带版本号的 Python（如 {python} -m venv .venv）建独立环境，"
+                "自行安装项目依赖后用 .venv/bin/python -m pytest 测试。")
+    return failure + "请继续完成其他工作，跑不了的测试请在结果里写明，不要自己安装。"
+
+
 def note(info: Optional[dict], *, project_lang: Optional[str] = None) -> str:
     """Only ordinary coding orders get the project-local install instructions."""
-    project = PROJECT_NOTES.get(project_lang, "")
+    python = "python" + (info.get("python") or "") if info and not info.get("ok") else "python"
+    project = PROJECT_NOTES.get(project_lang, "").format(python=python)
     if not info:
         return project
     limit = "" if project else "，不要自己安装任何包"
@@ -787,8 +942,7 @@ def note(info: Optional[dict], *, project_lang: Optional[str] = None) -> str:
         return ("\n首次运行 python、python3 或 pytest 时会自动等待测试环境准备完成，"
                 f"可直接用 python -m pytest 或 pytest{limit}。本单解释器入口是 {info['bin']}/python。" + project)
     if not info.get("ok"):
-        failure = "\n测试依赖没有装成（" + (info.get("detail") or "原因不明")[:300] + "）"
-        return failure + ("。" + project if project else "：跑不了的测试请在结果里写明，不要自己安装。")
+        return "\n" + failure_note(info, project_lang) + project
     line = (f"\n测试依赖已装好（按 {('、'.join(info['files'][:6]))}，含 pytest，Python {info.get('python') or ''}）："
             f"直接用 python -m pytest 或 pytest 跑测试{limit}。解释器是 {info['bin']}/python。")
     if info.get("failed"):

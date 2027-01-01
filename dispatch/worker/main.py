@@ -25,7 +25,7 @@ from typing import Optional
 import httpx
 
 from common import command_tools, config, deployment, trust, executor_limits, push_policy, priority, shield, dispatch_tools
-from worker import event_buffer, threads, uplink, live as live_output, ide_live
+from worker import event_buffer, threads, uplink, live as live_output, ide_live, ide_warm, web_terminal
 from common import machine as machine_info, merge_tests
 
 config.load_env()
@@ -51,11 +51,13 @@ from worker import output_handoff, storage_gate, wsl  # noqa: E402
 from worker import outbox, folder_backfill, kept_outputs, exitnote, generations, isolation, provision, runtime, selfcheck, sshkey, handover  # noqa: E402
 from worker import task_deletion, clean_policy, cleanup_audit, cleaner, evict, input_cache, kept, openai_entry, order_limits, pace, recovery_review  # noqa: E402
 from worker.kept import Kept  # noqa: E402
-from worker import rustdesk, mirror_fresh, spares, sparse_prep, progress_notes, executor_view, wb_history, snapshot_marks, work_snapshot  # noqa: E402
+from worker import cloud_desktop, rustdesk, mirror_fresh, spares, sparse_prep, progress_notes, executor_view, wb_history, snapshot_marks, work_snapshot  # noqa: E402
 from worker import finishing, stall_signals, session_slim, supervisor, task_append, tmp_expire, unattended  # noqa: E402
 from worker import workspace  # noqa: E402
 from worker import local_snapshot, repo_index, rescue_bundle, salvage, selfstat, usage_backfill, repo_check, mail_look, main_look, cloud_space, cloud_cleanup, cloud_legacy, task_preserve  # noqa: E402
 from common import recovery_review as review
+from common import trial_isolation
+from worker import trial_sandbox
 from common import cloud_git, output_note, session_usage, tool_preview  # noqa: E402
 from worker.beat_manager import Beat, REASON as SLOW_REASON  # noqa: E402
 from worker.procstate import ProcState, reap_leftovers, state_file, work_paths  # noqa: E402
@@ -157,7 +159,7 @@ MEM_GATE = config.get("AGENT_RUNTIME_MEM_GATE") == "1"   # legacy host-pressure 
 MEM_KILL_GAP_S = 20
 MEM_EVICT_AFTER = 3
 INPUTS_STAGE = "附件"   # the stage while large input files arrive: 「备料中：附件 320 / 1123 MB」
-WORKER_FEATURES = (ide_live.FEATURE, account_checks.FEATURE, dispatch_tools.FEATURE, dispatch_tools.CONTROLLER, "inbox_jobs_v1", merge_job.FEATURE, merge_batch.FEATURE, merge_batch.ELSEWHERE, "attachments", "previous_outputs", "output_recovery", "completion_replay", "prep", "subdir", "capabilities", "slots",
+WORKER_FEATURES = (ide_live.FEATURE, account_checks.FEATURE, dispatch_tools.FEATURE, dispatch_tools.CONTROLLER, "inbox_jobs_v1", merge_job.FEATURE, merge_job.START, merge_batch.FEATURE, merge_batch.ELSEWHERE, "attachments", "previous_outputs", "output_recovery", "completion_replay", "prep", "subdir", "capabilities", "slots",
                    live_output.FEATURE, "idle_upgrade", "progress_notes", "executor_view", work_snapshot.FEATURE, "wb_output_isolation", "wb_history",
                    "lease_diag", "branch_repair", "start_check", "codex_defaults_v1", repo_check.FEATURE, main_look.FEATURE, mail_look.FEATURE, "checkout_paths", "checkout_only",
                    local_snapshot.FEATURE, workspace.FEATURE, task_model.FEATURE, cli_policy.FEATURE, model_gateway.FEATURE, model_gateway.RETURN,
@@ -166,14 +168,19 @@ WORKER_FEATURES = (ide_live.FEATURE, account_checks.FEATURE, dispatch_tools.FEAT
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
-def worker_features():
+def worker_features(*, trial_ready=False):
+    features = [*WORKER_FEATURES]
+    if trial_ready:
+        features.append(trial_isolation.FEATURE)
+    if web_terminal.enabled():
+        features.append(web_terminal.wire.FEATURE)
     if os.environ.get("AGENT_RUNTIME_CLOUD_ID"):
-        return [f for f in WORKER_FEATURES if f != account_checks.FEATURE]
-    return [*WORKER_FEATURES, *([gemini.FEATURE, gemini.SITE_FEATURE] if "gemini" in ADAPTERS else [])]
+        return [*features, machine_info.CLOUD_SUBSCRIPTIONS]
+    return [*features, *([gemini.FEATURE, gemini.SITE_FEATURE] if "gemini" in ADAPTERS else [])]
 
 
-def lease_payload(worker_id: str, excluded=()) -> dict:
-    body = {"worker_id": worker_id, "features": worker_features()}
+def lease_payload(worker_id: str, excluded=(), *, trial_ready=False) -> dict:
+    body = {"worker_id": worker_id, "features": worker_features(trial_ready=trial_ready)}
     if excluded:
         body["exclude_adapters"] = sorted(excluded)
     return body
@@ -1213,6 +1220,11 @@ class Worker:
             if not Worker.onboarding_held(self) and not getattr(self, "onboarding_busy", False):
                 self.provision_kick()
                 Worker.mirror_watch(self)
+                # A newly provisioned sandbox can become usable after registration.
+                # Only a fresh registration may add the capability again.
+                if (getattr(self, "trial_ready", None) is False and not self.stopping
+                        and await asyncio.to_thread(trial_sandbox.ready)):
+                    await self.register()
 
     @staticmethod
     def waits_for_mirror(caps: Optional[dict]) -> bool:
@@ -1450,6 +1462,7 @@ class Worker:
             lane.warm.memory = info
             if high or info.get("level") in (mempressure.TIGHT, mempressure.CRITICAL):
                 await lane.warm.trim(clear=True)
+        await ide_warm.relieve(self, info, high or info.get("level") != mempressure.OK)
         if high != was:
             log(f"memory pressure {'high: no new orders for now' if high else 'back to normal: taking orders again'}"
                 f" (psi some {info.get('psi_some')} full {info.get('psi_full')}, mac level {info.get('mac_level')},"
@@ -1846,6 +1859,18 @@ class Worker:
             beat.success(response)
         return response
 
+    async def terminal_installed(self, names) -> None:
+        """A configured CLI installed from the pool can join without restarting the worker."""
+        configured = {n.strip() for n in config.get("AGENT_RUNTIME_ADAPTERS").split(",")}
+        missing = (configured & names) - set(self.adapters)
+        if not missing or self.stopping:
+            return
+        await asyncio.to_thread(resolve_programs, force=True)
+        added = [n for n in available(sorted(missing)) if n not in self.adapters]
+        if added and not self.stopping:
+            self.adapters.extend(added)
+            await self.register()
+
     async def register(self) -> None:
         """Retries forever with backoff: an unreachable server, bad TLS, 401 or 5xx never stop the worker."""
         self.station = None
@@ -1855,12 +1880,14 @@ class Worker:
         while True:
             try:
                 started = time.monotonic()
+                self.trial_ready = await asyncio.to_thread(trial_sandbox.ready)
+                features = worker_features(trial_ready=self.trial_ready)
                 r = await self.post("/w/register", {"name": self.name, "host": self.host,
                                                     "adapters": self.adapters,
                                                     **gemini.registration(self),
                                                     "max_concurrency": self.local_concurrency,
                                                     "version": VERSION,
-                                                    "features": worker_features(),
+                                                    "features": features,
                                                     **self.code_report(), **self.runtime_report(),
                                                     **self.onboard_report(), **await self.machine_report(),
                                                     **({"restart": note} if (note := getattr(self, "restart_note", None)) else {}),
@@ -1951,21 +1978,28 @@ class Worker:
             pass
         if isinstance(self, Worker):   # an earlier change (stand-ins used by tests of the heartbeat skip it, as for an earlier change)
             try:
+                report.update(cloud_desktop.report(self))
                 report.update(await Worker.rustdesk_report(self))
             except Exception:
                 pass
         if stats := getattr(self, "self_stats", None):
             report["self"] = stats
+        if "usage" not in fields and machine_info.is_cloud_host(getattr(self, "host", None)):
+            await Worker.check_cloud_logins(self)
         if (c := getattr(self, "control", None)) and not c.active:
             # Ownership may have changed during the machine readings above.
             return await uplink.beat(self, {
                 "worker_id": self.worker_id, "draining": True, "retrying": self.retrying.copy()})
         response = await uplink.beat(self, {
-            "worker_id": self.worker_id, "features": worker_features(), **fields,
+            "worker_id": self.worker_id,
+            "features": worker_features(trial_ready=getattr(self, "trial_ready", False)),
+            **fields,
             **self.runtime_report(), **Worker.onboard_report(self), **report})
         if response.status_code == 200 and response.content:
             command = response.json()
-            if command.get("account_tests") and not machine_info.is_cloud_host(getattr(self, "host", None)):
+            if isinstance(self, Worker):
+                cloud_desktop.receive(self, command.get("desktop"))
+            if command.get("account_tests"):
                 account_checks.receive(self, command["account_tests"])
             if batch and command.get("cleanup_ack"):
                 await asyncio.to_thread(cleanup_audit.acknowledge, self, batch, command["cleanup_ack"])
@@ -2066,6 +2100,7 @@ class Worker:
                     self.note_slots(r.json())
                     self.note_onboard(r.json())
                     Worker.note_gemini(self, r.json())
+                    Worker.note_recheck(self, r.json())
                     if r.json().get("lease_probe") and not self.live_adapters:
                         await self.renew_once()
             except Exception as e:
@@ -2089,10 +2124,23 @@ class Worker:
         except Exception as e:   # never stops the worker
             log(f"mirror prewarm failed: {e!r}")
 
+    async def check_cloud_logins(self):
+        """Wake only the changed account's probe, without running a model turn on every heartbeat."""
+        wakes = getattr(self, "probe_wakes", {})
+        names = [a for a in machine_info.CLOUD_ADAPTERS if a in wakes]
+        if not names:
+            return
+        try:
+            current = await Worker.reading(self, "cloud_logins", lambda: {a: probes.cloud_login(a) for a in names})
+        except asyncio.TimeoutError:
+            return
+        for name, logged in current.items():
+            if logged != getattr(self, "cloud_logins", {}).get(name) and name in wakes:
+                wakes[name].set()
+
     async def probe_once(self, names=None) -> dict:
         """Report each adapter independently, even while a launch is stuck."""
-        if machine_info.is_cloud_host(getattr(self, "host", None)):
-            return {}  # No local account. The gateway supplies credentials only for a lease.
+        cloud = machine_info.is_cloud_host(getattr(self, "host", None))
         if names is None:
             names = list(self.adapters)
             if gemini.gemini_requested() and "gemini" not in names:
@@ -2100,20 +2148,34 @@ class Worker:
         report = {}
 
         async def check(name):
+            if cloud and name not in machine_info.CLOUD_ADAPTERS:
+                return
             if name == "gemini" and any(getattr(a, "name", None) == name for a in self.live_adapters.values()):
                 return  # personal status checks have their own preflight
             for attempt in range(2):
+                idle = not Worker.parallel_work(self)
                 probed_at = datetime.now(timezone.utc).isoformat()
                 try:
-                    r = await probes.probe(name)
+                    if cloud:
+                        logged = await asyncio.to_thread(probes.cloud_login, name)
+                        self.__dict__.setdefault("cloud_logins", {})[name] = logged
+                    if cloud and not logged:
+                        r = dict(health="auth", health_reason=probes.PROBE_AUTH, account_type=None)
+                    else:
+                        r = await probes.probe(name)
+                        if cloud and r and r.get("health") in ("ok", "quota", "model"):
+                            # Some CLI releases omit the key source in an otherwise successful response.
+                            r.setdefault("account_type", "subscription")
                 except Exception as e:
                     r = {"health": "error", "health_reason": f"probe failed: {type(e).__name__}"}
                 if not r or Worker.background_held(self):
                     break
+                waiting = r.get("health_reason") == probes.WAIT_TIMEOUT
+                timeout = r["health"] == "timeout" or waiting
+                busy = timeout and await asyncio.to_thread(startup.pressure, self)
+                if Worker.background_held(self):
+                    return
                 if name != "gemini":
-                    busy = r["health"] == "timeout" and await asyncio.to_thread(startup.pressure, self)
-                    if Worker.background_held(self):
-                        return
                     held = name in getattr(self, "startup_blocked", ())
                     r = startup.observe(self, name, r, busy)
                     if held != (name in self.startup_blocked):
@@ -2123,8 +2185,12 @@ class Worker:
                         if poll and not poll.done():
                             poll.cancel()
                 r = dict(r, probed_at=probed_at)
+                if timeout:
+                    # A wait after output must never count as a silent launch in startup.observe.
+                    r["probe_idle"] = idle and not busy and not Worker.parallel_work(self)
                 report[name] = r
-                if (r["health"] not in ("timeout", "error") or attempt
+                # Report a busy wait immediately. Defer its retry until the machine is free.
+                if (r["health"] not in ("timeout", "error") or attempt or (waiting and not r["probe_idle"])
                         or name in getattr(self, "startup_blocked", ())):
                     break
                 log(f"health: {name}={r['health']}, probing again")
@@ -2150,7 +2216,15 @@ class Worker:
         await asyncio.gather(*(check(name) for name in names))
         return report
 
+    def note_recheck(self, reply):
+        # Only wake a sleeping probe. An in-flight check already supplies the next result.
+        for name in reply.get("upgrade_recheck", ()):
+            if wake := getattr(self, "probe_wakes", {}).get(name):
+                wake.set()
+
     async def probe_loop(self) -> None:
+        self.probe_wakes = {}
+
         async def periodic(name):
             while True:
                 start = time.monotonic()
@@ -2162,15 +2236,37 @@ class Worker:
                         volume = await read_probe.check(self.work_root)
                         if volume is not None and not Worker.background_held(self):
                             self.read_volume = volume
-                    elif name != "gemini" or gemini.gemini_requested():
+                    elif (gemini.gemini_requested() if name == "gemini" else name in self.adapters):
                         await self.probe_once([name])
                 except Exception as exc:
                     log(f"health check failed: {type(exc).__name__}")
-                await asyncio.sleep(max(1, min(PROBE_SECONDS, 120) - (time.monotonic() - start)))
+                due = max(time.monotonic() + 1, start + min(PROBE_SECONDS, 120))
+                if name is None:
+                    await asyncio.sleep(due - time.monotonic())
+                    continue
+                wake = self.probe_wakes[name] = asyncio.Event()
+                try:
+                    while time.monotonic() < due:
+                        await asyncio.wait_for(wake.wait(), due - time.monotonic())
+                        wake.clear()
+                        if machine_info.is_cloud_host(getattr(self, "host", None)):
+                            break
+                        if Worker.parallel_work(self) or await asyncio.to_thread(startup.pressure, self):
+                            continue
+                        if not Worker.parallel_work(self):
+                            break
+                except asyncio.TimeoutError:
+                    pass
+                finally:
+                    self.probe_wakes.pop(name, None)
 
         # Only the active generation probes. Its peer may still own the frozen orders.
         names = set(self.adapters)
-        if "gemini" in ADAPTERS:
+        if web_terminal.enabled():
+            names.update(web_terminal.wire.MODES[1:])  # an administrator can install these while we run
+        if machine_info.is_cloud_host(getattr(self, "host", None)):
+            names.intersection_update(machine_info.CLOUD_ADAPTERS)
+        elif "gemini" in ADAPTERS:
             names.add("gemini")     # it can be switched on in the page at any time
         await asyncio.gather(periodic(None), *(periodic(name) for name in names))
 
@@ -2595,7 +2691,7 @@ class Worker:
                 known = policy.__dict__.get("holds", {}).get(str(path)) or {}
                 cleanup.hold(policy, path, code, known.get("why") if known.get("code") == code else None, spent)
                 summary["freed_bytes"] += size
-                if code not in ("running", "session_busy", "not_finished", "not_reached", "snapshot_pending"):
+                if code not in ("running", "directory_open", "session_busy", "not_finished", "not_reached", "snapshot_pending"):
                     policy.cursor.refuse(relative)
             else:
                 if cleanup.expire_due(facts):
@@ -3335,6 +3431,8 @@ class Worker:
         if clock:
             parts = {k: round(v - spent.get(k, 0), 1) for k, v in clock.steps.items()}
             stats["parts"] = {k: v for k, v in sorted(parts.items(), key=lambda kv: -kv[1]) if v > 0}
+        # This step only targets the worker's task installer cache, including on shared hosts.
+        removed += await step("caches", cleanup.caches, root, None, policy) or 0
         if getattr(policy, "tasks_only", False):
             await pace.run(cleanup.recount_kept, policy)
             return removed, []
@@ -3705,7 +3803,14 @@ class Worker:
                 await (self.run_cleanup(for_upgrade=True) if for_upgrade
                        else self.run_cleanup(quick=True) if quick else self.run_cleanup())
                 if request_id and self.cleanup_report:
-                    self.cleanup_report["request_id"] = request_id
+                    report = self.cleanup_report
+                    if request_id.startswith("cloud_"):
+                        # Publish the receipt with this sweep's id only after the disk
+                        # check. A skipped sweep cannot reuse a previous success.
+                        report.pop("cloud_saved", None)
+                        if report is not before and not self.cleanup_failed and not self.cleanup_partial:
+                            report["cloud_saved"] = await asyncio.to_thread(task_preserve.cloud_retirement_ready, self)
+                    report["request_id"] = request_id
             except Exception as e:
                 log(f"cleanup failed: {clean_policy.located(e)}")
                 report = getattr(self, "cleanup_report", None)
@@ -3801,7 +3906,8 @@ class Worker:
         # The outer loop still checks admission and backs off between attempts.
         request_id = getattr(self, "lease_request_id", None) or os.urandom(16).hex()
         self.lease_request_id = request_id
-        body = lease_payload(self.worker_id, getattr(self, "startup_blocked", ()))
+        body = lease_payload(self.worker_id, getattr(self, "startup_blocked", ()),
+                             trial_ready=getattr(self, "trial_ready", False))
         try:
             # Capture a burst between two heartbeats without waiting for ps or a disk.
             if group := getattr(getattr(self, "tracker", None), "cgroup_memory", None):
@@ -3872,6 +3978,8 @@ class Worker:
                            asyncio.create_task(storage.loop(self)), asyncio.create_task(storage.space_loop(self)),
                            asyncio.create_task(cloud_space.loop(self))]
         if isinstance(self, Worker):   # checkouts written before an order needs them
+            if web_terminal.enabled():
+                self.background.append(asyncio.create_task(web_terminal.Station().run(self)))
             self.background.append(asyncio.create_task(dedicated.loop(self, log)))
             self.background.append(asyncio.create_task(spares.loop(
                 self, log, lambda: bool(Worker.background_held(self) or self.stopping),
@@ -3885,6 +3993,7 @@ class Worker:
             self.background.append(asyncio.create_task(self.http.watch(self, log), name=KEEP))
         if hasattr(self, "state_dir"):
             await outbox.start(self)
+            ide_warm.resume(self)
             self.background.append(asyncio.create_task(folder_backfill.loop(self)))
             self.background.append(asyncio.create_task(kept_outputs.loop(self, log)))
         if isinstance(self, Worker) and prep.GIT_DEPTH <= 0:
@@ -3894,9 +4003,8 @@ class Worker:
             self.background.append(asyncio.create_task(usage_backfill.loop(self)))
         if onboarding:
             # The separate chat lane runs on local accounts without a gateway grant.
-            if not machine_info.is_cloud_host(getattr(self, "host", None)):
-                self.openai_lane = openai_entry.Lane(self, log)
-                self.background.append(asyncio.create_task(self.openai_lane.loop(), name=KEEP_LANE))
+            self.openai_lane = openai_entry.Lane(self, log)
+            self.background.append(asyncio.create_task(self.openai_lane.loop(), name=KEEP_LANE))
             # read-only repository checks the server asks for; beside the orders, never in their way
             self.background.append(asyncio.create_task(repo_check.loop(
                 self, lambda: config.get("AGENT_RUNTIME_GIT_BASE") or "")))
@@ -4121,6 +4229,7 @@ class Worker:
         self.mem = info
         if level != mempressure.OK and (lane := getattr(self, "openai_lane", None)):
             await lane.warm.trim(clear=True)
+        await ide_warm.relieve(self, info, level != mempressure.OK)
         if self.lease_held() and self.lease_poll:
             self.lease_poll.cancel()  # server returns a disconnected long poll's lease
         if level != mempressure.CRITICAL:
@@ -4417,12 +4526,30 @@ class Worker:
     async def _run_leased_task(self, task, owner):
         received = task.get("_received_at", time.monotonic())
         tid = task["id"]
+        trial = task.get(trial_isolation.FEATURE) is True
+        if trial:
+            task = dict(task, trusted=False)
+            self.trial_ready = await asyncio.to_thread(trial_sandbox.ready)
+            if not self.trial_ready:
+                return await gemini.reject_lease(self, tid, {**owner, **({"completion_key": task["completion_key"]}
+                                                  if task.get("completion_key") else {})}, trial_isolation.MESSAGE,
+                                                  code=trial_isolation.UNAVAILABLE)
         if machine_info.is_cloud_host(getattr(self, "host", None)):
-            grant = task.get(model_gateway.FEATURE)
-            if (task.get("adapter") not in ("claude_code", "codex") or not isinstance(grant, dict)
-                    or not grant.get("token") or not str(grant.get("base_url")).startswith("/w/model/")):
+            name = task.get("adapter")
+            reason = None
+            if name not in machine_info.CLOUD_ADAPTERS:
+                reason = "Unsupported cloud executor"
+            elif model_gateway.FEATURE in task:
+                # A malformed grant must never turn into a request on the owner's account.
+                grant = task[model_gateway.FEATURE]
+                if (not isinstance(grant, dict) or not isinstance(grant.get("token"), str)
+                        or not grant["token"].strip() or not str(grant.get("base_url")).startswith("/w/model/")):
+                    reason = "Invalid site API grant"
+            elif task.get("codex_local_api") or not await probes.cloud_ready(self, name):
+                reason = str(probes.CloudLoginRequired(name))
+            if reason:
                 await gemini.reject_lease(self, tid, {**owner, "completion_key": task["completion_key"]}
-                                          if task.get("completion_key") else owner, "Cloud worker requires a site API grant")
+                                          if task.get("completion_key") else owner, reason)
                 return
         if task.get(ide_live.FEATURE):
             return await ide_live.run(self, task, owner)
@@ -4916,7 +5043,7 @@ class Worker:
         async def collect_usage(native):
             nonlocal session_segment
             if (session_segment is not None or not generation or name not in ("codex", "claude_code")
-                    or adapter is None or task.get(model_gateway.FEATURE)):
+                    or adapter is None or trial or task.get(model_gateway.FEATURE)):
                 return
             try:
                 # Freeze the window after appended turns, before uploads
@@ -5114,6 +5241,7 @@ class Worker:
         # putting the code and files in place says where it has got to (an event at every new stage,
         # and at least every PREP_BEAT_S while a stage lasts) and has a limit of its own (PREP_TIMEOUT)
         ctx = prep.Ctx(received=received)
+        ctx.trial = trial
         timing = ctx.timing
         prepping = [False]
         install_ctx = None
@@ -5208,14 +5336,18 @@ class Worker:
                 install_ctx.limit_s = -1
                 raise
             except Exception as exc:
-                deps_info = {"ok": False, "detail": type(exc).__name__, "files": deps_info["files"], "failed": [],
+                deps_info = {"ok": False, "detail": deps.error_detail(exc), "files": deps_info["files"], "failed": [],
+                             "python": deps_info["python"],
                              "seconds": round(time.monotonic() - install_ctx.t0, 1)}
             finally:
                 install_ctx = None
                 deps.install_owner.reset(token)
                 self.installers.pop(tid, None)
+            if deps_info.get("detail"):
+                deps_info["detail"] = scrub(deps_info["detail"], private_values())
+            message = "" if deps_info["ok"] else deps.failure_note(deps_info, project_deps_lang)
+            deps_request.complete(deps_info["ok"], message)
             await report_deps(deps_info)
-            deps_request.complete(deps_info["ok"])
 
         async def report_finishing(payload):
             packet = {**owner, **generation, "events": [{"kind": finishing.EVENT, "payload": scrub(payload, private_values())}]}
@@ -5673,7 +5805,7 @@ class Worker:
                 created_fd = None
             directory_ready = True
             preparation = task.get("preparation") or {}
-            if repo_info and preparation.get("test_env", True):   # read the dependency files while the rest of the input files arrives
+            if not trial and repo_info and preparation.get("test_env", True):   # read the dependency files while the rest of the input files arrives
                 deps_early = asyncio.create_task(asyncio.to_thread(deps.look, self.work_root, task["repo"], repo_dir))
             checkout = getattr(ctx, "checkout_receipt", None)
             if checkout:
@@ -5683,7 +5815,7 @@ class Worker:
             timing.step("上报工作目录")
             await emit("started", {"worker_id": self.worker_id, "adapter": name, "workdir": str(workdir), "folder_outputs": True,
                                    "run_mode": mode, "run_mode_why": why,
-                                   "isolation": isolation.for_task(name, adapter.trusted, getattr(self, "capabilities", None)),
+                                   "isolation": {"state": "on"} if trial else isolation.for_task(name, adapter.trusted, getattr(self, "capabilities", None)),
                                    "branch": branch, "resumed": bool(task.get("native_session_id")),
                                    **({"start_check": start_check} if start_check else {}),
                                    **({"repo": {"dir": prep.REPO_DIR, "commit": repo_info["commit"],
@@ -5906,7 +6038,8 @@ class Worker:
                         deps.prepare, self.work_root, task["repo"], repo_dir, launcher_dir, ctx.limit_s,
                         seen=await deps_early)
                 except Exception as exc:  # optional, even when there is no usable scratch space
-                    deps_info = {"ok": False, "detail": type(exc).__name__, "files": [], "failed": []}
+                    deps_info = {"ok": False, "detail": scrub(deps.error_detail(exc), private_values()),
+                                 "files": [], "failed": []}
                 if deps_info:
                     adapter.extra_env = deps.task_env(deps_info)
                     adapter.test_bin = deps_info.get("bin", "")
@@ -5996,7 +6129,11 @@ class Worker:
                 adapter.extra_env = Worker.executor_env(self, task, launch_env)
                 if getattr(adapter, "merge_order", False):
                     adapter.extra_env.update(merge_job.executor_env(launch_env.get(resguard.RENDER_ENV)))
-                if task.get(model_gateway.FEATURE):
+                if trial:
+                    # Set on every launch, including appended turns and replacement adapters.
+                    adapter.trial_scope = (task, self.url)
+                    adapter.trusted = False
+                elif task.get(model_gateway.FEATURE):
                     # After an API failure the session already belongs to this CLI home.
                     imported = await asyncio.to_thread(model_gateway.configure, adapter, task, self.url,
                                                        self.work_root, None if retries.history else session)
@@ -6020,7 +6157,8 @@ class Worker:
                 timing.step("启动执行器")
                 adapter.low_priority = coding
                 if name == "codex":
-                    adapter.codex_local_api = task.get("codex_local_api") is True
+                    adapter.codex_local_api = (task.get("codex_local_api") is True
+                                               or bool(trial and task.get(model_gateway.FEATURE)))
                     adapter.requires_commands = task.get("requires_commands") is True and not addition
                 await asyncio.to_thread(cli_policy.prepare, adapter, str(workdir))
                 if task.get(dispatch_tools.FEATURE):
@@ -6038,8 +6176,16 @@ class Worker:
                         adapter.trusted = False
                         text = controller.prompt(text, controller_packet, name == "gemini")
                     if name != "gemini":
-                        adapter.dispatch_url = self.url.rstrip("/") + "/mcp"
+                        adapter.dispatch_url = (trial_sandbox.DISPATCH if trial else self.url.rstrip("/") + "/mcp")
                         adapter.dispatch_token = dispatch_token
+                if not timing_sent and (lease := (task.get("merge_job") or {}).get(merge_job.START)):
+                    await merge_job.confirm_start(self.post, tid, owner, lease)
+                    if interrupted():
+                        raise merge_job.LeaseLost
+                # Preparation and later turns may be far apart. Recheck after any logout during that gap.
+                if (not task.get(model_gateway.FEATURE) and machine_info.is_cloud_host(getattr(self, "host", None))
+                        and not await asyncio.to_thread(probes.cloud_login, name)):
+                    raise probes.CloudLoginRequired(name)
                 await self.launch(adapter, text, str(workdir), session, cancel, stopped)
                 await report_timing(True)
                 if inbox and not addition and not inbox.receiver:
@@ -6730,6 +6876,10 @@ class Worker:
                 await finish("failed", res, error_code="AGENT_FAILED",
                              error_msg=(res.get("selection_error") or
                                         f"exit {res.get('exit_code')} subtype {res.get('subtype')}"), native=native)
+        except merge_job.LeaseLost:
+            return  # only the new owner can start or complete this merge
+        except probes.CloudLoginRequired as exc:
+            await finish("failed", error_code="ADAPTER_UNAVAILABLE", error_msg=str(exc))
         except cli_policy.ShellDisabled:
             await finish("failed", error_code=command_tools.CODE, error_msg=command_tools.MESSAGE)
         except cloud_space.RestoreInterrupted:

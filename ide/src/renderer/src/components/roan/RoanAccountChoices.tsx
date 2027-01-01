@@ -1,3 +1,4 @@
+import { confirmSiteSwitch } from './RoanSiteSwitchPrompt'
 import React, { useState } from 'react'
 import { toast } from 'sonner'
 import { useTranslate } from '@/i18n/use-translate'
@@ -19,6 +20,7 @@ export function RoanAccountChoices({
   }
 
   async function select(owner: string): Promise<void> {
+    if (!(await confirmSiteSwitch())) return
     setBusy(true)
     const result = await window.api.roan.switchAccount(owner).catch(() => ({ ok: false }))
     setBusy(false)

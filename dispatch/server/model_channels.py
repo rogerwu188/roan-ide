@@ -46,6 +46,7 @@ def init(db):
             ("stopped", "TEXT"),              # {reason, at}: out of use until a test passes
             ("managed_by", "TEXT"),           # the main site that sent this row: only looked at here, never changed
             ("managed_id", "TEXT"),
+            ("tested", "TEXT"),               # channel_test: the latest test from the list, as the page shows it
         ):
             if name not in columns:
                 db.run(f"ALTER TABLE media_providers ADD COLUMN {name} {spec}")
@@ -95,7 +96,7 @@ NO_RATE = "暂无官方单价"
 _RATED: set = set()
 
 
-def _rated(row, kind, name) -> bool:
+def rated(row, kind, name) -> bool:
     """Can this model's cost be told? Text: the official price list. Pictures and videos: what the channel charged."""
     db = media._S.db
     if kind not in TEXT:
@@ -109,7 +110,7 @@ def _rated(row, kind, name) -> bool:
 
 def unrated(row, kind, names) -> list:
     """With a total limit, a model whose cost cannot be told may not use the channel."""
-    return [] if row.get("total_limit_usd") is None else [n for n in names if not _rated(row, kind, n)]
+    return [] if row.get("total_limit_usd") is None else [n for n in names if not rated(row, kind, n)]
 
 
 def deployments(row) -> dict:
@@ -168,6 +169,24 @@ def note(channel_id: str, **found) -> None:
                 db.run("UPDATE media_providers SET notes=? WHERE id=?", json.dumps(new, ensure_ascii=False), channel_id)
 
 
+def channel(row, item, kind):
+    """One service of a local channel as the gateway uses it, or None without any model."""
+    ids, mapping, blocked = _reach(row, kind, item)
+    chosen = item["default_model"]
+    if chosen not in ids and chosen not in mapping:
+        chosen = ids[0] if ids else next(iter(mapping), None)
+    if not chosen and not blocked:
+        return None
+    stopped = json.loads(row.get("stopped") or "null")
+    extra = {key: row.get(key) for key in BUDGET} | {
+        "blocked": f"已停用：{stopped['reason']}" if stopped else blocked, "dropped": json.loads(row.get("dropped") or "[]"),
+        "price_rate": rate(row) if rate(row) != 1 else None, "wire": json.loads(row.get("wire") or "null"),
+        "talk_only": talk_only(row), "managed_by": bool(row["managed_by"]) or None, **_seen(row)}
+    return ({key: row[key] for key in ("id", "name", "vendor", "base_url", "region", "daily_limit_usd")}
+            | {"default_model": chosen, "model_map": mapping, "ids": ids}
+            | {k: v for k, v in extra.items() if v not in (None, [])})
+
+
 def channels(kind: str) -> list[dict]:
     if kind not in KINDS:
         return []
@@ -180,25 +199,7 @@ def channels(kind: str) -> list[dict]:
                       total_limit_usd,total_from,expires_on,price_tier,price_rate,deployments,checks,wire,notes,
                       stopped,dropped,managed_by
                FROM media_providers WHERE enabled=1 ORDER BY position,created_at""")]
-    result = []
-    for row, config in st.channel_rows:
-        item = config[kind]
-        if not item["enabled"]:
-            continue
-        ids, mapping, blocked = _reach(row, kind, item)
-        chosen = item["default_model"]
-        if chosen not in ids and chosen not in mapping:
-            chosen = ids[0] if ids else next(iter(mapping), None)
-        if not chosen and not blocked:
-            continue
-        stopped = json.loads(row.get("stopped") or "null")
-        extra = {key: row.get(key) for key in BUDGET} | {
-            "blocked": f"已停用：{stopped['reason']}" if stopped else blocked, "dropped": json.loads(row.get("dropped") or "[]"),
-            "price_rate": rate(row) if rate(row) != 1 else None, "wire": json.loads(row.get("wire") or "null"),
-            "talk_only": talk_only(row), "managed_by": bool(row["managed_by"]) or None, **_seen(row)}
-        result.append({key: row[key] for key in ("id", "name", "vendor", "base_url", "region", "daily_limit_usd")}
-                      | {"default_model": chosen, "model_map": mapping, "ids": ids}
-                      | {k: v for k, v in extra.items() if v not in (None, [])})
+    result = [ch for row, config in st.channel_rows if config[kind]["enabled"] and (ch := channel(row, config[kind], kind))]
     cache = getattr(media._S.db, "mirror_models", None)
     if cache:   # the channels the main site provides
         result.extend(cache.routes(kind))
@@ -660,6 +661,7 @@ def managed(row):
 
 
 def _view(row, totals, confirmed):
+    from server import channel_test
     day = media._S.now()[:10]
     ok, text = state(row, day)
     budget = channel_budget.view(media._S.db, row, day)
@@ -684,7 +686,7 @@ def _view(row, totals, confirmed):
     if row.get("total_limit_usd") is not None:
         extra["unrated"] = {k: bad for k, item in settings(row).items() if item["enabled"] and (
             bad := unrated(row, k, listed(row, k)))}
-    extra |= {"price_rate": rate(row)} | {k: v for k, v in _seen(row).items()}
+    extra |= {"price_rate": rate(row), "check": channel_test.view(row, media._S.now())} | {k: v for k, v in _seen(row).items()}
     return {k: row[k] for k in ("id", "name", "vendor", "base_url", "region", "position", "daily_limit_usd",
                                 "models_at", "protocol")} | {
         "enabled": bool(row["enabled"]), "key_set": bool(row["key_ct"]), "serves": settings(row),
@@ -962,6 +964,9 @@ def _save(body: Change, user, cid=None):
             nonce, ct = media.seal(cid, key)
             values.update(key_alg=key_vault.ALG, key_nonce=nonce, key_ct=ct, key_set_at=ts)
         if row:
+            new = {**row, **values}
+            if key or settings(new) != settings(row) or any(new[k] != row[k] for k in ("vendor", "base_url", "region", "deployments")):
+                values["tested"] = None   # the latest test was about the settings before
             _update(cid, values, row)
             if "models" in values or "serves" in body.model_fields_set:
                 rested(cid)
@@ -996,6 +1001,7 @@ def _pool_channel(row, day):
 
 
 def install(s):
+    from server import channel_test
     router = APIRouter(prefix="/v1/model-channels", dependencies=[Depends(s.admin_auth)])
 
     @router.get("")
@@ -1007,7 +1013,9 @@ def install(s):
         local = [r for r in providers if not mirror_models.managed_id(r["id"])]
         history = {}
         if pool:
-            rows = [_pool_channel(r, day) for r in local]
+            # A mirror's own channels can be tested there. The pool and the platform's rows stay as they are.
+            rows = [_pool_channel(r, day) | ({} if pool or r.get("managed_by") else {"check": channel_test.view(r, s.now())})
+                    for r in local]
         else:
             totals, confirmed = spend(day), _confirmed(day)
             rows = [_view(r, totals, confirmed) for r in local]
@@ -1030,6 +1038,10 @@ def install(s):
     @router.post("/test")
     def test_channel(body: Probe):
         return _test(body)
+
+    @router.post("/{cid}/check")
+    async def check_channel(cid: str):
+        return await channel_test.start(s, cid)
 
     @router.post("", status_code=201)
     def add_channel(body: Change, user=Depends(s.admin_auth)):

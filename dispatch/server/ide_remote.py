@@ -30,6 +30,13 @@ def enabled(s):
 
 
 def content_filter(s, caller):
+    own, args = _content_filter(s, caller)
+    if mid := s.trial_caller(caller):
+        return f"({own} AND submitter_member_id=?)", [*args, mid]
+    return own, args
+
+
+def _content_filter(s, caller):
     """Only the issuing client or its current member instance may open the conversation."""
     if not caller or not enabled(s):
         return "1", []
@@ -43,9 +50,13 @@ def content_filter(s, caller):
 
 def task_filter(s, caller):
     """Visible rows within the caller's existing project scope, including read-only summaries."""
-    if not caller or not enabled(s) or s._admin_role(caller):
+    if not caller or s._admin_role(caller):
         return "1", []
-    own, args = content_filter(s, caller)
+    if s.trial_caller(caller):
+        return content_filter(s, caller)
+    if not enabled(s):
+        return "1", []
+    own, args = _content_filter(s, caller)
     if caller.get("via") == "session" and caller.get("email"):
         return (f"({own} OR COALESCE(project,'default') IN (SELECT project FROM project_leads WHERE email=?))",
                 [*args, caller["email"]])

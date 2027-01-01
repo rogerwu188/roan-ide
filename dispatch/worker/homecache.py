@@ -66,6 +66,7 @@ def docker_dirs(home: Path):
 
 def items(root: Path, home: Path, mac: bool = sys.platform == "darwin") -> list[dict]:
     """[{name, paths, cleanable}] in a fixed order. cleanable False: measured only (需人工处理)."""
+    from worker import deps
     cache, lib = cache_dir(home), home / "Library/Caches"
 
     def children(parent: Path, skip) -> list:
@@ -74,15 +75,21 @@ def items(root: Path, home: Path, mac: bool = sys.platform == "darwin") -> list[
         except OSError:
             return []
     task_dirs = [root / "projects"] + sorted(p for p in children(root, ()) if p.name.startswith("t_"))
-    known_root = {"projects", ".mirrors", ".spares", ".envs", "tools"}
+    worker_uv = root / deps.UV_CACHE
+    known_root = {"projects", ".mirrors", ".spares", ".envs", "tools", worker_uv.parent.name}
+    other = [p for p in children(root, known_root) if not p.name.startswith("t_")]
+    uv = [cache / "uv", lib / "uv"]
+    if not worker_uv.parent.is_symlink() and worker_uv.parent != cache:
+        other.extend(children(worker_uv.parent, {worker_uv.name}))
+        uv.append(worker_uv)
     out = [
         ("任务目录", task_dirs, True),
         ("镜像 .mirrors", [root / ".mirrors"], True),
         (SPARES, [root / ".spares"], True),
         ("依赖环境 .envs", [root / ".envs"], True),
         ("运行时工具 tools", [root / "tools"], False),
-        ("工作目录其他", [p for p in children(root, known_root) if not p.name.startswith("t_")], False),
-        ("uv 缓存", [cache / "uv", lib / "uv"], True),
+        ("工作目录其他", other, False),
+        ("uv 缓存", uv, True),
         ("pip 缓存", [cache / "pip", lib / "pip"], True),
         ("HuggingFace 缓存", [cache / "huggingface"], True),
         ("torch 缓存", [cache / "torch"], True),

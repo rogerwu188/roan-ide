@@ -133,10 +133,11 @@ def address(t, target=None, *, system=False, push=False):
             s.db.run("UPDATE inbox_delivery SET mail=1 WHERE ticket_id=?", tid)
 
 
-def silence(tid):
+def silence(tid, db=None):
     """Drop pending notifications without removing the delivery or the original request."""
-    s.db.run("UPDATE inbox_delivery SET mail=0 WHERE ticket_id=? AND mail!=0", tid)
-    s.db.run("DELETE FROM mobile_outbox WHERE task_id=?", "inbox:" + tid)
+    db = db or s.db
+    db.run("UPDATE inbox_delivery SET mail=0 WHERE ticket_id=? AND mail!=0", tid)
+    db.run("DELETE FROM mobile_outbox WHERE task_id=?", "inbox:" + tid)
 
 
 def mobile_message(tid, mid):

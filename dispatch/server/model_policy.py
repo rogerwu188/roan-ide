@@ -241,9 +241,17 @@ def _channels(s, kind) -> list:
 def signed_in(s) -> set:
     """Executors this site has an account for: signed in on one of its terminals at some time. A machine that sleeps, a
     lost login or a spent quota keeps it; an account nobody ever connected is not one of this site's."""
-    return {r["adapter"] for r in s.db.all("""SELECT u.* FROM adapter_usage u WHERE EXISTS(
-            SELECT 1 FROM workers w WHERE w.host=u.host AND w.status!='revoked')""")
-            if not machine.is_cloud_host(r["host"]) and not s.usage_view(r)["unused"]}
+    found = set()
+    for r in s.db.all("""SELECT u.*, w.features, w.adapters FROM adapter_usage u
+                         JOIN workers w ON w.host=u.host AND w.status!='revoked'"""):
+        usage = s.usage_view(r)
+        if machine.is_cloud_host(r["host"]) and not (
+                r["adapter"] in s.adapters_of(r) and s.account_checks.cloud_capable(s, r)
+                and (r["signed_in_at"] or s.account_checks.cloud_login(s, r, r["adapter"], usage))):
+            continue
+        if not usage["unused"]:
+            found.add(r["adapter"])
+    return found
 
 
 def connected(s) -> set:

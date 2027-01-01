@@ -1,5 +1,6 @@
-import { pendingTurn } from './live-turn.ts'
-import { channelHttp } from './channel-http.ts'
+import { quotaResponse } from '../../../shared/roan/member-quota.ts'
+import { LiveInputs, pendingTurn } from './live-turn.ts'
+import { channelHttp, QuotaPostRefusal } from './channel-http.ts'
 import {
   liveChannelUrl,
   parseLiveFrame,
@@ -17,17 +18,18 @@ type HeaderWebSocket = new (url: URL, init: { headers: Record<string, string> })
 // can all disappear without changing the two cursors or the bytes of unacknowledged inputs.
 export function liveChannel(setup: LiveSetup, handlers: LiveHandlers) {
   const url = liveChannelUrl(setup.baseUrl, setup.id, setup.channel)
-  const headers = { Authorization: `Bearer ${setup.key}` }
-  const pending = new Map<number, string>()
+  const headers = {
+    Authorization: `Bearer ${setup.key}`,
+    ...(setup.language ? { 'X-AR-Lang': setup.language } : {})
+  }
+  const inputs = new LiveInputs()
+  const { pending, acknowledge } = inputs
   const queue: Input[] = []
   const lifetime = new AbortController()
   let socket: WebSocket | undefined
   let retry: NodeJS.Timeout | undefined
   let deadline: NodeJS.Timeout | undefined
   let lastSeq = 0
-  let sent = 0
-  let socketThrough = 0
-  let buffered = 0
   let ready = false
   let handshakeAllowed = false
   let busy = false
@@ -48,19 +50,6 @@ export function liveChannel(setup: LiveSetup, handlers: LiveHandlers) {
     clearTimeout(deadline)
     clearInterval(heartbeat)
     socket?.close()
-  }
-
-  function acknowledge(ack: unknown) {
-    if (typeof ack !== 'number' || !Number.isSafeInteger(ack) || ack < 0 || ack > sent) {
-      throw new Error('Invalid live acknowledgement')
-    }
-    for (const [seq, line] of pending) {
-      if (seq > ack) {
-        break
-      }
-      buffered -= Buffer.byteLength(line)
-      pending.delete(seq)
-    }
   }
 
   function frame(seq = 0, data?: string) {
@@ -86,18 +75,13 @@ export function liveChannel(setup: LiveSetup, handlers: LiveHandlers) {
         const next = queue.splice(index, 1)[0]!
         if (next.turn) {
           busy = true
-          awaiting = pendingTurn(setup, sent + 1, next.line)
+          awaiting = pendingTurn(setup, inputs.sent + 1, next.line)
           handlers.startTurn(awaiting?.userMessageUuid)
         }
-        pending.set(++sent, next.line)
+        pending.set(++inputs.sent, next.line)
       }
-      if (ws && socketThrough < sent) {
-        for (const [seq, line] of pending) {
-          if (seq > socketThrough) {
-            ws.send(frame(seq, line))
-          }
-        }
-        socketThrough = sent
+      if (ws) {
+        inputs.send(ws, frame, awaiting?.seq)
       }
     }
     if (ws && ackNeeded) {
@@ -111,10 +95,10 @@ export function liveChannel(setup: LiveSetup, handlers: LiveHandlers) {
 
   function enqueue(line: string, turn: boolean) {
     const bytes = Buffer.byteLength(line)
-    buffered += bytes
+    inputs.buffered += bytes
     if (
       bytes > 4 * 1024 * 1024 ||
-      buffered > 32 * 1024 * 1024 ||
+      inputs.buffered > 32 * 1024 * 1024 ||
       pending.size + queue.length >= 4096
     ) {
       throw new Error('Live channel input limit exceeded')
@@ -123,11 +107,38 @@ export function liveChannel(setup: LiveSetup, handlers: LiveHandlers) {
     flush()
   }
 
+  function refuseTurn(seq: number, reason: string, quota: boolean) {
+    const rejection = awaiting?.reject(seq, reason, quota)
+    if (!rejection) {
+      return false
+    }
+    awaiting = undefined
+    busy = false
+    handlers.output(JSON.stringify(rejection))
+    handlers.state('idle')
+    return true
+  }
+
+  function refuseQuota(seq: number, reason: string) {
+    // A POST can finish after a poll has already settled the turn. Never put
+    // the refused input back on the wire, even when its listener is gone.
+    if (!inputs.refuse(seq)) {
+      return
+    }
+    const message = reason.replaceAll(setup.key, '[redacted]')
+    if (!refuseTurn(seq, message, true)) {
+      handlers.diagnostic(message)
+    }
+  }
+
   // false means the peer must replay from the last contiguous frame.
   function receive({ seq, ack, dir, data }: LiveFrame): boolean {
     lastReceived = Date.now()
     acknowledge(ack)
     if (seq === 0) {
+      if (dir === 'err' && typeof data === 'string' && awaiting?.seq === ack + 1) {
+        refuseQuota(ack + 1, data)
+      }
       return true
     }
     ackNeeded = true
@@ -142,17 +153,14 @@ export function liveChannel(setup: LiveSetup, handlers: LiveHandlers) {
         awaiting = undefined
       }
       handlers.output(data)
-    } else if (dir === 'err' && typeof data === 'string') {
-      const rejection = awaiting?.reject(ack, data)
-      if (rejection) {
-        // Rejected input is acknowledged but never reaches the worker. There will
-        // be no result or idle frame. Complete this request through the normal UI.
-        awaiting = undefined
-        busy = false
-        handlers.output(JSON.stringify(rejection))
-        handlers.state('idle')
-      } else {
-        handlers.diagnostic(data)
+    } else if (dir === 'err') {
+      const quota = quotaResponse(402, data, setup.language)
+      const reason = quota ?? (typeof data === 'string' ? data : '')
+      if (
+        !reason ||
+        !refuseTurn(ack, quota ? reason.replaceAll(setup.key, '[redacted]') : reason, !!quota)
+      ) {
+        handlers.diagnostic(reason)
       }
     } else if (dir === 'ctl' && record(data) && typeof data.state === 'string') {
       const { state, reason } = data
@@ -169,7 +177,7 @@ export function liveChannel(setup: LiveSetup, handlers: LiveHandlers) {
       handlers.state(
         state,
         typeof reason === 'string' ? reason : undefined,
-        sent > 0 && ack === sent && queue.length === 0
+        inputs.sent > 0 && ack === inputs.sent && queue.length === 0
       )
       if (state === 'ended') {
         handlers.end(typeof reason === 'string' ? reason : undefined, true)
@@ -182,7 +190,14 @@ export function liveChannel(setup: LiveSetup, handlers: LiveHandlers) {
     return true
   }
 
-  const { http, delay } = channelHttp(url, headers, signal, acknowledge, handlers.end)
+  const { http, delay, pollFrames } = channelHttp(
+    url,
+    headers,
+    signal,
+    acknowledge,
+    handlers.end,
+    setup.language
+  )
 
   // Serialize POSTs independently of the outstanding GET. A lost POST response reuses the
   // original number. A concurrently completed GET can have acknowledged the same frame.
@@ -199,9 +214,16 @@ export function liveChannel(setup: LiveSetup, handlers: LiveHandlers) {
             throw new Error('Live frame unconfirmed')
           }
           errors = 0
-        } catch {
+        } catch (error) {
           if (signal.aborted) {
             return
+          }
+          if (error instanceof QuotaPostRefusal) {
+            if (head) {
+              refuseQuota(head[0], error.message)
+              flush()
+            }
+            continue
           }
           if (++errors > 10) {
             return handlers.end('Live channel disconnected')
@@ -215,44 +237,10 @@ export function liveChannel(setup: LiveSetup, handlers: LiveHandlers) {
     }
   }
 
-  async function poll() {
+  function poll() {
     polling = true
     flush()
-    let errors = 0
-    while (!signal.aborted) {
-      try {
-        const result = await http({ lastSeq })
-        if (signal.aborted) {
-          return
-        }
-        if (!Array.isArray(result.frames)) {
-          throw new Error('Missing live frames')
-        }
-        let gap = false
-        for (const raw of result.frames) {
-          if (!receive(parseLiveFrame(raw))) {
-            gap = true
-            break
-          }
-          if (signal.aborted) {
-            return
-          }
-        }
-        flush()
-        if (gap) {
-          throw new Error('Live sequence gap')
-        }
-        errors = 0
-      } catch {
-        if (signal.aborted) {
-          return
-        }
-        if (++errors > 10) {
-          return handlers.end('Live channel disconnected')
-        }
-        await delay(errors)
-      }
-    }
+    return pollFrames(() => lastSeq, receive, flush)
   }
 
   function connect() {
@@ -277,7 +265,7 @@ export function liveChannel(setup: LiveSetup, handlers: LiveHandlers) {
       clearTimeout(deadline)
       opened = true
       lastReceived = Date.now()
-      socketThrough = 0
+      inputs.socketThrough = 0
       flush()
     }
     ws.onmessage = ({ data }) => {

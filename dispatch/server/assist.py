@@ -298,6 +298,9 @@ async def answer(request, c, user, ask, turn, en):
             code = exc.code
         else:
             log.exception("assist turn failed")
+        if code in s.member_quota.DENIALS:
+            send("error", code=code, message=str(exc) if isinstance(exc, entry.Refuse) else exc.detail["error_msg"])
+            return
         message = {"NOT_FOUND": say("未找到匹配的任务。", "Task not found."),
                    "SEARCH_UNAVAILABLE": say("暂无可用的搜索结果。", "No search results are available right now."),
                    "no_available_route": say("暂无可用模型，请稍后重试。", "No model is available right now.")}
@@ -374,6 +377,9 @@ def mount(scheduler):
         cid = body.conversation_id or secrets.token_hex(16)
         turn = secrets.token_hex(12)
         with s.db.conn.transaction():
+            if s.db.quota_enabled:
+                s.require_settlement_balance(s.db)
+                s.member_quota.require(s.db, member)
             s.claim_draft(body.attachments, user, workbench=True)
             if not body.conversation_id:
                 title = re.split(r"[，。！？\n]", body.text.strip(), maxsplit=1)[0][:64] or body.text[:64]

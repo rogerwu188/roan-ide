@@ -1,5 +1,6 @@
 import { uiNumberFormat } from '@/i18n/ui-intl-formatters'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
+import { memberQuotaWait } from './server-text'
 import { statusLabel as roanStatusLabel, taskOrigin } from './task-labels'
 import React, { useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -164,7 +165,7 @@ export function RoanTaskList({
                   <span
                     className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${roanStatusTone(current.status)}`}
                   >
-                    {roanStatusLabel(current.status, t)}
+                    {memberQuotaWait(current, t) || roanStatusLabel(current.status, t)}
                   </span>
                 )}
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-xs font-medium text-foreground">

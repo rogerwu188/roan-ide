@@ -262,9 +262,9 @@ AI 会话是无人值守的，没有人替它点「允许」。所以取代码�
 
 - 读哪些文件：仓库根目录和下一层目录里的 `requirements*.txt` 与 `pyproject.toml`（隐藏目录、`node_modules` 等不读）。`pyproject.toml` 取 `dependencies` 和 test / dev 的 optional-dependencies、dependency-groups，项目本身不安装。`pytest` 一定会有。
 - 放在哪：`<工作目录>/.envs/<仓库>-<依赖文件内容的哈希>/`。同一台机器上这个仓库的每一单（用同一个工作目录的每个 worker）共用它，依赖文件不变就不重装；变了才建新的，默认每个仓库只留最新的 2 个（`AGENT_RUNTIME_ENVS_KEEP`）。
-- 用哪个 Python：worker 自己的；`pyproject.toml` 的 `requires-python` 要更新的版本时，用机器上的 `python3.N`，或由 uv 取一个。有 uv 用 uv，没有用 venv + pip。`AGENT_RUNTIME_PIP_ARGS` 可以加安装参数（如镜像源）。
+- 工位按仓库的 `.python-version` 和 `requires-python` 中的较高要求选择 Python，优先用本机的解释器。uv 可以按版本获取解释器。创建环境和安装依赖前，工位先试写 uv 缓存，原路径断链、磁盘未挂载或不可写时改用 `<工作目录>/.cache/uv`，不改动原链接。找不到 uv 或 uv 失败时，工位用本机符合仓库要求的 Python 3.11 或更高版本重新创建 venv，再用 pip 安装启动前读取的同一份依赖。`AGENT_RUNTIME_PIP_ARGS` 可以加安装参数（如镜像源）。
 - 首次调用时按 `AGENT_RUNTIME_PREP_TIMEOUT_S` 重新计时，等待和安装耗时单列在 `test_env.seconds`。是否复用、首次使用和准备结果通过 `prep` 事件上报。未触发时结果中 `test_env.pending` 为真。
-- 装不成时任务可以继续。部分依赖缺失但已有 pytest 时仍可测试，未装成的文件名写进事件和结果的 `test_env`（`ok, built, files, failed, detail, python`）。
+- 两种方法都未能提供测试环境时，`test_env.detail` 和首次调用的命令输出会说明各自的原因。普通编程单会提示执行器用带版本号的 Python 在任务目录建独立环境并继续工作。部分依赖缺失但已有 pytest 时仍可测试，未装成的文件名写进事件和结果的 `test_env`（`ok, built, files, failed, detail, python`）。
 - 备料不执行任务带来的代码（an earlier change-BOUNDARY）。worker 不在沙箱里，仓库点名的包不是它该信任的代码，所以：
   - worker 从不启动这个环境的解释器：安装时不启动（安装器跑在机器自己的 Python 或 uv 下，用 `--target` 把包放进环境的 site-packages），核对时不启动（装了什么、有没有 pytest，读 `*.dist-info/METADATA`），沿用旧环境时也不启动。第一个启动它的是任务沙箱里的执行器。
   - 所有安装都只装 wheel：不从源码构建，包的 setup 脚本和构建后端不在这里运行。没有 wheel 的包记为没装成。
@@ -1264,8 +1264,10 @@ worker token，见 2.4）。把下面这段原样交给会话（替换尖括号�
 worker 的定时清理和本机低空间清理由独立策略控制。`homecache.low_disk` 按剩余空间和比例判断，两次低空间清理之间至少间隔 30 分钟。空间按 1024³ 字节计 GiB。
 
 - 普通任务结束时仍按原流程回收。对工作根目录或 `projects/<project>/` 的遗留任务目录，worker 向 `POST /w/tasks/cleanup` 发 `{worker_id, ids}`（每批最多 250 个），仅清理返回的 `eligible` 相对路径中本机发现的目录。服务端核对归属、非会话、成功/失败/取消且结束超过 12 小时。旧服务端无法确认时保留。可选的 confirmed 将相对路径映射到 worker 已确认的起始或推送提交号。独立任务仓库必须干净、HEAD 与回执一致且没有其他未合入的本地引用。关联工作树只用 git worktree remove，失败保留。
-- 会话沿用原 TTL（默认 7 天，项目会话沿用关闭规则）。清理工作根目录顶层超过 1 小时的 .pull-* 和 *.tmp 临时文件、.state 中同样过期的进程状态临时文件，按 deps.prune 保留每个仓库最新的依赖环境。之后仍低于 20GB 且缓存已在清理根内才清理可重建的 ~/.cache/pip、~/.cache/uv、~/.npm/_cacache。
+- 会话沿用原 TTL（默认 7 天，项目会话沿用关闭规则）。清理工作根目录顶层超过 1 小时的 .pull-* 和 *.tmp 临时文件、.state 中同样过期的进程状态临时文件，按 deps.prune 保留每个仓库最新的依赖环境。工作盘可用空间低于 20 GiB 时，常规清理会检查 `<工作目录>/.cache/uv`，只清理空闲的工位缓存，跳过软链接。用户目录下可重建的 ~/.cache/pip、~/.cache/uv、~/.npm/_cacache 沿用各自的清理范围和空间限制。
 - 跳过 busy_dirs、locked worktree、指向外部的链接。不全盘扫描家目录。项目清理范围和备份策略见下方 an earlier change。
+- 管理员可在工位工作根目录的 `cleanup-keep.txt` 中点名保留任务。用 UTF-8 每行写一个完整单号（如 `sample_task`），空行忽略。主目录和各次重试目录都受保护，删除前重新读取。清单不存在时只沿用原有保护和部署指定的单号。清单无法读取、是符号链接或单号格式有误时，保留所有任务目录，修正后下轮再检查。
+- Mac 工位按进程核对打开任务目录及其子项的程序。仅有已识别的虚拟机共享程序时，须由调度中心确认任务已结束超过 24 小时，且目录内所有文件在最近 24 小时均无写入，才按原流程核实续单、保存文件并清理。清理前再核对进程和写入时间，无法确认时保留。已结束任务仍被程序打开时，清理明细用 `directory_open` 和程序名说明原因。
 - `POST /w/heartbeat` 可选 `cleanup` 包含 `at`（Unix 秒）、`removed`（项数）、`freed_bytes`（工作盘可用空间净增，最小为 0）、`free_bytes`（清理后剩余）。旧端可忽略或省略。设备页从 `GET /v1/workers` 的 `workers[].machine.cleanup` 取上次结果，从 `server.disk_free_mb` 取云服务器数据库所在盘余量，沿用设备资源访问范围。`/healthz` 不变。
 - 清理步骤抛异常时，`cleanup.notes` 最前面带固定码 `CLEANUP_FAILED`，`detail` 为「清理失败：<步骤名>（<异常类型>）」，`OSError` 另带 errno 名、中文含义和路径（家目录写成 `~`），其他异常不含原文。整轮清理中断时也上报一份最小回执。`list_workers` 的 `machine.cleanup.notes`、机器卡片和关联工单沿用同一内容。出现该码后，下一轮清理在 10 分钟后重试（`AGENT_RUNTIME_CLEANUP_RETRY_SECONDS`，单位秒，最小 60），正常完成仍为 6 小时。
 - an earlier change（2026-12-23）按空间目标淘汰：常规清理后工作盘余量仍低于目标时，已结束任务目录按结束时间从旧到新继续删（不受 3 天保留期限制），再删无检出借用的代码镜像和可重新克隆的其他代码库，达标即停。在跑的、有未结束续单的（`/w/tasks/status` 新增布尔字段 `session_busy`）、产物未上传的、工作没能保全的不删。被淘汰的任务目录只留 `.ar-resume.json`，会话记录不在任务目录内，不受影响。单轮上限 `AGENT_RUNTIME_CLEAN_ROUND_SECONDS`（秒，默认 900），到时下轮继续。余量低于目标时，任务结束后和领新单前也会触发，不影响领单。

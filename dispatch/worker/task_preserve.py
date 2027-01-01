@@ -7,14 +7,16 @@ import os
 import re
 import shutil
 import stat
+import time
 import uuid
 from pathlib import Path
 
 import httpx
 
+from common import cleanup_text
 from worker import artifacts, attachments, clean_policy, cleanup, cleanup_audit, cloud_rescue, cloud_space as cloud
 from worker import dedicated_guard, evict, kept_outputs, pace, prep, rescue_bundle, retired_repo, salvage
-from worker import storage, storage_gate, task_inventory
+from worker import occupancy, storage, storage_gate, task_inventory
 from worker.clean_policy import Keep
 
 TRANSCRIPTS = {"sessions", ".session", "conversation.jsonl", "session.jsonl"}
@@ -96,14 +98,15 @@ def reserved(worker, name):
     return name in getattr(worker, "busy_dirs", ()) and (not cleanup.TASK.fullmatch(name) or not hasattr(worker, "running"))
 
 
-def guard(worker, policy, path, job, *, initial=False):
+def guard(worker, policy, path, job, facts, *, initial=False):
     if policy.dry_run:
         raise Keep("unsafe_path")
     with pace.step("occupancy"):
-        inspect_guard(worker, policy, path, job, initial=initial)
+        return inspect_guard(worker, policy, path, job, facts, initial=initial)
 
 
-def inspect_guard(worker, policy, path, job, *, initial):
+def inspect_guard(worker, policy, path, job, facts, *, initial):
+    """A VM-only hold is conditional until check_writes sees this pass's full inventory."""
     if policy.work != worker.work_root or not managed(policy.work, path) or not path.is_dir() or path.is_mount():
         raise Keep("unsafe_path")
     tid = cleanup.task_id_of(path.name)
@@ -122,9 +125,34 @@ def inspect_guard(worker, policy, path, job, *, initial):
                   dict(dir=tid, native_ids=[])]:
         if cloud._preparing(worker, state) or cloud._busy(worker, state, idle=idle):
             raise Keep("running")
-    if clean_policy.opened(path, strict=True, initial=initial,
-                           state_dir=cleanup.task_state_dir(worker, policy)):
+    programs = set()
+    if not clean_policy.opened(path, strict=True, initial=initial, programs=programs,
+                               state_dir=cleanup.task_state_dir(worker, policy)):
+        return None
+    if not programs:
         raise Keep("running")
+    if not facts or facts.get("orphan") or facts.get("status") not in cleanup.TERMINAL:
+        raise Keep("unknown_task")
+    ordinary = programs - occupancy.MAC_VM_SHARES
+    age = facts.get("finished_age_s")
+    if not ordinary and type(age) is int and age > clean_policy.DAY and facts.get("session_busy") is False:
+        return min(programs)
+    keep_open(policy, path, min(ordinary or programs))
+
+
+def keep_open(policy, path, command):
+    program = occupancy.display_program(command)
+    if not cleanup_text.valid_program(program):
+        raise Keep("directory_open", cleanup_text.KEPT["directory_open"])
+    policy.open_programs[path] = program
+    detail = cleanup_text.open_by(program)
+    policy.log(f"cleanup: {path.name} {detail}")
+    raise Keep("directory_open", detail)
+
+
+def check_writes(policy, path, vm, tree):
+    if vm and tree.newest_file_ns >= time.time_ns() - clean_policy.DAY * 10**9:
+        keep_open(policy, path, vm)
 
 
 def private(base, *parts):
@@ -306,6 +334,7 @@ class Plan:
     """Before handoff all staging files are disposable duplicates. Afterwards only receipts can remove them."""
     def __init__(self, worker, policy, path, facts, job):
         self.worker, self.policy, self.path, self.facts, self.job = worker, policy, path, facts, job
+        self.latest_facts = facts
         self.token = uuid.uuid4().hex
         self.slots = {}
         self.handoff = False
@@ -331,9 +360,10 @@ class Plan:
             self.slots[kind] = private(cloud.state_dir(self.worker), kind, self.token, self.path.name)
         return self.slots[kind]
 
-    def proof_key(self):
+    def proof_key(self, vm=None):
         from worker import cloud_cleanup
         self.tree = task_inventory.Inventory(self.path)
+        check_writes(self.policy, self.path, vm, self.tree)
         self.before = self.tree.digest
         self.policy.sizes.record(self.path, self.tree.total)
         self.worktrees = retired_repo.outside(self)
@@ -405,9 +435,9 @@ class Plan:
 
     def prepare(self):
         path = self.path
-        guard(self.worker, self.policy, path, self.job, initial=True)
+        vm = guard(self.worker, self.policy, path, self.job, self.facts, initial=True)
         # A hold found while there was room may be solved below the target.
-        key = [*self.proof_key(), self.early]
+        key = [*self.proof_key(vm), self.early]
         cacheable = not any((path / name).is_symlink() for name in ("repo", "repo/.git", "outputs"))
         if cacheable and self.verify and self.reuse_clean():
             return
@@ -601,31 +631,31 @@ class Plan:
             self.stage()
 
     def recheck(self):
-        guard(self.worker, self.policy, self.path, self.job)
+        vm = guard(self.worker, self.policy, self.path, self.job, self.latest_facts)
         if cloud.load_state(self.worker, self.path.name) != self.job:
             raise Keep("dirty")
         if self.worktrees and self.outside_state() != self.outside:
             raise Keep("dirty")
         if self.handoff:
-            self.check_remaining()
+            self.check_remaining(vm)
             return
         if self.isolated or self.tree.has_git and cleanup.expire_due(self.facts):
             retired_repo.references(self.policy, self.path)
         self.moving = self.outputs.keys() | self.sessions.keys() | self.secrets.keys()
+        tree = task_inventory.Inventory(self.path, moving=self.moving or None, collect=False)
+        check_writes(self.policy, self.path, vm, tree)
         if self.moving:
-            tree = task_inventory.Inventory(self.path, moving=self.moving, collect=False)
-            now, self.remaining = tree.digest, tree.remaining
-        else:
-            now = task_inventory.Inventory(self.path, collect=False).digest
-        if now != self.before:
+            self.remaining = tree.remaining
+        if tree.digest != self.before:
             raise Keep("dirty")
         if (self.isolated or self.verify) and self.policy.overdue():
             raise pace.TimeUp
 
-    def check_remaining(self):
+    def check_remaining(self, vm=None):
         if self.moving:
-            digest = task_inventory.Inventory(self.path, moving=self.moving, collect=False).remaining
-            if self.remaining != digest or any(os.path.lexists(file) for file in self.moving):
+            tree = task_inventory.Inventory(self.path, moving=self.moving, collect=False)
+            check_writes(self.policy, self.path, vm, tree)
+            if self.remaining != tree.remaining or any(os.path.lexists(file) for file in self.moving):
                 raise Keep("dirty")
 
     def retire(self):
@@ -884,11 +914,13 @@ async def retry(worker, policy):
             worker.cleaning.pop(name).set()
 
 
-def release_render_cache(worker, policy, path, job):
+def release_render_cache(worker, policy, path, job, facts):
     """Only a worker-owned scratch subtree, never a checkout, credential or linked tree."""
     scratch = path / ".ar-render"
     with pace.deleting(path):
-        guard(worker, policy, path, job)
+        vm = guard(worker, policy, path, job, facts)
+        if vm:
+            check_writes(policy, path, vm, task_inventory.Inventory(path, collect=False))
         if cloud.load_state(worker, path.name) != job or not cleanup.inside(path, scratch):
             raise Keep("dirty")
         if not scratch.is_dir() or scratch.is_symlink() or policy.protected(scratch):
@@ -945,7 +977,7 @@ async def run(worker, policy, path, facts):
                     raise Keep(reason)
                 if any(facts.get(k) != fresh.get(k) for k in (*cloud_cleanup.PROOF_FIELDS, "status", "session_latest")):
                     raise Keep("unverifiable")
-                await cloud._upload_write(release_render_cache, worker, policy, path, job)
+                await cloud._upload_write(release_render_cache, worker, policy, path, job, fresh)
             plan = Plan(worker, policy, path, facts, job)
             plan.sender = policy.send_bundle or rescue_bundle.sender(worker, asyncio.get_running_loop())
             try:
@@ -967,6 +999,7 @@ async def run(worker, policy, path, facts):
                     raise Keep(reason)
                 if not proof_matches(facts, fresh, plan.sent):
                     raise Keep("unverifiable")
+                plan.latest_facts = fresh
                 saved = True
                 background = getattr(policy, "background_recovery", False)
                 if plan.outputs and not background:
@@ -982,6 +1015,7 @@ async def run(worker, policy, path, facts):
                     if any(latest.get(k) != fresh.get(k) for k in
                            ("finished_at", "receipt", "repo", "status", "session_latest")):
                         raise Keep("unverifiable")
+                    plan.latest_facts = latest
                 await cloud._upload_write(plan.retire)
                 if plan.data.get("notice"):
                     await cloud._upload_write(storage._save, plan.slots["recovery"] / RECORD, plan.data["notice"])
@@ -1047,3 +1081,32 @@ def continuation(worker, task, workdir, *, restore=False):
             return tip
     except (Keep, ValueError, KeyError, OSError, TypeError):
         return None
+
+
+def cloud_retirement_ready(worker):
+    """After a full sweep, hold the VM if any task or handoff still needs its disk."""
+    from worker import outbox
+    root = worker.work_root
+    if not cleanup.valid_root(root) or worker.running or worker.cleaning or worker.busy_dirs:
+        return False
+    if kept_outputs.slots(root) or outbox.pending(worker):
+        return False
+    with outbox.directory(worker) as queue:
+        if os.listdir(queue):
+            return False
+    for kind in ("recovery", "quarantine"):
+        if any(packets(worker, kind)):
+            return False
+    # Unlike best-effort cleanup.candidates(), fail closed on unreadable projects or
+    # symlinks. A task skipped by the cleanup budget must get another turn.
+    parents = [root]
+    projects = root / "projects"
+    if os.path.lexists(projects):
+        if not cleanup.inside(root, projects):
+            return False
+        for project in projects.iterdir():
+            if not cleanup.inside(root, project):
+                return False
+            if project.is_dir():
+                parents.append(project)
+    return not any(cleanup.TASK.fullmatch(p.name) for parent in parents for p in parent.iterdir())

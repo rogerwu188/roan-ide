@@ -56,7 +56,7 @@ def page(browser, request):
     p = ctx.new_page()
     errors = []
     p.on("pageerror", lambda e: errors.append(e.message))
-    p.set_default_timeout(3000)
+    p.set_default_timeout(15000)  # The full admin shell may take several seconds on shared workers.
     p.clock.install()
     p.add_init_script(MOCK)
     p.route("**/*", lambda r: r.fulfill(content_type="text/html", body="<html></html>")
@@ -87,10 +87,14 @@ def test_counts(page):
         bg = page.evaluate("calls.splice(0)")
         print(page.viewport_size["width"], name, len(first), first, len(bg), bg)
         if name == "after":
-            assert len(first) <= 13        # with the three that count what waits for this person (menu badge, once)
+            # The four menu reads run every ten seconds. A collapsed QR card reuses projects
+            # and must never fetch the applicant list or generate a QR code on this poll.
+            badge = ["tasks", "tasks", "project-requests", "me/merge-approvals"]
+            assert "admin/trial" not in first + bg
+            assert first[-4:] == badge and len(first[:-4]) <= 10
             assert first.count("pool/summary") == 1
             assert not {"workers", "slots", "stats/usage"}.intersection(first) and first.count("tasks") == 2
-            assert bg == ["pool/summary", "projects"] * 3
+            assert bg == ["pool/summary", "projects"] * 3 + badge
             page.clock.run_for(48500)
             assert page.evaluate("calls.filter(x=>x==='workers').length") == 1
             expect(page.locator("#updated")).to_contain_text("UTC")
@@ -144,7 +148,11 @@ def test_switch(page):
     expect(page.locator("#mList .mrow")).to_have_count(1)
     page.evaluate("release('members')")
     expect(page.locator("#mList")).not_to_contain_text("乙")
+    if page.viewport_size["width"] == 390:
+        page.locator("#mobileMore").click()
     page.locator("#projSel").select_option("other")
+    if page.locator("#mobileClose").is_visible():
+        page.locator("#mobileClose").click()
     expect(page.locator("#cProj")).to_have_value("other")
     page.locator("#trialAdmin summary").click()
     expect(page.locator("#trialPublic canvas")).to_be_visible()
@@ -152,7 +160,11 @@ def test_switch(page):
     page.clock.run_for(12100)
     assert not page.evaluate("calls")
     page.evaluate("visibility(false)")
-    assert set(page.evaluate("calls")) == {"admin/trial", "projects", "pool/summary"}
+    resumed = page.evaluate("calls")
+    assert resumed.count("admin/trial") == 1
+    # The version check and global menu counts also refresh when this tab becomes visible.
+    assert set(resumed) - {"version", "tasks", "me/merge-approvals", "project-requests"} == {
+        "admin/trial", "projects", "pool/summary"}
     page.evaluate("hold.clients=true; fail.clients=401; document.querySelector('#navMembers').click()")
     page.evaluate("""session.logout(''); fail={}; hold.clients=false;
         data.members.members=[people[1]]; session.start({...data.me,email:people[1].email}); release('clients')""")

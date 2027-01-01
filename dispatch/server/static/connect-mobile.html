@@ -29,7 +29,7 @@
 </head>
 <body>
 <script id="i18n">
-// The page's language: 中文 (written in the page itself) / English / 한국어 / Español (server/static/i18n/<lang>.json).
+// The page's language: 中文 (written in the page itself) / English / 日本語 / Español / 한국어 (server/static/i18n/<lang>.json).
 // Source of truth is server/static/i18n/runtime.js; scripts/i18n_extract.py copies it into the pages.
 //
 //   $t`共 ${n} 个任务`          the Chinese sentence is the key (共 {0} 个任务); shown in the chosen language
@@ -39,12 +39,12 @@
 //   data-i18n-skip             nothing inside this element is touched
 //   data-i18n-note="多个"        the note (‖多个) for the words right inside this element
 //
-// A missing word falls back: chosen language -> English (the server merges it into ko / es) -> Chinese. Text people
+// A missing word falls back: chosen language -> English (the server merges it into ja / es / ko) -> Chinese. Text people
 // wrote themselves never goes through $t, and the page is never searched for words: only the page's own HTML, before
 // any data is in it, is translated by its text.
 const $t = (() => {
   "use strict";
-  const LANGS = { zh: ["zh-CN", "中文"], en: ["en", "English"], ko: ["ko", "한국어"], es: ["es", "Español"] };
+  const LANGS = { zh: ["zh-CN", "中文"], en: ["en", "English"], ja: ["ja", "日本語"], es: ["es", "Español"], ko: ["ko", "한국어"] };
   const STORE = "ar_lang", CJK = /[　-〿㐀-鿿＀-￯]/;
   let versions = {};
   try { versions = JSON.parse('__I18N_VERSIONS__'); } catch (e) { /* opened without the server */ }
@@ -217,7 +217,9 @@ const $t = (() => {
 <main data-params="$params">
   <section id="ask">
     <h1>授权 ROAN IDE 手机版</h1>
+    <!--email_off-->
     <b data-i18n-skip>$email</b>
+    <!--/email_off-->
     <p>移动端可提交和查看任务、下载输出文件。</p>
     <p>授权后可接收推送通知。</p>
     <p>管理员可查看其他成员的任务。</p>

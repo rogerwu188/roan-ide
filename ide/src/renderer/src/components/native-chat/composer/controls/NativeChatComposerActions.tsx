@@ -1,3 +1,4 @@
+import { QuotaResendContext } from '@/components/roan/PoolQuota'
 import { NativeChatComposerDraftNotSavedIcon } from '../../drafts/NativeChatComposerDraftNotSavedIcon'
 import { NativeChatRoomContext } from '../../native-chat-room-context'
 import { memo, useContext } from 'react'
@@ -123,6 +124,7 @@ export const NativeChatComposerActions = memo(function NativeChatComposerActions
     focusComposer
   })
   // Like Enter, a typed draft sends while the agent works; Esc still stops.
+  const resend = useContext(QuotaResendContext) && hasDraft && !isWorking
   const stops = isWorking && !hasDraft
   const handleCriticalAction = (event: React.MouseEvent<HTMLButtonElement>): void => {
     // Ignore a double-click’s second press after Send becomes Stop so it cannot cancel the newly started turn.
@@ -183,6 +185,17 @@ export const NativeChatComposerActions = memo(function NativeChatComposerActions
       <span data-composer-primary-icon aria-hidden="true" className="hidden">
         <Save className="size-4" />
       </span>
+    </Button>
+  ) : resend ? (
+    <Button
+      type="button"
+      variant="composer-primary"
+      size="sm"
+      disabled={sendDisabled}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={handleCriticalAction}
+    >
+      {t('roan.memberQuotaResend', 'Resend')}
     </Button>
   ) : (
     <NativeChatComposerPrimaryButton

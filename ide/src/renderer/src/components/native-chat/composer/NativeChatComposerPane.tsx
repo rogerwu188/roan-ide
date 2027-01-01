@@ -359,7 +359,8 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
       flushPendingAttachments: attachments.flushPendingAttachments
     })
 
-    const workspace = { terminalTabId, structuredTransport, isWorking }
+    const selectedAgent = structuredTransport?.harnessSwitch?.selectedAgent ?? agent
+    const workspace = { terminalTabId, structuredTransport, isWorking, agent: selectedAgent }
     const workspaceFooter =
       editSession || launchPrompt ? undefined : <NativeChatComposerDetails {...workspace} />
     const dict = Dictation.useNativeChatDictation(textareaRef, disabled)

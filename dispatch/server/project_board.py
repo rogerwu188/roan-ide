@@ -239,7 +239,7 @@ def op_board(user: Optional[dict], project: Optional[str], window: Optional[str]
     window = window or "24h"
     if window not in WINDOWS:
         raise HTTPException(400, {"error_code": "BAD_WINDOW", "error_msg": "window: 24h | 3d | 7d"})
-    full = project_roles.is_admin(s, user) or project_roles.is_lead(user, name)
+    full = not s.trial_caller(user) and (project_roles.is_admin(s, user) or project_roles.is_lead(user, name))
     team = project_roles.op_members(user, name)
     code = s.code_defaults_view(p)
     repo = s.repo_display(code["repo"]) if code["repo"] else None

@@ -1,22 +1,43 @@
 # ROAN
 
-**当前版本**　ROAN OS 0.5.226、ROAN IDE 0.1.33　·　[English](README.en.md)
+**当前版本**　ROAN OS 0.5.272、ROAN IDE 0.1.39　·　[English](README.en.md)
 
-**团队级 AI 编程任务调度系统：多人、多机、多个执行账号、一个队列，ROAN IDE 是它的桌面客户端。**
+**一个编程订阅账号用完，下一个接着做。**
 
-成员从网页或桌面端提交任务，调度中心按项目权限和工位状态分配任务，完成后可查看回执和代码改动。
+**订阅都用完后，可以再走官方 API Key，任务继续做。** 先后顺序由管理员设置。
+
+ROAN 是团队用的 AI 编程任务调度系统：多人、多机、多个执行账号、一个队列。成员从网页或桌面客户端 ROAN IDE 提交任务，调度中心按项目权限和工位状态分配，完成后可查看回执和代码改动。
+
+## 装在你自己的服务器上
+
+站点装在你自己的服务器上。代码、对话、文件和成员名单都留在那里，不发送给平台。
+
+站点发给平台的只有运营数据：
+
+- 用量和对账凭证
+- 余额与套餐查询
+- 在线机器数
+- 版本号、站点域名和品牌名称
+- 成员邮箱的加密摘要，用于让 IDE 按邮箱找到所属站点，不发送邮箱原文
+- 激活校验和更新检查
+
+代码公开，可以自己核对。管理后台也会列出发送过的内容，见[站点向平台发送什么](#站点向平台发送什么)。
+
+任务执行时，内容会发给你选用的模型服务商，请另行核对服务商的数据处理方式。
+
+**许可证** ROAN IDE 是 [MIT](ide/LICENSE) 开源软件。调度部分源码公开，适用 [PolyForm Noncommercial](dispatch/LICENSE)，商用需要授权。
 
 ## 下载与安装
 
 [下载最新版 ROAN IDE（Mac 和 Windows）](https://agents.roan.life/v1/ide/downloads) · [Mac 首次打开说明](https://ide.roan.life/#mac-install)
 
-在下载页选择与你的电脑匹配的安装包。下表列出 ROAN IDE 0.1.33 的文件名。
+在下载页选择与你的电脑匹配的安装包。下表列出 ROAN IDE 0.1.39 的文件名。
 
 | 电脑 | 安装包 |
 | --- | --- |
-| Mac（Apple 芯片） | `ROAN-IDE-0.1.33-mac-arm64.dmg` |
-| Mac（Intel 芯片） | `ROAN-IDE-0.1.33-mac-x64.dmg` |
-| Windows（x64） | `ROAN-IDE-0.1.33-win-x64.exe` |
+| Mac（Apple 芯片） | `ROAN-IDE-0.1.39-mac-arm64.dmg` |
+| Mac（Intel 芯片） | `ROAN-IDE-0.1.39-mac-x64.dmg` |
+| Windows（x64） | `ROAN-IDE-0.1.39-win-x64.exe` |
 
 
 
@@ -28,7 +49,7 @@
 ## 源码公开与授权
 
 - [dispatch/](dispatch/) 包含调度中心、工位和自管站安装器。调度中心源码公开，适用 [PolyForm Noncommercial 1.0.0](dispatch/LICENSE)。商业使用需要授权，客户开通后随站点获得商用授权。详见[商用授权说明](dispatch/COMMERCIAL.md)。
-- [ide/](ide/) 是衍生自 [Orca](https://github.com/stablyai/orca) 的 ROAN IDE 0.1.33，适用 [MIT](ide/LICENSE)。保留[上游版权及修改说明](ide/NOTICE)。桌面端构建需要 Node.js 24 和 pnpm 12，见[构建指南](ide/README.md)。
+- [ide/](ide/) 是衍生自 [Orca](https://github.com/stablyai/orca) 的 ROAN IDE 0.1.39，适用 [MIT](ide/LICENSE)。保留[上游版权及修改说明](ide/NOTICE)。桌面端构建需要 Node.js 24 和 pnpm 12，见[构建指南](ide/README.md)。
 
 ## 从源码构建自管站安装包
 
@@ -72,7 +93,7 @@ python3 deploy/selfhost/build.py --out ../../dist --signing-key "$HOME/roan-sign
 
 ## 站点向平台发送什么
 
-发送给平台的只有运营数据：用量、对账凭证、余额与套餐查询、在线台数、版本号、站点域名和品牌名称，以及激活校验和更新检查。任务内容、对话、代码、文件和成员名单不发送给平台。
+发送给平台的只有运营数据：用量、对账凭证、余额与套餐查询、在线台数、版本号、站点域名和品牌名称，以及激活校验和更新检查。任务内容、对话、代码、文件和成员名单不发送给平台。为了让 IDE 按邮箱找到所属站点，站点会发送成员邮箱的加密摘要，不发送邮箱原文。
 
 按分钟和类别合并。展开查看发送字段，导出保留中文名称和内部名称。凭据和计费证明不展示。重启清空记录。使用外部模型时，另行核对服务商的数据处理方式。
 

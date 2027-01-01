@@ -21,27 +21,37 @@ END;
 
 TEXT = {
     "own_unclaimed": ("你还没有认领终端", "You have not claimed a terminal yet.",  # i18n-skip
-                      "아직 터미널을 등록하지 않았습니다.", "Aún no has reclamado un terminal."),
+                      "端末が未登録です。",  # i18n-skip
+                      "Aún no has reclamado un terminal.",
+                      "아직 터미널을 등록하지 않았습니다."),
     "own_offline": ("你的终端离线，上线后自动开始", "Your terminal is offline. Work starts when it reconnects.",  # i18n-skip
-                    "터미널이 오프라인입니다. 다시 연결되면 자동으로 시작합니다.",
-                    "Tu terminal está desconectado. La tarea comenzará cuando se vuelva a conectar."),
+                    "端末がオフラインです。接続すると自動で開始します。",  # i18n-skip
+                    "Tu terminal está desconectado. La tarea comenzará cuando se vuelva a conectar.",
+                    "터미널이 오프라인입니다. 다시 연결되면 자동으로 시작합니다."),
     "own_login": ("终端上没有登录账号，请先登录账号", "No account is signed in on your terminal. Sign in first.",  # i18n-skip
-                  "터미널에 로그인한 계정이 없습니다. 먼저 로그인하세요.",
-                  "No hay ninguna sesión iniciada en tu terminal. Inicia sesión primero."),
+                  "端末でアカウントにログインしてください。",  # i18n-skip
+                  "No hay ninguna sesión iniciada en tu terminal. Inicia sesión primero.",
+                  "터미널에 로그인한 계정이 없습니다. 먼저 로그인하세요."),
     "own_disk": ("终端磁盘不足，请先清理磁盘空间", "Your terminal is low on disk space. Free up space first.",  # i18n-skip
-                 "터미널의 디스크 공간이 부족합니다. 공간을 확보하세요.",
-                 "Falta espacio en tu terminal. Libera espacio en el disco."),
+                 "端末のディスクの空き容量が不足しています。空き容量を確保してください。",  # i18n-skip
+                 "Falta espacio en tu terminal. Libera espacio en el disco.",
+                 "터미널의 디스크 공간이 부족합니다. 공간을 확보하세요."),
     "own_quota": ("订阅额度已用完，等待恢复", "Your subscription quota is exhausted. Waiting for it to reset.",  # i18n-skip
-                  "구독 한도를 모두 사용했습니다. 초기화를 기다립니다.",
-                  "Has agotado la cuota de suscripción. Esperando a que se restablezca."),
+                  "サブスクリプションの利用枠を使い切りました。回復を待っています。",  # i18n-skip
+                  "Has agotado la cuota de suscripción. Esperando a que se restablezca.",
+                  "구독 한도를 모두 사용했습니다. 초기화를 기다립니다."),
     "reset": ("订阅额度已用完，{0} 恢复", "Your subscription quota is exhausted. It resets at {0}.",  # i18n-skip
-              "구독 한도를 모두 사용했습니다. {0}에 초기화됩니다.",
-              "Has agotado la cuota de suscripción. Se restablecerá a las {0}."),
+              "サブスクリプションの利用枠を使い切りました。{0}に回復します。",  # i18n-skip
+              "Has agotado la cuota de suscripción. Se restablecerá a las {0}.",
+              "구독 한도를 모두 사용했습니다. {0}에 초기화됩니다."),
     "pin": ("只能指定自己认领的终端", "You can only select the terminal you claimed.",  # i18n-skip
-            "본인이 등록한 터미널만 선택할 수 있습니다.", "Solo puedes elegir el terminal que has reclamado."),
+            "自分で登録した端末のみ指定できます。",  # i18n-skip
+            "Solo puedes elegir el terminal que has reclamado.",
+            "본인이 등록한 터미널만 선택할 수 있습니다."),
     "reminder": ("你的终端已离线，任务已等待超过 10 分钟", "Your terminal is offline. Your task has waited over 10 minutes.",  # i18n-skip
-                 "터미널이 오프라인이라 작업이 10분 넘게 대기 중입니다.",
-                 "Tu terminal está desconectado. La tarea lleva más de 10 minutos esperando."),
+                 "端末がオフラインのため、タスクが10分以上待機しています。",  # i18n-skip
+                 "Tu terminal está desconectado. La tarea lleva más de 10 minutos esperando.",
+                 "터미널이 오프라인이라 작업이 10분 넘게 대기 중입니다."),
 }
 
 

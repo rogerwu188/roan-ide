@@ -59,13 +59,13 @@ def test_texts():
     used = set(re.findall(r"\(?T '(\w+)'", (STATIC / "worker.ps1").read_text())) | {f"linux_{n}" for n in range(10, 15)}
     used |= {"login_codex", "login_claude"}
     used |= {k for k in words_of("zh") if k.endswith("_app") and k[:-4] in used}   # said by the Windows program instead
-    assert set(words) == {"zh", "en", "ko", "es"}
+    assert set(words) == {"zh", "en", "ja", "es", "ko"}
     for lang, texts in words.items():
         assert set(texts) == used, lang
         for key, value in texts.items():
             assert not re.search("[\u2013\u2014]", value), (lang, key)
             assert value.count("{0}") == words["zh"][key].count("{0}"), (lang, key)
-            assert lang == "zh" or not re.search("[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]", value), (lang, key)
+            assert lang in ("zh", "ja") or not re.search("[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]", value), (lang, key)
     assert "请重启电脑，再到页面重新生成命令运行一次" in words["zh"]["restart"]
 
 

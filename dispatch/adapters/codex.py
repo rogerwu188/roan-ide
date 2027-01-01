@@ -18,6 +18,7 @@ Stock exec JSONL completes a turn with usage only. A separate response.completed
 can only come from an executor that explicitly forwards a structured completion.
 """
 import json
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -102,6 +103,8 @@ class CodexAdapter(CliAdapter):
                     ',env_key="sampleproject_MODEL_TOKEN",wire_api="responses",requires_openai_auth=false,'
                     'supports_websockets=false,stream_max_retries=5,request_max_retries=4}',
                     "-c", 'shell_environment_policy.exclude=["sampleproject_MODEL_TOKEN"]']
+        elif not getattr(self, "trial_scope", None) and os.environ.get("AGENT_RUNTIME_CLOUD_ID"):
+            cmd += ["-c", 'model_provider="openai"']
         if url := getattr(self, "dispatch_url", None):
             cmd += ["-c", 'mcp_servers={roan={url=' + json.dumps(url)
                     + ',bearer_token_env_var="AR_DISPATCH_TOKEN",default_tools_approval_mode="approve",required=true}}',
@@ -158,6 +161,14 @@ class CodexAdapter(CliAdapter):
         # final message file lives next to (not inside) the task dir, still under the work root
         meta = Path(config.get("AGENT_RUNTIME_WORK_ROOT")) / ".ar-meta"
         meta.mkdir(parents=True, exist_ok=True)
+        if getattr(self, "trial_scope", None):
+            # Capture only JSONL, never follow an executor-written last-message path on the host.
+            cmd = [config.get(self.bin_env), "exec", "--json", "--cd", workdir, "--skip-git-repo-check"]
+            if getattr(self, "inbox_read_only", False) or getattr(self, "controller_only", False):
+                return cmd + ["--sandbox", "read-only", "--ephemeral", "-c", "features.shell_tool=false"]
+            return cmd + ["--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true",
+                          "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+                          "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true"]
         self.last_file = meta / (Path(workdir).name + ".codex-last.txt")
         self.last_file.unlink(missing_ok=True)
         if getattr(self, "inbox_read_only", False) or getattr(self, "controller_only", False):
@@ -262,7 +273,7 @@ class CodexAdapter(CliAdapter):
     def exec_model_report(self) -> dict:
         """exec_model_v1: requested = the options passed (None: config default); actual = the last
         turn_context (model, effort) in this session's own rollout file. Blocking file read: call off-loop."""
-        if self.rollout_dirty and self.session_id:
+        if self.rollout_dirty and self.session_id and not getattr(self, "trial_scope", None):
             self.rollout_dirty = False
             home = exec_model_report.codex_home(getattr(self, "extra_env", None))
             ctx = exec_model_report.rollout_turn_context(exec_model_report.find_rollout(self.session_id, home),

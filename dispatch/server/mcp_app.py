@@ -473,7 +473,8 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
         resource_class: optional, "heavy" or "light". An explicit value is used as given (resource_class_from
         = explicit) and overrides automatic classification, including when continuing a task with
         continue_from. Other values are rejected (the MCP schema refuses them before the tool runs).
-        Omitted: the server's automatic rules decide the class."""
+        Omitted: the server's automatic rules decide the class. Coding tasks that require changes to
+        a repository default to heavy."""
         body = ops.TaskIn(allow_dispatch_tools=allow_dispatch_tools,
                           require_parent_delivery=require_parent_delivery, require_changes=require_changes, task_type=task_type, notify=notify, timeout_s=timeout_s, idle_timeout_s=idle_timeout_s, pin_worker=pin_worker,
                           prefer_worker=prefer_worker, pin_strict=pin_strict,

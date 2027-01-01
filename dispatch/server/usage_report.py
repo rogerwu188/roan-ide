@@ -657,6 +657,16 @@ def collect_slices(target, row):
         settlement_schedule.add(target, family, rev, *amounts)
 
 
+def zero_empty_prices(row):
+    """Only an idle period has known zero prices without a settlement."""
+    if any(row.get(k) for k in ("orders", "tokens", "requests", "media_orders", "pending_orders",
+                                "pending_tokens", "unposted_orders", "unposted_batches", "partial_orders",
+                                "unposted", "settlement_pending", "pending_reason")):
+        return
+    if row.get("official_usd") is None and row.get("settlement_usd") is None:
+        row.update(official_usd=Decimal("0.00"), settlement_usd=Decimal("0.00"))
+
+
 def totals(conn, query, by=None):
     if not query.channels:
         query = query.display(conn)
@@ -708,9 +718,13 @@ def totals(conn, query, by=None):
     members = {key: label(key, sample) for key, sample in options["member"].items()}
     result = dict(total=total, groups=groups, members=members, options={k: sorted(v) for k, v in options.items()},
                   today=today, month=month)
-    if query.scope.admin and query.settlement and query.settlement[1].get("statement"):
-        from server import site_amounts
-        site_amounts.apply(conn, query, result)
+    if query.scope.admin and query.settlement:
+        if query.settlement[1].get("statement"):
+            from server import site_amounts
+            site_amounts.apply(conn, query, result)
+        elif not query.filters:
+            for row in (total, month, today):
+                zero_empty_prices(row)
     if query.scope.admin:
         result["callers"] = callers(conn)
         choices = dict.fromkeys([INTERNAL, *result["callers"], *options["caller"]])
@@ -1012,7 +1026,9 @@ def _csv_rows(conn, query, kind, by, en, unposted_reason=None, order_id=None):
     columns["confirmed_discounted" if discount else "confirmed_usd"] = (
         text("预算金额 USD", "Budget amount USD") if query.scope.admin and query.settlement and not query.finance
         else text("已入账金额 USD", "Posted amount USD"))
-    if query.internal_owner or query.par or period_amounts:
+    # Keep the price columns for a mirror admin even when sync returned no owner.
+    # Statement-only sites receive settlement amounts by day or month only.
+    if query.scope.admin and query.settlement and (not statement or period_amounts):
         columns.update(official_usd=text("官方原价 USD", "Official list price USD"),
                        settlement_usd=text("结算价 USD", "Settlement price USD"))
     if query.internal_owner or query.par or kind == "details":
@@ -1026,7 +1042,7 @@ def _csv_rows(conn, query, kind, by, en, unposted_reason=None, order_id=None):
 
     def numbers(row):
         def value(key):
-            if key == "pending_reason_en" and lang in ("es", "ko"):
+            if key == "pending_reason_en" and lang in ("ja", "es", "ko"):
                 return " · ".join(i18n.tr(lang, s) for s in (row.get("pending_reason") or "").split(" · "))
             if key == "settlement_basis":
                 basis = row.get(key) or (None if query.mirror or query.review else row.get("posting_basis"))
@@ -1036,8 +1052,9 @@ def _csv_rows(conn, query, kind, by, en, unposted_reason=None, order_id=None):
                     label = " · ".join((label, text("官方公开单价", "Official list price"), price["spec"],
                                         price["source"], price["checked"]))
                 return label
-            if key in ("confirmed_usd", "confirmed_discounted", "official_usd", "settlement_usd"):
+            if key in ("confirmed_usd", "confirmed_discounted"):
                 return row.get(key) or ("" if row.get("pending_reason") and not query.mirror else "0.00")
+            # csv.writer leaves missing settlement amounts empty and preserves real zeros.
             return row.get(key)
         return [value(key) for key in columns]
 

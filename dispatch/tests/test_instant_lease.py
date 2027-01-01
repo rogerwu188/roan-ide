@@ -45,12 +45,15 @@ def test_bad_preferred_host_does_not_block_another_poll(client, reason):
     assert lease(client, second)["id"] == tid
 
 
-def test_heavy_overflow_and_pressure(client):
+def test_heavy_limit_and_pressure_are_independent(client):
     wid = register(client)
     s.op_set_machine_heavy_limit("host3", 1)
     active = occupy(client, wid, resource_class="heavy")
     tid = submit(client, resource_class="heavy")
     assert lease(client, wid) is None
+    heartbeat(client, wid, machine={"mem_avail_mb":4096, "mem":{"high":False}})
+    assert lease(client, wid) is None  # memory cannot override this machine's heavy limit
+    s.op_set_machine_heavy_limit("host3", 2)
     for avail, high in [(1023,False),(4096,True)]:
         heartbeat(client, wid, machine={"mem_avail_mb":avail, "mem":{"high":high}})
         assert lease(client, wid) is None

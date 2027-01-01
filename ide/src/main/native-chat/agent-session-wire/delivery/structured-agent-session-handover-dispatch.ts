@@ -33,11 +33,14 @@ export async function dispatchSafely(
 ): Promise<AgentSessionDispatchOutcome> {
   const { admitFreshInput } = ctx
   try {
+    const { model: savedModel, effort: savedEffort } = ctx.record?.()?.options ?? {}
     const outcome = await ctx.adapter.dispatch({
       sessionId: ctx.sessionId,
       clientMessageId,
       ...dispatchedBody(own, body),
       ...(executionOptions ? { executionOptions } : {}),
+      ...(savedModel ? { savedModel } : {}),
+      ...(savedEffort ? { savedEffort } : {}),
       ...(signal ? { signal } : {}),
       ...(admitFreshInput
         ? {
@@ -175,4 +178,8 @@ export async function runPreDispatchBaseline(
     }
     throw error
   }
+}
+
+export function isSignalAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true
 }

@@ -17,6 +17,10 @@ GEMINI_SETUP_HINTS = {
     "usage_format": "无法识别官方用量格式，请运行 python -m worker.gemini 检查环境。",
 }
 
+PROBE_AUTH = "未登录或登录已失效"
+PROBE_MISSING = "找不到命令 {0}"
+PROBE_EXIT = "退出码 {0}"
+WAIT_TIMEOUT = "自检已启动，等待结果超时"
 STARTUP_SILENCE_S = 180
 STARTUP_LABEL = "启动无响应，暂停接收任务"
 

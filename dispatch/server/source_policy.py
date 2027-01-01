@@ -15,9 +15,10 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
 from common import command_tools, machine
-from server import channel_budget, console_batch, mirror_models, preflight
+from server import account_checks, channel_budget, console_batch, mirror_models, preflight
 
 TEXT = ("coding", "other")
+MERGE_WORK = ("merge", "merge_test", "merge_check")
 MEDIA = ("image", "video")
 KINDS = (*TEXT, *MEDIA)
 API = "api"            # 对外 API: the answers of openai_entry. Never the type of a task. Without a plan of its own it is "other"
@@ -84,6 +85,12 @@ def split(source):
     return kind, rest, None, None
 
 
+def policy_kind(task):
+    if task.get("internal_job") in MERGE_WORK:
+        return "other"
+    return task.get("policy_kind") or task.get("task_type")
+
+
 def is_api(source):
     return not source.startswith("sub:")
 
@@ -117,6 +124,10 @@ class Plan:
     # Absence from the ranking alone does not tell us if a rule covers this executor.
     covered: frozenset = frozenset()
     member_id: str | None = None
+    subs_first: bool = False   # explicit order, including plans allowing overflow on busy executor slots
+
+    def guard_heavy(self, task):
+        return self.subs_first and task.get("resource_class") == "heavy"
 
 
 def subscriptions_first(paid):
@@ -509,7 +520,7 @@ class State:
                     if u.get("health") == "missing":
                         continue
                     h["slots"][a] = self.caps(host)[a]
-                    if not machine.is_cloud_host(host):
+                    if local_allowed(s, w, a, u):
                         h["local"][a] = ("local:" if u.get("account_type") in PAID else "sub:") + a
                     if s.has_feature(w, s.model_gateway.FEATURE) and u.get("health") != s.startup.FAULT:
                         h["gateway"].add(a)
@@ -579,11 +590,11 @@ class State:
         if rows is None:
             rows = reconcile(d["sources"], d["kind"], self.channels)
         more = {k: d.get(k) or usual for k, usual in PLAN_OPTIONS.items()}
-        first = d["mode"] == "order" and more["when_full"] == "wait" and subscriptions_first(
+        first = d["mode"] == "order" and subscriptions_first(
             [is_api(x["id"]) for x in rows if x["enabled"]])
         return Plan(d["mode"], [(x["id"], bool(x["enabled"]), 0) for x in rows],
                     (d["version"], d["scope"], d["kind"]), d.get("min_pct") or 0, d.get("pick") or "default",
-                    d.get("prefer"), seat_first=first,
+                    d.get("prefer"), subs_first=first, seat_first=first and more["when_full"] == "wait",
                     covered=frozenset(split(x["id"])[1] for x in d["sources"]), **more)
 
     # -- an order plan that uses no API while a subscription has quota left
@@ -595,7 +606,7 @@ class State:
             self.load_usage()
             # Pool access (including an authorized private pin) is checked per order.
             for w in s.online_executors():
-                if machine.is_cloud_host(w["host"]) or w.get("maintenance_at") or s.worker_budget(w).paused:
+                if w.get("maintenance_at") or s.worker_budget(w).paused:
                     continue
                 for a in s.adapters_of(w):
                     if a == "gemini":
@@ -605,24 +616,25 @@ class State:
                     if a not in ADAPTERS or (s.has_feature(w, "slots") and not self.caps(w["host"])[a]):
                         continue
                     usage = self.usage(w["host"], a)
-                    if usage.get("account_type") not in PAID and not usage.get("blocked"):
+                    if local_allowed(s, w, a, usage) and usage.get("account_type") not in PAID and not usage.get("blocked"):
                         self._subscriptions.append((w, a))
         return self._subscriptions
 
     def awaits(self, task, plan, *, cloud=False):
         """Must this order wait for a place at a subscription, rather than use an API now?"""
-        if (not (plan.seat_first or cloud) or task.get("_place") or not task.get("created_at")
+        guard = plan.guard_heavy(task)
+        if (not (plan.seat_first or guard or cloud) or task.get("_place") or not task.get("created_at")
                 or task.get("task_type") not in TEXT):
             return False
         # Even with overflow enabled, a cloud poll must not beat a subscription between two polls.
         wait = plan.seat_first and (plan.explicit or saved_first(
             self.db, task.get("policy_version"), task.get("policy_scope") or "global", task["task_type"]))
-        if not wait and not cloud:
+        if not wait and not cloud and not guard:
             return False
-        key = (id(task), wait)
+        key = (id(task), wait, guard)
         found = self.seats.get(key)
         if not found or found[0] is not task:   # the task is kept beside the answer: its id cannot be used again
-            found = self.seats[key] = task, self.s.has_subscription_for(task, available_only=not wait)
+            found = self.seats[key] = task, self.s.has_subscription_for(task, available_only=not wait, guard_heavy=guard)
         return found[1]
 
     def _legacy(self, raw):
@@ -825,19 +837,24 @@ def awaiting(task, st=None):
     return st.awaits(task, st.plan(task))
 
 
+def local_allowed(s, w, adapter, usage):
+    return (not machine.is_cloud_host(w.get("host"))
+            or s.account_checks.cloud_login(s, w, adapter, usage))
+
+
 def options(st, task, w, adapter, *, slots=True, reserve=True):
     """[(Pick, hard)] for one executor of one worker. Hard: nothing may start there. A quota kept in reserve is
     not hard: an order bound to this machine still uses the account when no API can take over."""
     s, plan = st.s, st.plan(task, adapter)
     u = s.gemini_usage(w) if adapter == "gemini" else st.usage(w["host"], adapter) if w.get("host") else {}
     host = w.get("host") if adapter != "gemini" else None
-    cloud = machine.is_cloud_host(w.get("host"))
+    gateway_only = not local_allowed(s, w, adapter, u)
     local = ("local:" if host and s.paid_account(host, adapter) else "sub:") + adapter
     excluded = preflight.exclusions(task, w.get("host"))
     own, api = st.slots(w, adapter) if slots and st.extra else (True, True)
     room = api if is_api(local) else own
     why = "额度已用完" if host and adapter in s.blocked_adapters(host) else st.capped(local) or (None if room else "工位已满")
-    no_subscription = "_own_host" in task and host and (cloud or is_api(local) or not s.own_dispatch.logged(u))
+    no_subscription = "_own_host" in task and host and (gateway_only or is_api(local) or not s.own_dispatch.logged(u))
     if no_subscription:
         why = why or s.own_dispatch.text("own_login")
     if local in excluded:
@@ -847,7 +864,7 @@ def options(st, task, w, adapter, *, slots=True, reserve=True):
     if not why and slots and is_api(local) and st.awaits(task, plan):
         why = SEAT
     keep = f"剩余额度低于 {plan.min_pct:g}%" if reserve and not why and not is_api(local) and low(plan, u) else None
-    out = [] if cloud else [(Pick(local, name_of(local), st.rank(plan, local), None, why or keep,
+    out = [] if gateway_only else [(Pick(local, name_of(local), st.rank(plan, local), None, why or keep,
                  tier(st, task, adapter, None, host) == 1), bool(why))]
     if task.get("subscription_only"):
         return out
@@ -858,7 +875,8 @@ def options(st, task, w, adapter, *, slots=True, reserve=True):
         # Overflow is for a terminal with no usable subscription. A preferred
         # but signed-out executor must not hide a signed-in sibling on this host.
         if not task.get("adapter") and not task.get("task_model"):
-            other = {a for a in ADAPTERS if a != adapter and s.own_dispatch.logged(st.usage(host, a))
+            other = {a for a in ADAPTERS if a != adapter and local_allowed(s, w, a, st.usage(host, a))
+                     and s.own_dispatch.logged(st.usage(host, a))
                      and st.rank(plan, "sub:" + a) is not None and not st.capped("sub:" + a)}
             if other and any(x["host"] == host and not x.get("maintenance_at")
                              and other.intersection(s.order_adapters(task, x)) for x in s.online_executors()):
@@ -867,19 +885,48 @@ def options(st, task, w, adapter, *, slots=True, reserve=True):
             and adapter in s.adapters_of(w) and u.get("health") not in ("missing", s.startup.FAULT)):
         for ch, reason in st.routes(adapter):
             source = channel_source(ch, ABILITY[adapter])
-            if source in excluded or (cloud and st.rank(plan, source) is None):
+            if source in excluded or (gateway_only and plan.sources and st.rank(plan, source) is None):
                 continue
             has = tier(st, task, adapter, ch)
             reason = ((missing(st, task, adapter) if has is None else None) or reason or (None if api else "工位已满")
-                      or (HOLD if st.held_back(plan, source) else SEAT if slots and st.awaits(task, plan, cloud=cloud) else None))
+                      or (HOLD if st.held_back(plan, source) else SEAT if slots and st.awaits(task, plan, cloud=gateway_only) else None))
             out.append((Pick(source, name_of(source, ch), st.rank(plan, source), ch, reason, has == 1), bool(reason)))
     return out
+
+
+def _switched_off(st, plan, source, adapter):
+    """Does the policy itself say no to this source: turned off, or with no share? A turn that is another's now, and a
+    channel the policy has no line for, are not that."""
+    if not plan.explicit:
+        return not mirror_models.managed_source(source) and st.rank(plan, source) is None
+    if any(x == source and (not on or plan.mode == "ratio" and weight <= 0) for x, on, weight in plan.sources):
+        return True
+    return bool(plan.turn) and adapter in plan.covered and "class:" + adapter not in st.ranking(plan.turn)
+
+
+def has_channel(st, orders, adapter):
+    """Does this site have an API channel for this executor? For display only: unlike choose(), the answer does not
+    change with whose turn it is, free seats, cooldowns or the work of other terminals."""
+    ability, gateway = ABILITY.get(adapter), st.s.model_gateway
+    group = st.models(adapter) or {}
+    names = {m for m in (group.get("default"), group.get("backup"), *(group.get("models") or ())) if m}
+    for ch in gateway.enabled(st.s, adapter) if ability else ():
+        source = channel_source(ch, ability)
+        if st.limit(source) == 0:
+            continue
+        for task in orders:
+            coding = task["task_type"] == "coding"
+            if ((not names or any(gateway.offers(ch, name, coding) for name in names))
+                    and not _switched_off(st, st.plan(task, adapter), source, adapter)):
+                return True
+    return False
 
 
 def _options_key(task, w, adapter, plan):
     # The same plan can be shared by a fresh order and one returning from a
     # failed launch. Never share the latter's exclusions with other orders.
-    return (w["id"], adapter, id(plan), bool(task.get("subscription_only")), task.get("task_model"), w.get("_gateway_poll", True), "_own_host" in task,
+    return (w["id"], adapter, id(plan), bool(task.get("subscription_only")), task.get("task_model"), w.get("_gateway_poll", True),
+            account_checks.cloud_poll(w), "_own_host" in task,
             task.get("adapter") if "_own_host" in task else None, preflight.exclusions(task, w.get("host")))
 
 
@@ -893,11 +940,12 @@ def choose(task, w, adapter, *, slots=True, reserve=True, st=None):
         return _choose(st, plan, task, w, adapter, slots, reserve)
     # Eligibility, account ranking, trace and grant all ask for the same source.
     # The per-order subscription check can only change a pick that can offer an API.
-    cloud = machine.is_cloud_host(w.get("host"))
-    paid = slots and (plan.seat_first or cloud) and (
+    gateway_only = machine.is_cloud_host(w.get("host")) and not local_allowed(
+        st.s, w, adapter, st.usage(w["host"], adapter))
+    paid = slots and (plan.seat_first or plan.guard_heavy(task) or gateway_only) and (
         st.s.paid_account(w.get("host"), adapter)
         or (w.get("_gateway_poll", True) and st.s.has_feature(w, st.s.model_gateway.FEATURE) and bool(st.routes(adapter))))
-    key = (*_options_key(task, w, adapter, plan), slots, reserve, paid and st.awaits(task, plan, cloud=cloud))
+    key = (*_options_key(task, w, adapter, plan), slots, reserve, paid and st.awaits(task, plan, cloud=gateway_only))
     if key not in picks:
         picks[key] = _choose(st, plan, task, w, adapter, slots, reserve)
     return picks[key]
@@ -906,7 +954,7 @@ def choose(task, w, adapter, *, slots=True, reserve=True, st=None):
 def _choose(st, plan, task, w, adapter, slots, reserve):
     found = options(st, task, w, adapter, slots=slots, reserve=reserve)
     if not found:
-        return Pick("sub:" + adapter, name_of("sub:" + adapter), None, why_not="云主机需要可用的站点 API 渠道")
+        return Pick("sub:" + adapter, name_of("sub:" + adapter), None, why_not="请在云主机登录对应的订阅账号或启用本站 API 渠道。")
     free = [p for p, _ in found if p.ok]
     if not plan.explicit and not plan.sources:
         free = [p for p in free if not mirror_models.managed_source(p.source)]
@@ -943,12 +991,16 @@ def explicit(task):
 
 
 def account_key(task, w, pick, st=None):
-    """How this account compares with another one of the same subscription. None: the plan does not say."""
+    """Within one subscription, balance heavy work before the account tie-breaker."""
     st = st or state()
     plan = st.plan(task)
-    if not plan.explicit or plan.pick == "default" or not pick or not pick.source.startswith("sub:"):
+    if not pick or not pick.source.startswith("sub:"):
         return None
-    return _account(st, plan.pick, w["host"], split(pick.source)[1])
+    key = (_account(st, plan.pick, w["host"], split(pick.source)[1])
+           if plan.explicit and plan.pick != "default" else None)
+    if task.get("resource_class") == "heavy" and st.s.host_spread.enabled():
+        return st.s.host_heavy_running(w["host"]), key
+    return key
 
 
 def _account(st, how, host, adapter):
@@ -1042,7 +1094,7 @@ def claim(st, task, w, pick, offered=(), at=None):
 
 def note_lease(st, plan, task, source, at):
     """One order on one source. Its cost is added when it is known; the lease is filled in by the lease itself."""
-    kind = plan.key[2] if plan.explicit else task.get("task_type")
+    kind = plan.key[2] if plan.explicit else policy_kind(task)
     kind = {"design": "image"}.get(kind, kind)
     if kind in KINDS:
         st.db.run("INSERT INTO source_leases(task_id,day,version,scope,kind,source) VALUES(?,?,?,?,?,?)", task["id"], at[:10],
@@ -1362,7 +1414,8 @@ def _blocked(st, plan, task, workers, seat_first=False):
                         channel_budget.SPENT, channel_budget.EXPIRED, channel_budget.TIGHT) else "fault" if why else
                         "model" if ch and tier(st, task, a, ch) is None else "slots"))
         else:
-            mine = [w for w, _ in workers if not machine.is_cloud_host(w.get("host")) and a in st.s.adapters_of(w) and
+            mine = [w for w, _ in workers if a in st.s.adapters_of(w) and
+                    local_allowed(st.s, w, a, st.usage(w["host"], a)) and
                     (("local:" if st.usage(w["host"], a).get("account_type") in PAID else "sub:") + a) == source]
             if mine:
                 spent = [w for w in mine if st.usage(w["host"], a).get("blocked") or (

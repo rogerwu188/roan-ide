@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 from decimal import localcontext
 
-from server import (usage_day_sums, usage_estimates, usage_guard, usage_history, usage_lines, usage_maintenance,
+from server import (background, usage_day_sums, usage_estimates, usage_guard, usage_history, usage_lines, usage_maintenance,
                     usage_receipts)
 
 _LOG = logging.getLogger(__name__)
@@ -206,6 +206,7 @@ def step(conn, size=BATCH):
 
 def start(path, stop):
     def run():
+        background.lower_priority()
         while not stop.is_set():
             try:
                 with usage_maintenance.connection(path) as conn:

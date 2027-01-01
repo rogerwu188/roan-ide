@@ -1,22 +1,43 @@
 # ROAN
 
-**Current versions**　ROAN OS 0.5.226 · ROAN IDE 0.1.33 · [中文](README.md)
+**Current versions**　ROAN OS 0.5.272 · ROAN IDE 0.1.39 · [中文](README.md)
 
-**A team-level scheduler for AI coding tasks: many people, many machines, many agent accounts, one queue. ROAN IDE is its desktop client.**
+**When one coding agent subscription reaches its limit, the next one picks up the work.**
 
-Submit tasks from the web or desktop. The scheduler assigns them to workers based on project access and availability. Review results and code changes when the tasks finish.
+**When the subscriptions are used up, tasks can continue on the official API with your own API key.** An administrator sets the order.
+
+ROAN schedules AI coding tasks for a team: many people, many machines, many agent accounts, one queue. Submit tasks from the web or from ROAN IDE, the desktop client. The scheduler assigns them to workers based on project access and availability. Review the results and code changes when the tasks finish.
+
+## Runs on your own servers
+
+You install the site on your own server. Code, conversations, files and the member list stay there. They are not sent to the platform.
+
+The site sends the platform only operational data:
+
+- usage and reconciliation receipts
+- balance and plan queries
+- the number of machines online
+- the version, the site domain and the brand name
+- a cryptographic digest of each member's email address, so that the IDE can find their site by email; the address itself is not sent
+- activation verification and update checks
+
+The code is public, so you can check this yourself. The console also lists what was sent. See [data sent to the platform](#data-sent-to-the-platform).
+
+When a task runs, the agent sends its content to the model provider you chose. Check that provider's data practices separately.
+
+**License** ROAN IDE is open source under [MIT](ide/LICENSE). The scheduler is source available under [PolyForm Noncommercial](dispatch/LICENSE), and commercial use requires authorization.
 
 ## Download and install
 
 [Download the latest ROAN IDE for Mac and Windows](https://agents.roan.life/v1/ide/downloads) · [First launch on Mac](https://ide.roan.life/#mac-install)
 
-Choose the installer for your computer. These filenames are for ROAN IDE 0.1.33.
+Choose the installer for your computer. These filenames are for ROAN IDE 0.1.39.
 
 | Computer | Installer |
 | --- | --- |
-| Mac with Apple silicon | `ROAN-IDE-0.1.33-mac-arm64.dmg` |
-| Mac with an Intel processor | `ROAN-IDE-0.1.33-mac-x64.dmg` |
-| Windows x64 | `ROAN-IDE-0.1.33-win-x64.exe` |
+| Mac with Apple silicon | `ROAN-IDE-0.1.39-mac-arm64.dmg` |
+| Mac with an Intel processor | `ROAN-IDE-0.1.39-mac-x64.dmg` |
+| Windows x64 | `ROAN-IDE-0.1.39-win-x64.exe` |
 
 
 
@@ -28,7 +49,7 @@ Connect to your scheduler in the ROAN workbench under Settings. Press `⌘N` on 
 ## Source and licenses
 
 - [dispatch/](dispatch/) contains the scheduler, worker and self-managed installer. The scheduler is **source available** under [PolyForm Noncommercial 1.0.0](dispatch/LICENSE). Commercial use requires authorization. Customers receive a commercial license with their site upon activation. See [commercial licensing](dispatch/COMMERCIAL.md).
-- [ide/](ide/) contains ROAN IDE 0.1.33, derived from [Orca](https://github.com/stablyai/orca) under [MIT](ide/LICENSE). See the [upstream notice](ide/NOTICE) and [desktop build instructions](ide/README.md). Desktop builds require Node.js 24 and pnpm 12.
+- [ide/](ide/) contains ROAN IDE 0.1.39, derived from [Orca](https://github.com/stablyai/orca) under [MIT](ide/LICENSE). See the [upstream notice](ide/NOTICE) and [desktop build instructions](ide/README.md). Desktop builds require Node.js 24 and pnpm 12.
 
 ## Build the self-managed site package
 
@@ -70,7 +91,7 @@ New projects have full access by default. Workers need sandbox components only w
 
 ## Data sent to the platform
 
-Only operational data is sent to the platform: usage, reconciliation receipts, balance and plan queries, online machine count, version, site domain and brand name, along with activation verification and update checks. Task content, conversations, code, files and member lists are not sent to the platform.
+Only operational data is sent to the platform: usage, reconciliation receipts, balance and plan queries, online machine count, version, site domain and brand name, along with activation verification and update checks. Task content, conversations, code, files and member lists are not sent to the platform. So that the IDE can find a member's site by email, the site also sends a cryptographic digest of each member's email address, not the address itself.
 
 Expand a minute and category to inspect fields. Exports keep Chinese and internal names. Credentials and pricing proofs are hidden. Restarting clears the history. Check external model providers’ data practices separately.
 

@@ -98,6 +98,7 @@ def _fail(code, status=409):
         detail["error_msg"] = {
             "zh": "终端数量已用完，请联系平台增加",  # i18n-skip
             "en": "All terminals are in use. Contact support to add more.",
+            "ja": "端末数の上限に達しました。追加はサポートにお問い合わせください。",  # i18n-skip
             "ko": "사용 가능한 터미널이 없습니다. 플랫폼에 추가를 요청하세요.",
             "es": "Todos los terminales están en uso. Contacta con soporte para añadir más.",
         }[i18n.asked.get()]

@@ -1,3 +1,5 @@
+import { useLiveQuotaReturn } from './host-access/use-live-quota-return'
+import { QuotaNotice, QuotaResendContext } from '../roan/PoolQuota'
 import { usePoolChat } from './host-access/use-pool-chat'
 import { useLiveWait } from './host-access/use-live-wait'
 import { NativeChatEmptyState } from './host-access/NativeChatEmptyState'
@@ -120,6 +122,13 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
     worktreePath: fileLinkContext?.worktreePath,
     messages: session.messages
   })
+  const liveResend = useLiveQuotaReturn(
+    props.sessionId,
+    activeAgent,
+    !pool && props.target.kind === 'local',
+    controller.journalItems,
+    controller.submissions
+  )
   const sessionPrompt = useBotLinkPrompt(props.sessionId, controller.prompts)
   // The agent on this computer can't take an answer while messages go to the compute pool.
   const prompt = pool ? null : sessionPrompt
@@ -323,6 +332,7 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
                 </NativeChatContextClearFade>
               </NativeChatWorkerChipHost>
             </NativeChatDockTranscript>
+            {pool?.quotaRefusal && <QuotaNotice message={pool.quotaRefusal} inset />}
             <NativeChatUsageLimitActionsProvider {...usageProviderProps}>
               {subagents.dock}
               <NativeChatPairedServerAskStack {...pairedAsks} />
@@ -372,23 +382,21 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
                   }}
                 />
               )}
-              <NativeChatStructuredDockFooter
-                pane={activeProps}
-                paneKey={paneKey}
-                composerRef={composerRef}
-                composerShown={composerShown}
-                botServerDown={botServerDown}
-                hostOutage={hostOutage}
-                install={pool ? { ...install, ...NO_INSTALL } : install}
-                setupFailedInCard={viewState.kind === 'ready' && bot.setupFailed}
-                composerStopControls={pool?.stopControls ?? wait.controls}
-                steerHead={
-                  pool || bot.stopControls.stopping ? undefined : submits.queuedMessages.steerHead
-                }
-                transport={pool?.transport ?? transport}
-                notices={pool?.notices ?? notices}
-                messages={session.messages}
-              />
+              <QuotaResendContext.Provider value={liveResend || !!pool?.quotaRefusal}>
+                <NativeChatStructuredDockFooter
+                  pane={activeProps}
+                  {...{ paneKey, composerRef, composerShown, botServerDown, hostOutage }}
+                  install={pool ? { ...install, ...NO_INSTALL } : install}
+                  setupFailedInCard={viewState.kind === 'ready' && bot.setupFailed}
+                  composerStopControls={pool?.stopControls ?? wait.controls}
+                  steerHead={
+                    pool || bot.stopControls.stopping ? undefined : submits.queuedMessages.steerHead
+                  }
+                  transport={pool?.transport ?? transport}
+                  notices={pool?.notices ?? notices}
+                  messages={session.messages}
+                />
+              </QuotaResendContext.Provider>
             </NativeChatUsageLimitActionsProvider>
           </NativeChatSubagentSheetLayer>
           {handOff.dialog}

@@ -29,6 +29,7 @@ def browser():
 def ui(browser):
     page = browser.new_page(service_workers="block", viewport={"width": 1280, "height": 880})
     page.set_default_timeout(5000)
+    page.set_default_navigation_timeout(30000)  # The admin shell can take longer to load on shared workers.
     state = dict(role=None, result="pending", info=dict(enabled=True, site="演示站", expires_at=None),
                  trial=dict(enabled=False, url="", max_uses=0, used=0, expires_at=None,
                             allow_referrals=False, referrals=[]))
@@ -51,6 +52,8 @@ def ui(browser):
             if not state["role"]:
                 return route.fulfill(status=401, json={})
             data.update(role=state["role"], via="session")
+        elif path == "/v1/me/merge-approvals":
+            data = {"items": []}
         elif path == "/v1/trial/info":
             assert url.query == "ref=public-demo"
             if state.get("offline"):
@@ -135,15 +138,15 @@ def test_admin(ui):
     page.wait_for_function("document.querySelector('#trialRecords').textContent.includes('friend')", timeout=8000)
     assert page.input_value("#trialMax") == "50"
     page.click("#trialOff")
-    pw.expect(page.locator("#askTitle")).to_have_text("停用扫码试用？")
+    pw.expect(page.locator("#askTitle")).to_have_text("暂停扫码试用？")
     page.click("#askNo")
     assert state["trial"]["enabled"]
     page.click("#trialRotate")
-    pw.expect(page.locator("#askText")).to_have_text("原试用链接和二维码将失效。")
+    pw.expect(page.locator("#askText")).to_have_text("原试用链接和已经印出去的二维码会失效。")
     page.get_by_role("button", name="更换", exact=True).click()
     page.get_by_text(URL + "-new", exact=True).wait_for()
     page.click("#trialOff")
-    page.locator("#askYes", has_text="停用").click()
+    page.locator("#askYes", has_text="暂停").click()
     canvas.wait_for(state="detached")
     assert not state["trial"]["enabled"]
     assert page.is_visible("#mEmail")
@@ -266,8 +269,8 @@ def test_manage_unavailable_trial(ui, width, blocked):
         page.click("#trialAdmin summary")
     stats.filter(has_text=blocked).wait_for()
     page.click("#trialOff")
-    page.locator("#askYes", has_text="停用").click()
-    stats.filter(has_text="未启用").wait_for()
+    page.locator("#askYes", has_text="暂停").click()
+    stats.filter(has_text="已暂停").wait_for()
     assert trial == dict(unavailable, enabled=False)
     assert calls.count(("PUT", "/v1/admin/trial")) == 2
 

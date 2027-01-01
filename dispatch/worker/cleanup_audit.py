@@ -89,7 +89,7 @@ class Journal:
         self.removed = set()
         self.plans = {}
 
-    def record(self, path, action, reason, size=None, freed=0, *, event=None, receipt=None, branch=None):
+    def record(self, path, action, reason, size=None, freed=0, *, event=None, receipt=None, branch=None, program=None):
         from worker.dedicated_guard import secret
         label = str(path)
         if (any(secret(p) for p in Path(label).parts) or any(v in label for v in self.secrets)
@@ -101,6 +101,8 @@ class Journal:
             row["receipt"] = receipt
         if branch:
             row["branch"] = branch
+        if program:
+            row["program"] = program
         with self.lock:
             self.db.execute("INSERT INTO pending VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
                             (row["id"], json.dumps(row, ensure_ascii=False)))
@@ -116,7 +118,8 @@ class Journal:
             self.db.execute("BEGIN")
             for path, code in kept.items():
                 if path not in self.removed:
-                    self.record(path, "kept", code, policy.sizes.get(Path(path)))
+                    program = policy.open_programs.get(Path(path)) if code == "directory_open" else None
+                    self.record(path, "kept", code, policy.sizes.get(Path(path)), program=program)
 
 
 @contextmanager

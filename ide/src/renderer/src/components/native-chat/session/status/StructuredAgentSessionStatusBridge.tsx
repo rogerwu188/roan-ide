@@ -1,3 +1,9 @@
+import {
+  lookupChatSite,
+  otherChatSite,
+  subscribeChatSites,
+  setLiveActivity
+} from '@/components/roan/chat-site'
 import { createStructuredSessionStatusBurst } from './structured-agent-session-status-burst'
 import { useEffect } from 'react'
 import { projectStatus } from './structured-agent-session-status-projection'
@@ -156,12 +162,20 @@ function installStatusProjection(): () => void {
       useAppStore.getState().transactAgentStatuses((transaction) => {
         for (const old of removed) {
           if (!members.has(old.paneKey)) {
+            if (old.hostKey === 'local') setLiveActivity(old.tab.entityId, false)
             transaction.getState().removeAgentStatus(old.paneKey)
           }
         }
         for (const input of dirty) {
           if (current(input)) {
-            projectStatus(transaction, input.tab, input.summary, input.observation, input.failedAt)
+            projectStatus(
+              transaction,
+              input.tab,
+              input.summary,
+              input.observation,
+              input.failedAt,
+              input.otherSite
+            )
           }
         }
         transaction.afterCommit(clean)
@@ -210,7 +224,16 @@ function installStatusProjection(): () => void {
     for (const member of selected) {
       const { tab, group } = member
       const summary = group?.feed.getSnapshot().get(tab.entityId) ?? null
+      const local = member.hostKey === 'local'
+      if (local) {
+        lookupChatSite(tab.entityId, summary?.providerSession?.id)
+        setLiveActivity(
+          tab.entityId,
+          summary?.status === 'working' || summary?.status === 'attention'
+        )
+      }
       const input: ProjectionInput = {
+        otherSite: local ? otherChatSite(tab.entityId) : undefined,
         member,
         tab,
         summary,
@@ -381,10 +404,12 @@ function installStatusProjection(): () => void {
       )
     })
   )
+  const unsubscribeSites = subscribeChatSites(() => boundary(() => capture(members.values())))
   boundary(() => reconcile(false))
   return () => {
     disposed = true
     burst.dispose()
+    unsubscribeSites()
     unsubscribeApp()
     unsubscribeLaunch()
     unsubscribeBackground()

@@ -515,3 +515,31 @@ def test_disk_warning_read_only_and_recovery(rt):
     assert beat("macos", "/Volumes/ExtData/private") is None
     html = c.get("/admin").text
     assert "w.machine.read_warning" in html and "w.startup_warnings" in html
+
+
+@pytest.mark.parametrize("total,each", [(7686, 4), (8192, 4), (16384, 5)])
+def test_first_linux_install_uses_memory_budget_once(rt, total, each):
+    s, c = rt
+    host = "cloud-" + "d" * 32
+    body = {"host": host, "name": "aws", "version": "install-check", "adapters": ["claude_code", "codex"],
+            "machine": {"name": "ubuntu", "model": "AWS 云主机 · t3.large", "os": "linux",
+                        "mem_avail_mb": total - 1024, "mem_total_mb": total}}
+    auth = {"Authorization": "Bearer " + WORKER_TOKEN}
+
+    def check():
+        response = c.post("/w/register", headers=auth, json=body)
+        assert response.is_success, response.text
+        return response.json()["slots"]
+
+    assert check() == {"codex": each, "claude_code": each}
+    body.update(version="next", features=["slots"])
+    assert check() == {"codex": each, "claude_code": each}
+    machine = c.get("/v1/slots", headers=ADMIN).json()["machines"][0]
+    # No account and no channel yet: the configured counts stay, none of them counts as capacity.
+    assert {g["adapter"]: g["slots"] for g in machine["groups"]} == {"claude_code": each, "codex": each}
+    assert machine["slot_total"] == machine["slot_available"] == 0
+    assert c.put(f"/v1/slots/{host}/codex", headers=ADMIN, json={"slots": 7}).is_success
+    body["machine"]["mem_total_mb"] = 4096
+    assert check() == {"codex": 7, "claude_code": each}
+    body["name"] = "second"
+    assert check() == {"codex": 7, "claude_code": each}

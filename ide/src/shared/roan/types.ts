@@ -1,3 +1,4 @@
+import type { PoolOverview } from './pool-summary'
 import type { ControllerApi } from './controller'
 /** ROAN IDE × ROAN 调度中心（http://127.0.0.1:8787）共享类型。 */
 import type { RoanProjectApi, RoanProjectOption } from './project-types'
@@ -410,8 +411,14 @@ export type RoanApi = RoanAuthApi &
       since?: string
       limit?: number
     }): Promise<RoanActionResult & { events?: RoanReceiptEvent[]; next?: string }>
-    listWorkers(): Promise<
-      RoanActionResult & { workers?: RoanWorker[]; server?: RoanWorkersResponse['server'] }
+    listWorkers(
+      view?: 'pool'
+    ): Promise<
+      RoanActionResult & {
+        workers?: RoanWorker[]
+        server?: RoanWorkersResponse['server']
+        summary?: PoolOverview
+      }
     >
     cancelTask(taskId: string): Promise<RoanActionResult & { task?: RoanTask }>
     listModels(): Promise<RoanActionResult & { models?: RoanModelsResponse }>

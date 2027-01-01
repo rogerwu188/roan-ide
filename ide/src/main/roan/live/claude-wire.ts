@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import {
   claudeOutput,
   imageBlock,
+  liveModelId,
   plain,
   record,
   rpcId,
@@ -164,7 +165,8 @@ export function claudeWire(
           model === null ||
           (typeof model === 'string' && model.length > 0 && model.length <= 128)
         ) {
-          return { ...control, request: { subtype: 'set_model', model } }
+          const selected = model === null ? null : liveModelId(setup.catalog, model)
+          return { ...control, request: { subtype: 'set_model', model: selected } }
         }
       }
       // The session's permission ladder owns this selection. Nothing on the worker

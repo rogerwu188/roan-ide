@@ -19,7 +19,7 @@ from worker import salvage as salvage_mod
 from worker.clean_policy import ERRORS, FULL, REAL, Keep, Policy, SECRET, dead_worktree, disk_full, git_marker, undeleted, valid_root
 
 GB = disk_goal.GB
-CACHES = (".cache/pip", ".cache/uv", ".npm/_cacache")
+CACHES = (".cache/pip", deps.UV_CACHE, ".npm/_cacache")
 # 2026-12-16 (示例工位 down to 382 MB): package and build caches in the home folder that a tool fills again by itself.
 # Cleaned when the home folder's disk is this low even though they are outside the work root, since the worker
 # could otherwise never get its own machine out of trouble (macOS also stops taking work once swap has no room).
@@ -1038,11 +1038,20 @@ def unlink_idle(policy, p):
     return True
 
 
-def caches(root: Path, home: Path, policy=None) -> int:
+def caches(root: Path, home: Path = None, policy=None) -> int:
+    """The regular sweep passes no home directory. Only the task installer cache is eligible there."""
     policy = policy or Policy(root)
+    worker_cache = root / deps.UV_CACHE
+    if home is None and not worker_cache.is_dir():
+        return 0
     if shutil.disk_usage(root).free >= disk_goal.MIN_FREE:
         return 0
     removed = policy.removed
+    if (root != home and inside(root, worker_cache) and worker_cache.is_dir()
+            and not git_marker(worker_cache / ".git")):
+        policy.attempt(project_cleanup.discard, policy, worker_cache, False)
+    if home is None:
+        return policy.removed - removed
     for name in CACHES:
         p = home / name
         if (any(p.is_relative_to(r) for r in [root, *policy.roots]) and inside(home, p)
@@ -1676,7 +1685,8 @@ def recount_kept(policy) -> None:
 
 def finished_text(summary: dict) -> str:
     """「已结束任务目录：删除 3 个，释放 12.40 GB；保留 2 个（运行中 1、续接保护 1）」"""
-    reasons = "、".join(f"{FINISHED_LABELS.get(k, k)} {n}" for k, n in
+    labels = {**FINISHED_LABELS, "directory_open": cleanup_text.open_label(summary)}
+    reasons = "、".join(f"{labels.get(k, k)} {n}" for k, n in
                         sorted(summary.get("kept_reasons", {}).items(), key=lambda kv: -kv[1]))
     unsaved = summary.get("unsalvaged") or []
     return (f"保留期 {summary.get('retention_days', retention.DAYS):g} 天：到期删除 {summary.get('expired', 0)} 个"
@@ -1692,7 +1702,7 @@ def finished_text(summary: dict) -> str:
             + (f"\n{strip}" if (strip := strip_text(summary)) else "")
             + (f"\n{kept}" if (kept := kept_text(summary)) else "")
             + "".join(f"\n{n} 个目录：{cleanup_text.KEPT[k]}" for k, n in summary.get("kept_reasons", {}).items()
-                      if k in cleanup_text.KEPT))
+                      if k in cleanup_text.KEPT and k != "directory_open"))
 
 
 FINISHED_LABELS = {"cloud_pending": "等待云端归档", "cloud_unverified": "归档核验未通过",
@@ -1701,7 +1711,8 @@ FINISHED_LABELS = {"cloud_pending": "等待云端归档", "cloud_unverified": "�
                    "not_finished": "运行/排队/租约中", "retention": "结束不足 2 小时", "continuable": "24 小时内可续接",
                    "session_latest": "会话最新", "session_slim_kept": "会话检出保留", "outputs_pending": "产物上传中",
                    "outputs_not_uploaded": "产物未上传", "unknown_recent": "无对应任务且 7 天内有改动",
-                   "running": "运行中/被进程占用", "protected": "受保护", "unsafe_path": "路径不安全",
+                   "running": "运行中/被进程占用", "directory_open": cleanup_text.KEPT["directory_open"],
+                   "protected": "受保护", "unsafe_path": "路径不安全",
                    "unpushed_kept": "未推送", "push_failed": "推送失败", "no_remote": "无远端", "dirty": "有改动",
                    "unsafe_repo": "检查并保存仓库", "UNSAFE_GIT_CONFIG": "隔离读取仓库", "git_error": "打包保存仓库", "unknown": "无法判断",
                    "rescue_pack": "打包失败", "rescue_upload": "上传失败", "rescue_verify": "读回校验失败",
@@ -2278,7 +2289,9 @@ def kept_details(policy, kept) -> list:
     for p, code in {**late, **kept}.items():
         size, hold = policy.sizes.get(Path(p)), getattr(policy, "holds", {}).get(p) or {}
         why = hold.get("why") if hold.get("code") == code else None
+        program = policy.open_programs.get(Path(p)) if code == "directory_open" else None
         rows.append({"task": Path(p).name, "reason": code,
+                     **({"program": program} if program else {}),
                      "why": (why or KEPT_LABELS.get(code) or KEPT.get(code) or code)[:160],
                      "next": NEXT.get(code, NEXT["unknown"])[:160],
                      **({} if size is None else {"bytes": size}),
@@ -2300,9 +2313,10 @@ def kept_text(summary: dict) -> str:
     def display(v):
         known = f"共 {v['bytes'] / GB:.2f} GB" if "bytes" in v else ""
         return known + (f"（{v['unmeasured']} 个未测）" if v.get("unmeasured") else "")
-    parts = "、".join(f"{KEPT_LABELS.get(k, k)} {v['n']} 个{display(v)}"
+    labels = {**KEPT_LABELS, "directory_open": cleanup_text.open_label(summary)}
+    parts = "、".join(f"{labels.get(k, k)} {v['n']} 个{display(v)}"
                      for k, v in sorted(by.items(), key=lambda kv: -kv[1].get("bytes", 0)))
-    top = "、".join(f"{r['task']}（{r['bytes'] / GB:.2f} GB，{KEPT_LABELS.get(r['reason'], r['reason'])}）"
+    top = "、".join(f"{r['task']}（{r['bytes'] / GB:.2f} GB，{labels.get(r['reason'], r['reason'])}）"
                    for r in summary.get("kept_top") or [])
     total = f"已测 {summary['kept_bytes'] / GB:.2f} GB" if "kept_bytes" in summary else "未测"
     return ("保留占用：" + parts + f"；合计 {sum(v['n'] for v in by.values())} 个 {total}"

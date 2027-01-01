@@ -1,5 +1,6 @@
 import { toast } from 'sonner'
 import { canLaunchRoanAgent, isPoolChat } from '../../../../shared/roan/execution-policy'
+import { poolProviders, type PoolProvider } from '../../../../shared/roan/pool-selection'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { translate } from '@/i18n/i18n'
 import { getRoanAuthState, roanAuthIsConnected } from './roan-auth-state'
@@ -52,4 +53,10 @@ export function isDesktopPoolChat(agent: string, hostId: string): boolean {
     !!window.api?.roan &&
     isPoolChat(agent, hostId, getRoanAuthState().status)
   )
+}
+
+/** Machine detection leaves pool agents out, so automatic picks must add them back. */
+export function desktopPoolAgents(hostId: string): PoolProvider[] {
+  const offered = getRoanAuthState().pool?.providers ?? poolProviders
+  return offered.filter((agent) => isDesktopPoolChat(agent, hostId))
 }

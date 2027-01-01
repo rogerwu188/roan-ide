@@ -213,6 +213,9 @@ def decide(me: dict, others: list, waited: Optional[float], wait: float, held_ho
             return "take", None
         vs = next((o for o in heavier if o["host"] == held_host), None) or max(
             heavier, key=lambda o: (o["score"], o["host"]))
+        if me.get("heavy_running") != vs.get("heavy_running"):
+            return "take", (f"{label(me['num'])} 正在运行 {me['heavy_running']} 个高负载任务，"
+                            f"少于 {label(vs['num'])} 的 {vs['heavy_running']} 个")
         if me["running"] >= vs["running"] or any(
                 h.get(k) is not None for h in (me, vs) for k in ("cpu_pct", "memory_pct", "prepare_s")):
             why = "轮换" if isinstance(me["score"], tuple) and me["score"][:-1] == vs["score"][:-1] else "负载较低"

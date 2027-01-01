@@ -54,6 +54,9 @@ HOOK = """
     slow(slow) {
       seedPool(1);
       data.workers.workers[0].slow = data.slots.machines[0].slow = slow;
+      this.overview();
+    },
+    overview() {
       const rows = data.workers.workers.map(workerView);
       renderWorkers(rows, true);
       renderSlots(data.slots, data.stats.project_usage);
@@ -75,7 +78,8 @@ HOOK = """
       renderSlots(s,data.stats.project_usage);
       return queueLines(s);
     },
-    redraw() {
+    redraw(summary=false) {
+      if (summary) { termLast = data["pool/summary"]; paintTerm(); }
       renderWorkers(data.workers.workers.map(workerView), true);
       renderSlots(data.slots, data.stats.project_usage);
     },
@@ -834,3 +838,104 @@ def test_provider_copy_and_absent_provider(pool):
     expect(pool.locator("#poolProjects summary b")).to_have_text("项目分配")
     expect(pool.locator("#devSeg [data-d=quota]")).to_contain_text("额度已用完")
     expect(pool.locator("#slotStats")).to_contain_text("运行中")
+
+
+def test_preparation_only_during_initial_ten_minutes(pool):
+    cases = [
+        ({"running": True}, True),
+        ({"checked_at": 1, "blocked": [{"item": "python", "status": "installing"}]}, True),
+        ({"checked_at": 1, "blocked": [{"item": "codex", "status": "failed", "fix_state": "fixing"}]}, True),
+        ({"checked_at": 1, "blocked": [{"item": "mirror", "code": "MIRROR_MISSING"}]}, True),
+        ({"checked_at": 1, "blocked": []}, False),
+    ]
+    for onboard, pending in cases:
+        worker = dict(onboard=onboard, usage=[dict(adapter="codex", health="ok", usable=True)])
+        for age in (599, 600):
+            state = pool.evaluate("""([w, age]) => poolTest.status(
+                {...w, created_at:new Date(Date.now()-age*1000).toISOString()}, {})""", [worker, age])
+            assert (state[0] == "正在准备") == (pending and age < 600)
+            assert not state[1]
+    for patch, machine, reason in [
+        ({}, {"online": False}, "离线"),
+        ({"usage": [{"adapter": "codex", "health": "auth", "usable": False}]}, {}, "登录失效"),
+        ({"mem_short": True}, {}, "内存不足"),
+        ({}, {"machine": {"lease_paused": True}}, "暂停接收任务"),
+    ]:
+        state = pool.evaluate("""([w, m]) => poolTest.status({created_at:new Date().toISOString(),
+            onboard:{running:true}, ...w}, {slot_available:0, ...m})""", [patch, machine])
+        assert reason in state[0]
+
+
+def test_fresh_cloud_pool(browser):
+    folder = os.environ.get("FRESH_POOL_SHOTS")
+    for page in pool_page(browser, "zh-CN"):
+        page.evaluate("""() => {
+          seedPool(2);
+          for (const [i, w] of data.workers.workers.entries()) {
+            const m = data.slots.machines[i], host = "cloud-" + (i ? "d" : "a").repeat(32);
+            const name = "ip-172-31-26-" + (15+i);
+            const machine = {pool_label:"在池", pool_state:"public", icon:"ti-server", os:"linux", os_label:"Linux",
+              name, title:(i+1)+"# "+name, model_label:i ? null : "AWS 云主机 · t3.large", note:i ? null : "AWS",
+              disk_free_mb:23552, disk_total_mb:30720, mem_total_mb:7686, mem_avail_mb:6200,
+              machine_type:"dedicated",contact_age_s:1};
+            const counts = {slot_running:0, slot_available:8, slot_total:i ? 10 : 8};
+            const shared = {host, machine, ...counts, mem_short:false, mem_status_label:null, mem_status_label_en:null};
+            Object.assign(w, shared, {id:host+":ubuntu", name:"ubuntu", worker_label:(i+1)+"#机 W1",
+              created_at:new Date(Date.now()-120000).toISOString(), remote:null, trust_mode:"internal",
+              onboard:i ? {running:true, blocked:[{item:"python", status:"missing"}]} : {checked_at:1,blocked:[],
+                items:{python:{ok:true,version:"3.12"},git:{ok:true},claude_code:{ok:true},codex:{ok:true}}},
+              memory_protection:i ? {state:"min", command:"sudo systemctl set-property user.slice MemoryMin=512M"} :
+                  {state:"ok",command:""}, usage:w.adapters.map(adapter => ({adapter, health:"ok", usable:true,
+                    health_label:"可用", account_type:"api"}))});
+            Object.assign(m, shared, {workers:[w.id], heavy_limit:2, heavy_limit_source_label:"自动"});
+            for (const g of m.groups) Object.assign(g, {running:0,slots:i ? 5 : 4,free:i ? 5 : 4,
+              cells:Array.from({length:i ? 5 : 4}, () => ({state:"idle"}))});
+          }
+          Object.assign(data.slots,{running:0,total:18,slot_available:16,by_adapter:{claude_code:9,codex:9}});
+          data.slots.projects[0].running=0;
+          data.stats.running=0;
+          poolTest.redraw(true);
+        }""")
+        rows = page.locator("#workers .dev")
+        expect(rows.locator(".poolName small")).to_have_text(["AWS 云主机 · t3.large", "AWS 云主机"])
+        expect(rows.locator(".poolRun")).to_have_text(["0 / 8", "0 / 8"])
+        expect(rows.locator(".poolFree")).to_have_text(["空闲 8 个", "空闲 8 个"])
+        expect(rows.locator(".poolPreparing")).to_have_text("正在准备")
+        expect(rows.locator(".poolHint, .warn, .bad")).to_have_count(0)
+        expect(page.locator("#mnDevBad")).to_have_text("")
+        expect(page.locator('#devSeg [data-d="bad"] span')).to_have_text("0")
+        expect(page.locator("#poolFacts .total b")).to_have_text("16")
+        expect(page.locator("#poolFacts .idle b")).to_have_text("16")
+        for width in (1280, 390):
+            for detail in (False, True):
+                page.set_viewport_size(dict(width=width, height=(1710 if width > 500 else 2530) if detail else (960 if width > 500 else 1470)))
+                if detail:
+                    rows.first.locator(".r").click()
+                    rows.first.locator('[data-tab="run"]').click()
+                    expect(rows.first.locator(".memoryGuard")).to_have_text("工位内存保护已生效")
+                    expect(rows.first.locator(".ms")).to_have_text("AWS 云主机 · t3.large")
+                assert "cloud-" not in page.locator("#workers").inner_text()
+                assert page.locator("#workers").evaluate("""e => !Array.from(e.querySelectorAll('[title],[aria-label]'))
+                    .some(el => [el.title,el.getAttribute('aria-label')].some(s => s?.includes('cloud-')))""")
+                assert page.locator("#workers").evaluate("e=>e.scrollWidth <= e.clientWidth + 1")
+                if folder:
+                    page.evaluate("document.querySelector('#pages').scrollTop=0; window.scrollTo(0,0)")
+                    page.screenshot(path=str(Path(folder, f"terminal-{'detail' if detail else 'list'}-{width}.png")),
+                                    animations="disabled")
+                if detail:
+                    rows.first.locator(".r").click()
+        page.locator('#poolMode [data-view="map"]').click()
+        expect(page.locator("#slotRows .ms")).to_have_text(["AWS 云主机 · t3.large", "AWS 云主机"])
+        expect(page.locator("#slotRows")).not_to_contain_text("cloud-")
+        # A partial report may have only the enrollment ID, including in the server's suggested title.
+        page.evaluate(f"""() => {{
+          const w=data.workers.workers[1];
+          Object.assign(w.machine,{{name:w.host,title:"{2:d}# "+w.host}});
+          poolTest.redraw();
+        }}""")
+        expect(page.locator("#slotRows")).not_to_contain_text("cloud-")
+        page.locator('#poolMode [data-view="simple"]').click()
+        rows.last.locator(".poolMore summary").click()
+        rows.last.get_by_role("button", name="备注", exact=True).click()
+        expect(page.locator("#editTitle")).to_have_text(f"编辑 {2:d}# ubuntu")
+        page.locator("#editCancel").click()

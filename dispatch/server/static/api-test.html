@@ -6,8 +6,23 @@
 <meta name="robots" content="noindex">
 <title>模型接口测试</title>
 <link rel="icon" href="data:,">
+<style id="marks">
+  /* Made by scripts/marks.py from server/static/marks.json. Change it there. */
+  :root {
+    --k-api: #0891B2; --k-api-ink: #0E7490; --k-api-bg: #E3F6FA;
+    --k-sub: #A21CAF; --k-sub-ink: #A21CAF; --k-sub-bg: #FAE8FC;
+    --k-pool: #3B5168; --k-pool-ink: #3B5168; --k-pool-bg: #E8EEF4;
+    --k-plain: #535E70; --k-plain-ink: #535E70; --k-plain-bg: #EEF1F5;
+    --s-ok: #08764E; --s-ok-dot: #08764E; --s-ok-bg: #E7F6EE;
+    --s-run: #4F46E5; --s-run-dot: #4F46E5; --s-run-bg: #EEF0FF;
+    --s-off: #5E697A; --s-off-dot: #8993A2; --s-off-bg: #EEF1F5;
+    --s-warn: #985600; --s-warn-dot: #D97706; --s-warn-bg: #FFF4E0;
+    --s-bad: #C12C39; --s-bad-dot: #C12C39; --s-bad-bg: #FDECEE;
+  }
+  :where(svg:has(> use[href^="#i-"])) { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+</style>
 <style>
-:root{--main:#4f46e5;--sub:#0f9f8f;--bg:#f6f7f9;--line:#e2e6ec;--ink:#1c2330;--dim:#5d6778;--ok:#12805c;--bad:#c0362c}
+:root{--main:#4f46e5;--bg:#f6f7f9;--line:#e2e6ec;--ink:#1c2330;--dim:#5d6778;--ok:var(--s-ok);--bad:var(--s-bad)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:#fff;color:var(--ink);font:14px/20px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
@@ -82,8 +97,9 @@ h3{font-size:13px;line-height:28px;margin:0;font-weight:400;color:var(--dim);gri
 .bar{height:12px;position:relative}
 .rate{font-size:16px;font-weight:600;text-align:right;white-space:nowrap}
 #goalText{font-size:12px;font-weight:400;color:var(--dim);text-align:right;white-space:nowrap}
-.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
-.api{background:var(--main)}.sub{background:var(--sub)}
+/*__SOURCE_MARKS_CSS__*/
+.share .who .srcMark{--box:22px;margin-right:6px}
+#rows .line .srcMark{--box:20px;margin-right:6px}
 
 table{border-collapse:collapse;width:100%;table-layout:fixed}
 th{font-size:12px;line-height:18px;font-weight:500;color:var(--dim);text-align:left;padding:4px 12px 4px 0}
@@ -94,7 +110,7 @@ td{padding:3px 12px 3px 0;height:35px;border-top:1px solid var(--line);vertical-
 .bad+.more{color:var(--bad)}
 td .note{display:block}
 td.do button{height:28px;padding:0 8px;margin-left:4px;font-size:13px}
-.live::before{content:'';display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:99px;background:var(--main);animation:live 1.2s infinite alternate}
+.live::before{content:'';display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:99px;background:var(--s-run-dot);animation:live 1.2s infinite alternate}
 @keyframes live{to{opacity:.25}}
 @media(prefers-reduced-motion:reduce){.live::before{animation:none}}
 details{border-top:1px solid var(--line);padding-top:12px}
@@ -156,6 +172,7 @@ dialog .head h2{margin-right:auto}
 </style>
 </head>
 <body>
+<svg id="marksSprite" style="display:none" aria-hidden="true"></svg>
 <main data-on="setup">
 <header><h1>模型接口测试</h1><p class="help">模拟外部调用，查看每次请求的去向和用时。</p></header>
 <div class="tabs seg"><button id="toSetup" aria-pressed="true">设置</button><button id="toView" aria-pressed="false">结果</button></div>
@@ -198,9 +215,9 @@ dialog .head h2{margin-right:auto}
  <div class="head"><h2 id="stateText"></h2><span id="progress"></span><span id="failed"><span>失败</span> <b id="failText"></b></span><span id="elapsed"></span></div>
  <div class="track" role="progressbar" id="track" aria-labelledby="stateText"><i id="okBar"></i><i id="failBar"></i><i id="restBar"></i></div>
  <div class="share" id="share">
-  <div class="who"><span></span><span><i class="dot sub"></i><span>终端（订阅账号）</span> <span class="now" id="subNow"></span></span><span><span class="now" id="apiNow"></span> <i class="dot api"></i><span>API 通道</span></span><span id="goalText">终端 : API</span></div>
-  <div><span>Token</span><b id="subTokens"></b><span class="bar"><i class="sub" id="subTokenBar"></i><i class="api" id="apiTokenBar"></i></span><b id="apiTokens"></b><span class="rate" id="tokenRate"></span></div>
-  <div><span>调用次数</span><b id="subText"></b><span class="bar"><i class="sub" id="subBar"></i><i class="api" id="apiBar"></i></span><b id="apiText"></b><span class="rate" id="callRate"></span></div>
+  <div class="who"><span></span><span><i data-source="sub"></i><span>终端（订阅账号）</span> <span class="now" id="subNow"></span></span><span><span class="now" id="apiNow"></span> <i data-source="api"></i><span>API 通道</span></span><span id="goalText">终端 : API</span></div>
+  <div><span>Token</span><b id="subTokens"></b><span class="bar"><i class="srcFill srcSub" id="subTokenBar"></i><i class="srcFill srcApi" id="apiTokenBar"></i></span><b id="apiTokens"></b><span class="rate" id="tokenRate"></span></div>
+  <div><span>调用次数</span><b id="subText"></b><span class="bar"><i class="srcFill srcSub" id="subBar"></i><i class="srcFill srcApi" id="apiBar"></i></span><b id="apiText"></b><span class="rate" id="callRate"></span></div>
   <div><span>平均用时</span><span id="subTime"></span><span></span><span id="apiTime"></span><span></span></div>
  </div>
  <p class="note" id="tokenNote">终端的 Token 包含执行程序自带的指令，题目越短，占比越高。</p>
@@ -222,7 +239,9 @@ dialog .head h2{margin-right:auto}
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 let english = false;
-const inEnglish = lang => !!lang && lang !== 'zh';     // there are two editions; Korean and Spanish readers get the English one
+// This standalone tool has two editions. Use English when the selected language has no edition.
+const inEnglish = lang => (lang || navigator.language || 'en').toLowerCase().split('-')[0] !== 'zh';
+english = inEnglish();
 try { english = inEnglish(localStorage.getItem('ar_lang')); } catch {}
 const t = (zh, en) => english ? en : zh;
 document.documentElement.lang = t('zh-CN', 'en');
@@ -816,6 +835,8 @@ async function start() {
 }
 
 // ---------------------------------------------------------------- 画出来
+/*__SOURCE_MARKS_JS__*/
+for (const i of document.querySelectorAll('[data-source]')) i.replaceWith(sourceMark(i.dataset.source));
 const STATE = {queued: t('排队中', 'Queued'), running: t('回答中', 'Answering'), failed: labelText('失败'), stopped: t('已停止', 'Stopped')};
 const outcome = r => STATE[r.state] || (r.checking ? t('检查中', 'Checking') : r.pass === false ? t('未通过', 'Not passed') : r.pass ? t('通过', 'Passed') : t('已回答', 'Answered'));
 const clock = ms => { const s = Math.floor(ms / 1000), m = Math.floor(s / 60); return m ? t(`${m} 分 ${s - 60 * m} 秒`, `${m} min ${s - 60 * m} s`) : t(`${s} 秒`, `${s} s`); };
@@ -842,7 +863,7 @@ function paint(r) {
   u.what.className = running || r.checking ? 'live' : r.state === 'failed' || r.pass === false ? 'bad' : r.pass ? 'good' : '';
   u.more.textContent = r.state === 'failed' ? r.why : running ? r.text.slice(-40) : r.state === 'done' && !r.checking ? r.note || r.text.slice(0, 40) : '';
   u.small.textContent = [r.waits ? retried(r.waits) : '', r.state === 'failed' ? where(r.http, r.rid) : ''].filter(Boolean).join(' · ');
-  u.line.textContent = lineName(r);
+  u.line.replaceChildren(...(r.line === 'api' || r.line === 'sub' ? [sourceMark(r.line)] : []), lineName(r));
   u.first.textContent = time(r.first);
   u.took.textContent = running ? clock(performance.now() - r.begun) : time(r.took);
   u.tokens.textContent = tokens(r);

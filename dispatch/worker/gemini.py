@@ -254,9 +254,9 @@ def check(diagnostic=None):
         return report("error")
 
 
-async def reject_lease(worker, tid, owner, message="Gemini personal lease required"):
+async def reject_lease(worker, tid, owner, message="Gemini personal lease required", *, code="ADAPTER_UNAVAILABLE"):
     # Too early for the normal task lifecycle. Do not even inspect the task directory.
-    body = {**owner, "status": "failed", "error_code": "ADAPTER_UNAVAILABLE",
+    body = {**owner, "status": "failed", "error_code": code,
             "error_msg": message}
     while not worker.stopping:
         try:

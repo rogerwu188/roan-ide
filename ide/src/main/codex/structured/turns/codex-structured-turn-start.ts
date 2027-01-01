@@ -1,3 +1,5 @@
+import { MEMBER_QUOTA_EXHAUSTED } from '../../../../shared/roan/member-quota'
+import { quotaFailure } from '../../../roan/live/live-quota'
 import { peekMcpAppModelContext } from '../../../native-chat/mcp-apps/mcp-app-model-context'
 import type { CodexTurnHost, CodexTurnInput } from './codex-structured-turn-contract'
 import { captureCodexMessageCompilerInputs } from '../catalog/codex-structured-service-tier'
@@ -253,10 +255,14 @@ export async function dispatchCodexTurn(
       return {
         state: 'rejected',
         ...codexDispatchRejection(
-          agentSessionFailureFact('providerRejected', {
-            detail: providerDiagnosticOf(error),
-            neverReachedAgent: true
-          })
+          isCodexAppServerRequestError(error) &&
+            error.data === MEMBER_QUOTA_EXHAUSTED &&
+            error.providerDiagnostic
+            ? quotaFailure(error.providerDiagnostic.text)
+            : agentSessionFailureFact('providerRejected', {
+                detail: providerDiagnosticOf(error),
+                neverReachedAgent: true
+              })
         )
       }
     }

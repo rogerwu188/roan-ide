@@ -5,7 +5,7 @@ import re
 
 from fastapi import HTTPException
 
-from server import continuation, design_rules
+from server import continuation
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS wb_turns(
@@ -123,6 +123,7 @@ def submit(s, body, user, mode, detail=None):
             if incoming == "video" or (incoming == "design") != drawn:
                 head = None
             elif last["repo"] and incoming == "other":
+                from server import design_rules
                 # General writing tasks start clean. A direct question about this turn may need
                 # unpublished local work, so preserve the session and its existing ownership checks.
                 if (body.task_type or body.attachments or (body.title and body.title != body.prompt)

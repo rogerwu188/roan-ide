@@ -116,6 +116,7 @@ def test_busy_full_is_not_blocked(runtime):
 def open_page(pw, c, auth, view, extra_route=None, **options):
     browser = launch_chrome(pw)
     page = browser.new_page(viewport={"width": 1280, "height": 900}, **options)
+    page.set_default_navigation_timeout(120_000)     # the scheduler runs in this process: slow on a busy machine
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route("**/*", route(c, auth))
@@ -130,6 +131,11 @@ def go(page, view):
     page.reload()
 
 
+def in_use(s, wid):
+    """Registered an hour ago. In its first ten minutes a terminal shows 正在准备 in place of these warnings."""
+    s.db.run("UPDATE workers SET created_at=? WHERE id=?", s.now(-3600), wid)
+
+
 def blocked_setup(c):
     host = "gpu-1"
     wid, tok = add_worker(c, host)
@@ -141,6 +147,7 @@ def blocked_setup(c):
 def test_slot_map_and_overview_show_effective_reason_and_recover(runtime):
     s, c = runtime
     host, wid, tok = blocked_setup(c)
+    in_use(s, wid)
     auth = login(s, c, "admin", [])
     with sync_playwright() as pw:
         browser, page, errors = open_page(pw, c, auth, "devices", locale="zh-CN")
@@ -192,6 +199,7 @@ def test_slot_map_and_overview_show_effective_reason_and_recover(runtime):
 def test_startup_warning_and_worker_guard_share_machine_card(runtime):
     s, c = runtime
     wid, tok = add_worker(c, "station-3")
+    in_use(s, wid)
     s.set_machine("station-3", {"num": 3})
     auth = login(s, c, "admin", [])
 

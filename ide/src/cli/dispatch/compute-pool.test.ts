@@ -143,3 +143,20 @@ it('respects configured IDE hosts and supports an explicit pool override', async
   expect(await run(...launch, '--environment', 'pool')).toBe(true)
   expect(request).toHaveBeenCalledTimes(1)
 })
+
+it.each([
+  ['worktree', 'create', '--name', 'Docs', '--agent', 'codex', '--prompt', 'Review'],
+  ['automations', 'run', 'a_weekly']
+])('returns a quota refusal for %s without retrying on a different source', async (...args) => {
+  const error_msg = '额度已用完。总额度 $50.00（官方计价），请联系管理员增加额度。'
+  request.mockResolvedValueOnce(
+    Response.json(
+      {
+        detail: { error_code: 'MEMBER_QUOTA_EXHAUSTED', error_msg }
+      },
+      { status: 402 }
+    )
+  )
+  await expect(run(...args)).rejects.toThrow(error_msg)
+  expect(request).toHaveBeenCalledTimes(1)
+})

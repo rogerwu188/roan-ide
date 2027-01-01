@@ -44,7 +44,8 @@ def remember(db, poll, task, event_id, now):
 
 
 def lookup(s, worker_id, request_id, enrollment, *, snapshot_capable=False, dispatch_capable=False,
-           controller_capable=False, workspace_capable=False, live_capable=False):
+           controller_capable=False, workspace_capable=False, live_capable=False, merge_start=False,
+           local_capable=True, gateway_capable=True, trial_capable=False):
     row = s.db.one("SELECT * FROM lease_replies WHERE worker_id=? AND request_id=?", worker_id, request_id)
     if not row:
         return None
@@ -52,7 +53,15 @@ def lookup(s, worker_id, request_id, enrollment, *, snapshot_capable=False, disp
     if not row["reply"] or row["enrollment"] != json.dumps(enrollment):
         return empty
     task = json.loads(row["reply"])
+    if task.get(s.trial_isolation.FEATURE) and not trial_capable:
+        return empty
+    if not task.get(s.trial_isolation.FEATURE) and s.auto_open.trial_task(s, {"id": task["id"]}):
+        return empty
     # A stale poll cannot get the prompt or a newly signed URL by reusing a capable poll's ID.
+    if not (gateway_capable if task.get(model_gateway.FEATURE) else local_capable):
+        return empty
+    if (task.get("merge_job") or {}).get(s.merge_retry.START) and not merge_start:
+        return empty
     if task.get(dispatch_tools.CONTROLLER) and not controller_capable:
         return empty
     if task.get(dispatch_tools.FEATURE) and not dispatch_capable:

@@ -1,16 +1,18 @@
+import { checkLiveQuota } from './live-quota'
 import { retryLiveStartup, temporarilyUnavailable } from './live-startup-retry'
 import { app } from 'electron'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { poolChatSupport, type PoolChatSupport } from '../../../shared/roan/pool-selection'
 import { canUsePoolExecutor } from '../../../shared/roan/execution-policy'
 import { schedulerOrigin } from '../../../shared/roan/scheduler-url'
 import { agentSessionAttachmentStoreRoot } from '../../native-chat/agent-session-attachments/agent-session-attachment-references'
-import { translateMain } from '../../i18n/main-translate'
+import { mainI18n, translateMain } from '../../i18n/main-translate'
 import { getRoanAuthStatus } from '../roan-auth-status'
-import { loadRoanKey } from '../roan-keychain'
-import { roanRequest, roanBaseUrl } from '../roan-http'
+import { bindLiveSite, liveMapping } from './live-site'
+import { siteCredential } from '../roan-service-site'
+import { roanRequest } from '../roan-http'
 import { executionSignal, activeExecution } from '../roan-execution-session'
 import { liveChannelUrl, liveEffort, liveModelId, type LiveModels } from './live-protocol'
 import type { LiveAccess } from './live-source'
@@ -33,6 +35,7 @@ export async function liveAccess(): Promise<
   LiveAccess & { support: () => Promise<PoolChatSupport> }
 > {
   const signal = executionSignal()
+  const testKey = process.env.ROAN_TEST_KEY
   const status = await retryLiveStartup(signal, getRoanAuthStatus, temporarilyUnavailable)
   const baseUrl = schedulerOrigin(status.baseUrl)
   if (!canUsePoolExecutor(status) || !baseUrl) {
@@ -40,13 +43,19 @@ export async function liveAccess(): Promise<
       status.errorMsg || translateMain('roan.signInToROANOSFirst', 'Sign in to ROAN OS first')
     )
   }
-  const { key } = await loadRoanKey(status.baseUrl)
-  if (!key) {
-    throw changed()
+  const login = await siteCredential(baseUrl, 'pool')
+  if (
+    !login ||
+    testKey !== process.env.ROAN_TEST_KEY ||
+    (login.owner !== undefined && login.owner !== status.reviewOwner)
+  ) {
+    throw new Error('ROAN_ACCOUNT_CHANGED')
   }
+  const { key } = login
   const owner = JSON.stringify([baseUrl, status.me?.email, status.me?.name])
   const current = () => {
-    if (signal.aborted || activeExecution() || baseUrl !== schedulerOrigin(roanBaseUrl())) {
+    login.assertCurrent()
+    if (signal.aborted || activeExecution()) {
       throw changed()
     }
   }
@@ -54,13 +63,13 @@ export async function liveAccess(): Promise<
   const check = async () => {
     current()
     const next = await getRoanAuthStatus()
-    if (
-      !canUsePoolExecutor(next) ||
-      owner !== JSON.stringify([schedulerOrigin(next.baseUrl), next.me?.email, next.me?.name])
-    ) {
+    current()
+    if (!canUsePoolExecutor(next)) {
       throw changed()
     }
-    current()
+    if (owner !== JSON.stringify([schedulerOrigin(next.baseUrl), next.me?.email, next.me?.name])) {
+      throw new Error('ROAN_ACCOUNT_CHANGED')
+    }
   }
   const discover = async () => {
     current()
@@ -74,6 +83,7 @@ export async function liveAccess(): Promise<
   }
   const catalog: LiveAccess['catalog'] = async (adapter) => {
     const result = await retryLiveStartup(signal, discover, temporarilyUnavailable)
+    checkLiveQuota(result)
     if (result.status === 404) {
       throw new Error(unsupported())
     }
@@ -117,14 +127,10 @@ export async function liveAccess(): Promise<
     async start({ adapter, sessionId, chatSessionId, resume, model, effort, instructions }) {
       const models = await catalog(adapter)
       const folder = join(app.getPath('userData'), 'example-project')
-      const file = (session: string) =>
-        join(
-          folder,
-          createHash('sha256')
-            .update(JSON.stringify([owner, adapter, session]))
-            .digest('hex')
-        )
-      const mapping = resume
+      await bindLiveSite(chatSessionId ?? sessionId, resume, status)
+      current()
+      const file = (session: string) => liveMapping(owner, adapter, session)
+      const stored = resume
         ? await readFile(file(resume), 'utf8').catch((error: NodeJS.ErrnoException) => {
             if (error.code !== 'ENOENT') {
               throw error
@@ -132,17 +138,22 @@ export async function liveAccess(): Promise<
             return undefined
           })
         : undefined
+      // Until Claude produces output, keep the last usable history. Empty means a new chat,
+      // missing means a local transcript whose history still needs importing.
+      const pending = stored?.match(/^\?[\w-]{1,200}:([\w-]{0,200})$/)
+      const mapping = pending ? pending[1] : stored
       const previous = mapping && /^[\w-]{1,200}$/.test(mapping) ? mapping : undefined
       // A live id can be assigned before the first frame reaches the worker. The
       // site retains live turns, but not the local transcript in the instructions.
-      const context = resume
-        ? readResumeInstructions(
-            chatSessionId ?? sessionId,
-            adapter,
-            instructions ?? '',
-            !!previous
-          )
-        : (instructions ?? '')
+      const context =
+        resume && mapping !== ''
+          ? readResumeInstructions(
+              chatSessionId ?? sessionId,
+              adapter,
+              instructions ?? '',
+              !!previous
+            )
+          : (instructions ?? '')
       current()
       const body = {
         adapter,
@@ -162,6 +173,8 @@ export async function liveAccess(): Promise<
       const response = await retryLiveStartup(signal, create, temporarilyUnavailable)
       const id = response.data?.id
       if (!response.ok || typeof id !== 'string' || !/^[\w-]{1,200}$/.test(id)) {
+        current()
+        checkLiveQuota(response)
         throw new Error(
           response.status === 404 ? unsupported() : response.errorMsg || unsupported()
         )
@@ -170,17 +183,31 @@ export async function liveAccess(): Promise<
         current()
         const channel = liveChannelUrl(baseUrl, id, response.data?.channel).pathname
         await mkdir(folder, { recursive: true, mode: 0o700 })
-        const temporary = join(folder, randomUUID())
-        await writeFile(temporary, id, { flag: 'wx', mode: 0o600 })
-        await rename(temporary, file(sessionId))
+        const save = async (value: string) => {
+          const temporary = join(folder, randomUUID())
+          await writeFile(temporary, value, { flag: 'wx', mode: 0o600 })
+          await rename(temporary, file(sessionId))
+        }
+        const provisional = adapter === 'claude_code' ? `?${id}:${previous ?? ''}` : undefined
+        const importing = resume && mapping === undefined
+        if (!provisional || !importing) {
+          await save(provisional ?? id)
+        }
+        const confirmClaude = async () => {
+          current()
+          if (importing || (await readFile(file(sessionId), 'utf8')) === provisional) {
+            await save(id)
+          }
+        }
         current()
         return {
           id,
           key,
           baseUrl,
           channel,
+          language: mainI18n.language,
           ...(adapter === 'claude_code'
-            ? { claude: { sessionId, catalog: models, instructions: context } }
+            ? { confirmClaude, claude: { sessionId, catalog: models, instructions: context } }
             : {
                 codex: { instructions: context, catalog: models },
                 attachmentRoot: agentSessionAttachmentStoreRoot(app.getPath('userData'))

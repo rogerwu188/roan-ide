@@ -89,6 +89,26 @@ def test_old_call_without_new_field_unchanged(runtime):
     assert lease(runtime)["id"] == t["id"]
 
 
+def test_upgrade_only_promotes_unclaimed_automatic_code_changes(runtime, tmp_path):
+    ids = [submit()["id"] for _ in range(6)]
+    for tid, status, source, changes in zip(
+            ids, ("queued", "leased", "running", "queued", "queued", "queued"),
+            ("default", "default", "default", "explicit", "default", "default"), (1, 1, 1, 1, 0, 1)):
+        server.db.run("""UPDATE tasks SET status=?,task_type='coding',repo='sample/repo',push='1',
+                         require_changes=?,resource_class_from=? WHERE id=?""", status, changes, source, tid)
+    server.db.run("UPDATE tasks SET internal_job='merge_check' WHERE id=?", ids[-1])
+    server.op_set_machine_heavy_limit("host-1", 2)
+    reopened = server.DB(str(tmp_path / "std72.db"))
+    try:
+        rows = [reopened.one("SELECT * FROM tasks WHERE id=?", tid) for tid in ids]
+        assert (rows[0]["resource_class"], rows[0]["resource_class_from"]) == ("heavy", "code_change")
+        assert all(row["resource_class"] == "light" for row in rows[1:])
+        assert [row["status"] for row in rows[1:3]] == ["leased", "running"]
+        assert reopened.one("SELECT heavy_limit FROM machine_heavy_limit WHERE host='host-1'")["heavy_limit"] == 2
+    finally:
+        reopened.conn.close()
+
+
 # ---------------------------------------------------------------- heavy limit dispatch
 
 def test_heavy_full_skips_heavy_and_leases_light(runtime):

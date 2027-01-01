@@ -195,3 +195,58 @@ def test_active_generation_probes_even_with_peer_orders(monkeypatch, tmp_path):
     w.control.active = False
     asyncio.run(run())
     assert read_probe.check.await_count == w.probe_once.await_count == 1
+
+
+def test_wait_after_output_reports_idle_without_counting_a_silent_launch(monkeypatch):
+    w = station()
+    w.running = {"other": object()}
+    monkeypatch.setattr(probe_process, "run", AsyncMock(
+        side_effect=lambda *args: {"health": "timeout", "output_seen": True}))
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(startup, "pressure", lambda _: False)
+
+    async def check():
+        result = (await w.probe_once())["codex"]
+        assert result["health_reason"] == probe.WAIT_TIMEOUT
+        assert not w.startup_blocked and not w.startup_timeouts["codex"]
+        return result["probe_idle"]
+
+    assert not asyncio.run(check())
+    assert probe_process.run.await_count == 1
+    w.running.clear()
+    assert asyncio.run(check())
+    monkeypatch.setattr(startup, "pressure", lambda _: True)
+    assert not asyncio.run(check())
+
+
+def test_recheck_wakes_only_the_idle_executor(monkeypatch, tmp_path):
+    w = station()
+    w.work_root = tmp_path
+    w.running = {"other": object()}
+    monkeypatch.setattr(main, "PROBE_SECONDS", 90)
+    monkeypatch.setattr(read_probe, "check", AsyncMock(return_value=None))
+    monkeypatch.setattr(startup, "pressure", lambda _: False)
+
+    async def run():
+        checked = asyncio.Event()
+        w.probe_once = AsyncMock(side_effect=lambda names: checked.set())
+        loop = asyncio.create_task(w.probe_loop())
+        try:
+            await asyncio.wait_for(checked.wait(), 2)
+            checked.clear()
+            wake = w.probe_wakes["codex"]
+            w.note_recheck({"upgrade_recheck": ["claude_code"]})
+            assert not wake.is_set()
+            w.note_recheck({"upgrade_recheck": ["codex"]})
+            while wake.is_set():
+                await asyncio.sleep(0)
+            assert not checked.is_set()
+            w.running.clear()
+            w.note_recheck({"upgrade_recheck": ["codex"]})
+            await asyncio.wait_for(checked.wait(), 2)
+            assert w.probe_once.await_count == 2
+        finally:
+            loop.cancel()
+            await asyncio.gather(loop, return_exceptions=True)
+
+    asyncio.run(asyncio.wait_for(run(), 5))

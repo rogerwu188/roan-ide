@@ -1,4 +1,26 @@
 """Explanations shared by the worker log and the cleanup receipt."""
+import re
+
+
+def open_by(program):
+    return f"任务已结束，目录仍被 {program} 打开"
+
+
+def valid_program(value):
+    """Only an executable name can go in a receipt, never argv or a path."""
+    return isinstance(value, str) and " -" not in value and bool(re.fullmatch(r"[\w.+-][\w.+() -]{0,119}", value))
+
+
+def open_label(summary):
+    """Only attribute an entire group to a program if every directory names it."""
+    rows = [r for r in summary.get("kept_details", ()) if r["reason"] == "directory_open"]
+    programs = {r.get("program") for r in rows}
+    if len(programs) == 1 and len(rows) == summary.get("kept_reasons", {}).get("directory_open"):
+        program, = programs
+        if valid_program(program):
+            return open_by(program)
+    return KEPT["directory_open"]
+
 
 KEPT = {
     "cloud_empty": "归档标为完成，但没有文件。工位会逐项核实远端提交和产出，核实前保留目录。",
@@ -10,6 +32,7 @@ KEPT = {
     "cloud_extra": "还有文件未核实。工位只补存代码和正式成果，不等待完整归档。",
     "unknown": "暂时无法确认目录能否安全删除。下轮会重新检查占用和任务状态。",
     "running": "任务或进程正在使用目录。下轮确认已不再使用后再清理。",
+    "directory_open": "任务已结束，目录仍被程序打开",
     "session_latest": "这是会话的最新任务。工位保留对话记录和代码起点，清理过程文件。",
     "continuable": "可以继续对话。工位清理工作目录，继续时按保存的代码起点重新检出。",
     "session_busy": "后续任务正在运行或排队。等它结束后再检查。",
@@ -47,6 +70,7 @@ SNAPSHOT_WHY = {
 # What the worker does about it by itself, or who has to.
 NEXT = {
     "running": "不再占用后自动清理。",
+    "directory_open": "下一轮重新检查。",
     "not_finished": "任务结束后自动检查。",
     "session_busy": "后续任务结束后自动检查。",
     "session_latest": "会话有新任务或满保留期后清理。",

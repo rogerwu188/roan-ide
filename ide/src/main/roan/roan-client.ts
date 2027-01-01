@@ -1,3 +1,5 @@
+import { overviewCounts, type PoolOverview, type SlotCounts } from '../../shared/roan/pool-summary'
+import { serviceSite, siteCredential } from './roan-service-site'
 import { satisfies } from 'semver'
 import type {
   RoanCreateProjectOptions,
@@ -12,7 +14,7 @@ import type {
   RoanWorker,
   RoanWorkersResponse
 } from '../../shared/roan/types'
-import { roanRequest, type RoanResponse } from './roan-http'
+import { currentReviewOwner, roanRequest, type RoanResponse } from './roan-http'
 import type { RoanModelsResponse } from '../../shared/roan/task-model'
 import type { PoolAccount } from './roan-submit-task'
 export { submitTask } from './roan-submit-task'
@@ -118,6 +120,48 @@ export async function listModels(account?: PoolAccount): Promise<RoanResponse<Ro
 /** 算力池只读视图：GET /v1/workers。 */
 export async function listWorkers(): Promise<RoanResponse<RoanWorkersResponse>> {
   return roanRequest<RoanWorkersResponse>('GET', '/v1/workers')
+}
+
+export async function readPool() {
+  const { baseUrl } = serviceSite()
+  const login = await siteCredential(baseUrl, 'pool')
+  if (!login) {
+    throw new Error('ROAN_NOT_LOGGED_IN')
+  }
+  const { key, source, owner } = login
+  if (owner && source === 'env' && (await currentReviewOwner(baseUrl, { key, source })) !== owner) {
+    throw new Error('ROAN_ACCOUNT_CHANGED')
+  }
+  const options = { baseUrl, key }
+  login.assertCurrent()
+  const [workers, overview] = await Promise.all([
+    roanRequest<RoanWorkersResponse>('GET', '/v1/workers', options),
+    roanRequest<PoolOverview>('GET', '/v1/pool/summary', { ...options, timeoutMs: 5000 })
+  ])
+  login.assertCurrent()
+  const summary = overview.ok ? overview.data : undefined
+  let counts = overviewCounts(summary)
+  if (!counts && workers.ok) {
+    // Earlier versions of the web overview read the shared pool directly from /v1/slots.
+    const slots = await roanRequest<SlotCounts>('GET', '/v1/slots', { ...options, timeoutMs: 5000 })
+    login.assertCurrent()
+    if (slots.ok) {
+      counts = overviewCounts(slots.data)
+    }
+  }
+  if (!workers.ok && !summary) {
+    return { ok: false, errorCode: workers.errorCode, errorMsg: workers.errorMsg }
+  }
+  return {
+    ok: true,
+    workers: workers.data?.workers ?? [],
+    server: workers.data?.server,
+    summary: {
+      slots: counts && { total: counts.total, available: counts.idle },
+      api_channels: Array.isArray(summary?.api_channels) ? summary.api_channels : undefined,
+      terminals: Array.isArray(summary?.terminals) ? summary.terminals : undefined
+    }
+  }
 }
 
 export function cancelTask(taskId: string, account?: PoolAccount) {

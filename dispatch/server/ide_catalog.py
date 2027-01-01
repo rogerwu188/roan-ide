@@ -82,6 +82,12 @@ def settings(s):
 
 # Public release summaries from feature/example's ROAN_VERSION changes. No private scheduler receipts.
 NOTES = {
+    "0.1.39": ("算力池页能看到 API 通道和订阅账号",
+               "算力池页分成 API 通道、订阅账号和终端三部分，每台终端用的是哪一种、有没有登录都写清楚。切换站点后，旧对话会写明属于哪个站点，切回去可以接着聊。"),
+    "0.1.37": ("旧对话会自动换成可用的模型",
+               "旧对话用的模型下架后，接着问就会自动换一个可用的，并告诉你换成了哪个。Claude 偶尔没有回答就结束时，会自动重新发送一次。没登录时也能看到任务由算力池执行。"),
+    "0.1.36": ("对话里能看到剩余额度",
+               "管理员分配了额度时，输入框下方显示还剩多少。额度用完，没发出的消息会留着，加额度后可以重新发送。新对话选的模型暂不可用时会自动换一个并说明，菜单在小窗口里也能滚到底。"),
     "0.1.33": ("打开文件夹就能直接和 Claude、GPT 对话",
                "电脑上不用安装 AI，也不用配置账号或 MCP。AI 直接读写本机文件，普通文件夹也可以用。以前的 Claude Code、Codex 和 Orca 会话能查到，也能接着聊。"),
     "0.1.24": ("项目主控支持接手、巡检和交班", "从侧栏新建任务时会留在当前项目。项目没有关联仓库时，也能直接发送任务。"),
@@ -94,6 +100,25 @@ NOTES = {
     "0.1.16": ("自动检查新版本", "手动检查更新时也会显示检查结果。"),
     "0.1.14": ("运行中可连续追加消息和图片", "准备阶段会显示进度，底栏可查看算力池的工位。"),
 }
+
+# What the 接入 page's card and the download page say about the IDE (ide_download_page.intro draws both).
+LEAD = "打开文件夹就能和 Claude、GPT 对话，电脑上不用装 AI"
+FEATURES = (
+    ("folder", "打开本机文件夹就能聊，改动直接写进文件"),
+    ("ready", "不用配置订阅账号，也不用配置 MCP"),
+    ("history", "以前的 Claude Code 和 Codex 会话能接着聊"),
+    ("parallel", "Git 项目可同时做多个任务，各用各的工作区"),   # plain folders have no worktree of their own
+)
+OLDER = 4
+
+
+def offered(entries, downloads):
+    """The notes to show beside these downloads: the newest version offered, then the OLDER ones before it.
+    None of the offered versions has notes: nothing. The card in admin.html (ideNotes) follows the same rule."""
+    versions = {str(v).lower().removeprefix("v") for v in (
+        downloads["version"], (downloads["mac"] or {}).get("version"), (downloads["win"] or {}).get("version")) if v}
+    first = next((i for i, entry in enumerate(entries) if entry["version"] in versions), None)
+    return [] if first is None else entries[first:first + 1 + OLDER]
 
 
 def changes(s, request, lang):

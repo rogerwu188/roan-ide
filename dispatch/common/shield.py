@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from common import priority, protection
+from common import machine, priority, protection
 
 ENV = "AGENT_RUNTIME_CGROUP_SPLIT"
 DAEMON, ORDERS, CLEANER = "ar-daemon", "ar-orders", "ar-cleaner"
@@ -106,7 +106,7 @@ def _order_limit(unit: Path, proc: Path) -> Optional[int]:
     try:
         for line in (proc / "meminfo").read_text().splitlines():
             if line.startswith("MemTotal:"):
-                bounds.append(int(line.split()[1]) * 1024 * 3 // 5)
+                bounds.append(protection.order_ceiling(int(line.split()[1]) * 1024))
                 break
     except (OSError, ValueError, IndexError):
         pass
@@ -131,15 +131,32 @@ def _limits(unit: Path, proc: Path) -> None:
             pass  # the next check reports the read-back, even if only one write worked
 
 
-def _raise_min(unit: str, mb: int) -> None:
-    args = ["systemctl", "--no-ask-password"]
-    if not protection.SYSTEM.fullmatch(unit):
-        args.append("--user")
-    try:
-        subprocess.run([*args, "set-property", "--runtime", unit, f"MemoryMin={mb}M"],
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
-    except (OSError, subprocess.SubprocessError):
-        pass
+def _ensure_min(path: Path, publisher: bool, wsl: bool, repair=None) -> Optional[int]:
+    """Raise a known floor only. A successful systemctl exit alone is not proof."""
+    unit = path.name
+    want = protection.target(unit, publisher)
+    value = _bytes(path / "memory.min")
+    if value is None or value >= want << 20 or unit == DAEMON or (wsl and protection.SYSTEM.fullmatch(unit)):
+        return value
+    if repair:
+        repair(unit, want)
+    elif args := protection.min_command(unit, publisher):
+        try:
+            subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=3)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return _bytes(path / "memory.min")
+
+
+def install_parents(publisher: bool, wsl: bool, root: Path = CGROUP_ROOT) -> None:
+    """The installer runs outside the worker service, before the first heartbeat."""
+    path = root
+    for name in protection.parents():
+        path /= name
+        if path.is_symlink():
+            return
+        _ensure_min(path, publisher, wsl)
 
 
 def enable_split(service: str) -> None:
@@ -159,7 +176,7 @@ def enable_split(service: str) -> None:
         pass
 
 
-def check(publisher: bool, proc: Path = PROC, root: Path = CGROUP_ROOT, repair=_raise_min,
+def check(publisher: bool, proc: Path = PROC, root: Path = CGROUP_ROOT, repair=None,
           worker_name: str = "") -> Optional[dict]:
     """Run away from the heartbeat. Only repair the known systemd user service hierarchy."""
     if not sys.platform.startswith("linux"):
@@ -185,17 +202,18 @@ def check(publisher: bool, proc: Path = PROC, root: Path = CGROUP_ROOT, repair=_
         levels[DAEMON] = None
         if (unit / ORDERS).is_dir():
             _limits(unit, proc)
+    wsl = machine.is_wsl()
     path = here
     while path != root:
         name = path.name
         want = protection.target(name, publisher)
-        value = _bytes(path / "memory.min")
-        if value is not None and value < (want << 20) and name != DAEMON:
-            repair(name, want)
-            value = _bytes(path / "memory.min")
+        value = _ensure_min(path, publisher, wsl, repair)
         levels[name] = value >> 20 if value is not None else None
         if value is None or value < (want << 20):
-            result["state"] = "min"
+            if not protection.SYSTEM.fullmatch(name):
+                result["state"] = "min"
+            elif result["state"] == "ok":
+                result["state"] = "basic"
         path = path.parent
     if not split or not (unit / ORDERS).is_dir() or os.environ.get(ENV) != "1":
         result["state"] = "split"

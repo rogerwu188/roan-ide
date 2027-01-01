@@ -30,12 +30,16 @@
   </fieldset>
   <fieldset id="admin" hidden>
     <p>输入开通时登记的首位管理员邮箱。以后用这个邮箱登录后台。</p>
+    <!--email_off-->
     <label>管理员邮箱<input type="email" name="email" required maxlength="254" placeholder="admin@example.com" pattern=".+@.+\..+"></label>
+    <!--/email_off-->
     <span hidden class="problem">请检查邮箱格式，并与开站人员核对登记的管理员邮箱。</span>
   </fieldset>
   <fieldset id="mail" hidden>
     <p>填写邮箱服务商提供的 SMTP 设置。测试会向管理员邮箱发送一封邮件。</p>
+    <!--email_off-->
     <label>发信邮箱<input name="sender" type="email" required maxlength="254" placeholder="notify@example.com" pattern=".+@.+\..+"></label>
+    <!--/email_off-->
     <div class="pair">
       <label>SMTP 服务器<input name="host" required placeholder="smtp.example.com" maxlength="253"></label>
       <label>端口<input name="port" required type="number" min="1" max="65535" value="587"></label>

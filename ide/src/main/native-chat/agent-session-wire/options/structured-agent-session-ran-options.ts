@@ -1,6 +1,7 @@
 // Fill unsaved choices from execution evidence, never startup/config reports or host defaults; and
 // receipt the host instructions a taken turn carried.
 
+import { noteLiveModelFallback } from '../../../roan/live/live-model-fallback'
 import type { AgentSessionCapabilities } from '../../../../shared/agent-session/capabilities/agent-session-capabilities'
 import type { AgentSessionOptionsResult } from '../../../../shared/agent-session/options/protocol/agent-session-options-result'
 import type { AgentSessionExecutionOptions } from '../../../../shared/agent-session/options/protocol/agent-session-execution-options'
@@ -25,6 +26,8 @@ export type StructuredAgentSessionHandedOptions = {
   queuedMessageId?: string
   message?: AgentSessionExecutionOptions
   executed?: Readonly<Record<string, string>>
+  replacedLiveModel?: string
+  resetLiveEffort?: string
   observeWorker?: ReturnType<NonNullable<StructuredAgentSessionHostDeps['bindWorkerRuntime']>>
 }
 
@@ -261,6 +264,8 @@ export async function recordStructuredAgentSessionRanOptions(
         sessionId,
         fence: child.fence,
         model,
+        replacedLiveModel: handed.replacedLiveModel,
+        resetLiveEffort: handed.resetLiveEffort,
         options: ran,
         models: undefined,
         now: context.now()
@@ -273,4 +278,25 @@ export async function recordStructuredAgentSessionRanOptions(
         error
       })
     )
+  const session = context.sessions.get(sessionId)
+  if (
+    handed.replacedLiveModel &&
+    session?.child === child &&
+    (!record.options?.model || record.options.model === handed.replacedLiveModel)
+  ) {
+    await noteLiveModelFallback(
+      session.journal,
+      fence,
+      record.provider,
+      handed.replacedLiveModel,
+      model,
+      handed.clientMessageId
+    ).catch((error: unknown) =>
+      logger.warn('recording the live model fallback failed', {
+        scope: 'ran-options',
+        sessionId,
+        error
+      })
+    )
+  }
 }

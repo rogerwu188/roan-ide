@@ -505,6 +505,7 @@ def _insert(s, t, prompt, key, user, now, files):
     draft = s.claim_draft(files, user, for_append=True) if files else None
     # A refusal here must escape route(), never select its continuation fallback.
     s.require_settlement_balance(s.db)
+    s.member_quota.require(s.db, t.get("submitter_member_id"))
     seq = s.db.one("SELECT COALESCE(MAX(seq),0)+1 n FROM task_additions WHERE task_id=?", t["id"])["n"]
     aid = "ap_" + secrets.token_hex(8)
     s.db.run("""INSERT INTO task_additions(id,task_id,seq,prompt,state,idempotency_key,created_at,

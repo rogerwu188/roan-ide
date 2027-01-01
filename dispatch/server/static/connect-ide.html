@@ -65,7 +65,7 @@
 </head>
 <body>
 <script id="i18n">
-// The page's language: 中文 (written in the page itself) / English / 한국어 / Español (server/static/i18n/<lang>.json).
+// The page's language: 中文 (written in the page itself) / English / 日本語 / Español / 한국어 (server/static/i18n/<lang>.json).
 // Source of truth is server/static/i18n/runtime.js; scripts/i18n_extract.py copies it into the pages.
 //
 //   $t`共 ${n} 个任务`          the Chinese sentence is the key (共 {0} 个任务); shown in the chosen language
@@ -75,12 +75,12 @@
 //   data-i18n-skip             nothing inside this element is touched
 //   data-i18n-note="多个"        the note (‖多个) for the words right inside this element
 //
-// A missing word falls back: chosen language -> English (the server merges it into ko / es) -> Chinese. Text people
+// A missing word falls back: chosen language -> English (the server merges it into ja / es / ko) -> Chinese. Text people
 // wrote themselves never goes through $t, and the page is never searched for words: only the page's own HTML, before
 // any data is in it, is translated by its text.
 const $t = (() => {
   "use strict";
-  const LANGS = { zh: ["zh-CN", "中文"], en: ["en", "English"], ko: ["ko", "한국어"], es: ["es", "Español"] };
+  const LANGS = { zh: ["zh-CN", "中文"], en: ["en", "English"], ja: ["ja", "日本語"], es: ["es", "Español"], ko: ["ko", "한국어"] };
   const STORE = "ar_lang", CJK = /[　-〿㐀-鿿＀-￯]/;
   let versions = {};
   try { versions = JSON.parse('__I18N_VERSIONS__'); } catch (e) { /* opened without the server */ }
@@ -255,14 +255,18 @@ const $t = (() => {
   <section class="card" id="switchAccount" hidden>
     <h1>请切换账号</h1>
     <p class="lead">当前账号与 IDE 中的邮箱不一致。请退出当前账号，使用以下邮箱登录。</p>
+    <!--email_off-->
     <p class="lead"><b id="requested" data-i18n-skip>__SWITCH_EMAIL__</b></p>
+    <!--/email_off-->
     <div class="actions"><button type="button" id="stay">取消</button><button type="button" class="primary" id="switch">切换账号</button></div>
     <p class="err" id="switchErr" role="alert"></p>
   </section>
   <section class="card" id="ask" hidden>
     <div class="pair" aria-hidden="true"><span class="logo">IDE</span><span class="dots">•••</span><span class="logo hub">R</span></div>
     <h1>授权 ROAN IDE</h1>
+    <!--email_off-->
     <p class="lead">授权账号<span class="nw">（<b id="who" data-i18n-skip>__EMAIL__</b>）</span></p>
+    <!--/email_off-->
     <ul>
       <li>IDE 密钥与个人接入密钥权限相同。</li>
       <li>可在「接入工具」中撤销授权。</li>

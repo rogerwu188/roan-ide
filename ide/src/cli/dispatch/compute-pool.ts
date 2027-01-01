@@ -1,3 +1,4 @@
+import { quotaResponse } from '../../shared/roan/member-quota'
 import type { PoolDefinition } from '../../shared/roan/automations'
 import { ROAN_DEFAULT_SCHEDULER_URL, schedulerOrigin } from '../../shared/roan/scheduler-url'
 import { taskModelBody } from '../../shared/roan/task-model'
@@ -174,6 +175,12 @@ export async function tryComputePool(
     body: JSON.stringify(body)
   })
   if (!response.ok) {
+    if (response.status === 402) {
+      const message = quotaResponse(response.status, await response.json().catch(() => null))
+      if (message) {
+        throw new RuntimeClientError('pool_error', message.replaceAll(key, '[redacted]'))
+      }
+    }
     throw new RuntimeClientError(
       'pool_error',
       `Compute pool request failed (HTTP ${response.status}).`

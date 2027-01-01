@@ -33,6 +33,8 @@ import type {
   StructuredAgentSessionChildExitSession
 } from './structured-agent-session-child-exit-context'
 
+import { exitedForSiteSwitch } from '../../../roan/live/live-site-exit'
+
 export type {
   StructuredAgentSessionChildExitContext,
   StructuredAgentSessionChildExitSession,
@@ -84,11 +86,15 @@ export async function endExitedStructuredAgentSessionChildUnderSerialize<
   const failedClose =
     close?.failure?.kind === 'hostFault' || close?.failure?.kind === 'pluginInputRequired'
   const stoppedPlugin = exit.failure?.kind === 'pluginInputRequired' && close?.cause === 'user-stop'
-  const expected = (exit.expected || stoppedPlugin) && !failedClose
   const failure = failedClose ? close?.failure : exit.failure
   // Use the first death observation when settling the running turn.
   const observation = child.exitObservation?.()
   const observedAt = observation?.observedAt ?? exit.observedAt ?? context.now()
+  const switched =
+    exitedForSiteSwitch(sessionId, child.generation, observedAt) &&
+    !close &&
+    (!exit.failure || exit.failure.kind === 'providerExited')
+  const expected = (exit.expected || stoppedPlugin || switched) && !failedClose
   // Host phase classifies startup failure even if adapters omit the flag. A starting child's
   // exit cancels nothing: the start's owner gives its outcome from the adapter's answer.
   const exitedDuringStartup = child.phase === 'starting'
@@ -219,7 +225,11 @@ export async function endExitedStructuredAgentSessionChildUnderSerialize<
         ? 'provider_closed_before_acknowledgement'
         : 'provider_exited_before_acknowledgement',
       // Provider-settled turns stand; fallback interruption applies journal Stop classification.
-      verdict: { state: 'interrupted', completedAt: expected ? context.now() : observedAt },
+      verdict: {
+        state: 'interrupted',
+        completedAt: expected ? context.now() : observedAt,
+        ...(switched ? { outcome: 'superseded' as const } : {})
+      },
       failureTextContext: structuredAgentSessionFailureWordsContext(record, {
         submissions: () => after.submissions,
         itemBody: (id) => afterBodies.get(id) ?? null

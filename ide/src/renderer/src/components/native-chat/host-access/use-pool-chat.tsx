@@ -1,8 +1,10 @@
+import { markQuotaExhausted } from '@/components/roan/member-quota'
 import { useCallback, useMemo } from 'react'
 import { basename } from '@/lib/path'
 import { useTranslate } from '@/i18n/use-translate'
 import { PoolChatView } from '@/components/roan/PoolChatView'
 import {
+  getPoolChat,
   poolResultPending,
   poolTaskActive,
   sendToPool,
@@ -48,6 +50,7 @@ export type PoolChatPane = {
   /** The pool conversation, once this tab has one. */
   view: React.JSX.Element | null
   sendingRow: React.JSX.Element | null
+  quotaRefusal?: string
 }
 
 /** Only legacy sites need the task transport. Live approvals and turns use the native session. */
@@ -127,6 +130,10 @@ export function usePoolChat({
         })
       }
     })
+    if (getPoolChat(tab).quotaRefusal) {
+      markQuotaExhausted(tab.owner)
+      return { accepted: false, error: null }
+    }
     return { accepted: error === null, error }
   }, [agent, messages, scope, tab, t, worktreeId, worktreePath])
 
@@ -193,6 +200,7 @@ export function usePoolChat({
         worktreePath={worktreePath}
       />
     ) : null,
+    quotaRefusal: state.quotaRefusal,
     sendingRow: sending ? (
       <div role="status" className="shrink-0 px-4 py-2 text-xs text-muted-foreground">
         {t('roan.sending548', 'Sending…')}

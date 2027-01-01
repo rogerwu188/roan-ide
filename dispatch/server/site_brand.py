@@ -220,7 +220,11 @@ class Control:
         if not self.db.one("SELECT 1 FROM meta WHERE key=?", self.app.SHARED_GRACE_KEY) and not self.db.one("SELECT 1 FROM members LIMIT 1"):
             self.db.run("INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)", PENDING, self.cloud.local.instance)
         self.pending = bool(self.db.one("SELECT 1 FROM meta WHERE key=?", PENDING))
-        self.sync()
+        # Existing sites loaded their last confirmed settings in __init__.
+        # The periodic job refreshes immediately after bind. Only a new
+        # site must wait for its first answer before showing the page.
+        if self.pending:
+            self.sync()
 
     def read(self, site: str, instance: Optional[str] = None) -> Optional[Brand]:
         return stored(self.db, site, instance)

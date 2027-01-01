@@ -30,10 +30,10 @@ from pathlib import Path
 from typing import Awaitable, Callable, Optional
 
 from adapters.base import agent_env
-from common import config, content_block, executor_limits, shield
+from common import config, content_block, executor_limits, machine, shield, trial_isolation
 from common.entry_output import GPTText, OutputConflict
 from common.entry_prompt import BASE_PROMPT, VERBOSITY, split_messages
-from worker import children
+from worker import children, probe
 
 ADAPTERS = {"claude_code": "AGENT_RUNTIME_CLAUDE_BIN", "codex": "AGENT_RUNTIME_CODEX_BIN"}
 TMP_PREFIX = "ar-openai-entry-"
@@ -149,11 +149,15 @@ def sweep_stale(now: Optional[float] = None) -> None:
 
 
 @contextlib.asynccontextmanager
-async def process(argv: list, cwd: Path, *, env=None):
+async def process(argv: list, cwd: Path, *, env=None, trial=None):
     """The CLI in its own process group; that group, and only that one, is ended on the way out."""
-    proc = await asyncio.create_subprocess_exec(
-        *argv, cwd=str(cwd), env=agent_env(env), start_new_session=True, limit=LINE_LIMIT,
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    options = dict(start_new_session=True, limit=LINE_LIMIT, stdin=asyncio.subprocess.PIPE,
+                   stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    if trial:
+        from worker.trial_sandbox import Launch
+        proc = await Launch(trial, "", cwd.parent).spawn(argv, cwd, **options)
+    else:
+        proc = await asyncio.create_subprocess_exec(*argv, cwd=str(cwd), env=agent_env(env), **options)
     shield.order(proc.pid)
     tail = bytearray()
 
@@ -177,6 +181,8 @@ async def process(argv: list, cwd: Path, *, env=None):
             os.killpg(proc.pid, signal.SIGKILL)
         pump.cancel()
         await asyncio.gather(pump, return_exceptions=True)
+        if release := getattr(proc, "trial_release", None):
+            await release
         children.release(proc)
 
 
@@ -227,7 +233,7 @@ def claude_input(prompt: str, images: list) -> bytes:
     return (json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n").encode()
 
 
-async def run_claude(binary: str, model: Optional[str], messages: list, emit: Emit, *, activity=None) -> dict:
+async def run_claude(binary: str, model: Optional[str], messages: list, emit: Emit, *, activity=None, trial=None) -> dict:
     system, prompt = split_messages(messages)
     images = inline_images(messages)
     with scratch() as root:
@@ -236,7 +242,7 @@ async def run_claude(binary: str, model: Optional[str], messages: list, emit: Em
         args = claude_args(binary, model, str(sysfile))
         if images:
             args += ["--input-format", "stream-json"]
-        async with process(args, root / "run", env=claude_timeouts()) as proc:
+        async with process(args, root / "run", env=claude_timeouts(), trial=trial) as proc:
             if activity:
                 activity.start()
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):
@@ -532,13 +538,13 @@ class Codex:
 
 
 async def run_codex(binary: str, model: Optional[str], messages: list, emit: Emit, catalog: dict, effort=None,
-                    *, activity=None) -> dict:
+                    *, activity=None, trial=None) -> dict:
     system, prompt = split_messages(messages)
     with scratch() as root:
         cat = root / "models.json"
         cat.write_text(json.dumps(catalog), encoding="utf-8")
         run = root / "run"
-        async with process(codex_args(binary, str(cat)), run) as proc:
+        async with process(codex_args(binary, str(cat)), run, trial=trial) as proc:
             cli = Codex(proc)
             return await cli.turn(str(run), model, system, prompt, await cli.open(), emit, inline_images(messages),
                                   effort, activity)
@@ -657,6 +663,25 @@ def signature(binary: str) -> Optional[tuple]:
         return None
 
 
+def room(worker, memory=None) -> int:
+    """How many idle processes this host can afford now. None at all as soon as memory is short."""
+    info = memory or getattr(worker, "mem", {})
+    if (info.get("level", "ok") != "ok" or getattr(worker, "mem", {}).get("level", "ok") != "ok"
+            or getattr(getattr(worker, "mem_gate", None), "high", False)):
+        return 0
+    return 2 if (info.get("total_mb") or 0) <= 8192 else 4
+
+
+def held(worker) -> bool:
+    """Upgrade, handover or maintenance: nothing new is started beside the orders."""
+    control = getattr(worker, "control", None)
+    return bool((control and (control.yielding or not control.active or getattr(control, "multi", False)
+                              and control.lagging()))
+                or getattr(worker, "applying_upgrade", False) or getattr(worker, "upgraded", False)
+                or getattr(worker, "maintenance", False)
+                or ((beat := getattr(worker, "beat", None)) and beat.held()))
+
+
 class WarmProcess:
     """One locked CLI in an empty directory. No session id, token or pathname comes from a client."""
     def __init__(self, key):
@@ -749,12 +774,7 @@ class WarmPool:
         self.closed = False
 
     def capacity(self):
-        info = self.memory or getattr(self.worker, "mem", {})
-        if (self.closed or info.get("level", "ok") != "ok"
-                or getattr(self.worker, "mem", {}).get("level", "ok") != "ok"
-                or getattr(getattr(self.worker, "mem_gate", None), "high", False)):
-            return 0
-        return 2 if (info.get("total_mb") or 0) <= 8192 else 4
+        return 0 if self.closed else room(self.worker, self.memory)
 
     async def trim(self, *, clear=False):
         async with self.lock:
@@ -822,7 +842,10 @@ class Lane:
         return config.get(ADAPTERS[adapter])
 
     def names(self) -> list:
-        return [a for a in ADAPTERS if a in (self.worker.adapters or [])]
+        names = [a for a in ADAPTERS if a in (self.worker.adapters or [])]
+        if machine.is_cloud_host(getattr(self.worker, "host", None)):
+            names = [a for a in names if probe.cloud_report_ready(self.worker, a)]
+        return names
 
     def stale(self, adapter: str) -> bool:
         s = self.state.get(adapter)
@@ -849,12 +872,7 @@ class Lane:
         return {a: self.state[a].get("models") for a in self.names() if (self.state.get(a) or {}).get("ok")}
 
     def held(self) -> bool:
-        control = getattr(self.worker, "control", None)
-        return bool((control and (control.yielding or not control.active or getattr(control, "multi", False)
-                                  and control.lagging()))
-                    or getattr(self.worker, "applying_upgrade", False) or getattr(self.worker, "upgraded", False)
-                    or getattr(self.worker, "maintenance", False)
-                    or ((beat := getattr(self.worker, "beat", None)) and beat.held()))
+        return held(self.worker)
 
     async def loop(self) -> None:
         if config.get("AGENT_RUNTIME_OPENAI_ENTRY") == "0":
@@ -878,7 +896,8 @@ class Lane:
                     self.poll_done.clear()
                     r = await self.worker.post("/w/openai/lease", {
                         "worker_id": self.worker.worker_id, "checked": enabled, "images": True, "adapters": self.open(),
-                        "assist": True, "warm": [k[0] for k in self.warm.idle]},
+                        "assist": True, "trial_isolation": getattr(self.worker, "trial_ready", False),
+                        "warm": [k[0] for k in self.warm.idle]},
                         timeout=POLL_WAIT_S + 15)
                     if r.status_code == 404:
                         wait = OLD_SERVER_RETRY_S if r.json().get("error_code") != "UNKNOWN_WORKER" else 15.0
@@ -953,12 +972,20 @@ class Lane:
         s = self.state.get(a) or {}
         if a not in ADAPTERS or not s.get("ok"):
             raise EntryError("unsafe", "executor not open")
-        if req.get("assist"):
+        if machine.is_cloud_host(getattr(self.worker, "host", None)) and not await probe.cloud_ready(self.worker, a):
+            raise EntryError("auth", "No active local subscription login")
+        trial = req if req.get(trial_isolation.FEATURE) else None
+        if trial:
+            from worker import trial_sandbox
+            if not await asyncio.to_thread(trial_sandbox.ready):
+                self.worker.trial_ready = False
+                raise EntryError(trial_isolation.UNAVAILABLE)
+        if req.get("assist") and not trial:
             return await self.warm.answer(req, self.binary(a), s, report.text, activity=report.activity, fresh=fresh)
         if a == "codex":
             return await run_codex(self.binary(a), req.get("model"), req["messages"], report.text, s["catalog"],
-                                   req.get("effort"), activity=report.activity)
-        return await run_claude(self.binary(a), req.get("model"), req["messages"], report.text, activity=report.activity)
+                                   req.get("effort"), activity=report.activity, trial=trial)
+        return await run_claude(self.binary(a), req.get("model"), req["messages"], report.text, activity=report.activity, trial=trial)
 
 
 class Report:

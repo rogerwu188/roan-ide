@@ -1,3 +1,4 @@
+import { quotaRejection } from '../../../../shared/roan/member-quota'
 import { translate } from '@/i18n/i18n'
 import { isDispatchError } from '../../../../shared/roan/service-copy'
 import {
@@ -150,6 +151,7 @@ type Snapshot = {
   transferred?: boolean
   uncertain?: boolean
   error: string
+  quotaRefusal?: string
   blockedTurn?: boolean
   copied?: 'text' | 'withoutFiles'
 }
@@ -157,12 +159,16 @@ type Snapshot = {
 function submissionFailure(
   parent: string | null,
   result: RoanSubmitResult
-): Pick<Snapshot, 'error' | 'blockedTurn'> {
+): Pick<Snapshot, 'error' | 'blockedTurn' | 'quotaRefusal'> {
   const { status, errorCode: code } = result
   const failure = (message: string) => ({
     error: `${message} ${translate('roan.draftSaved', 'Draft saved.')}`
   })
   if (!result.ok) {
+    const quota = quotaRejection(result)
+    if (quota) {
+      return { error: quota, quotaRefusal: quota }
+    }
     if (isDispatchError(code) && result.errorMsg) {
       return failure(result.errorMsg)
     }
@@ -855,6 +861,7 @@ export class ChatDraft {
       busy: translate('roan.sending548', 'Sending…'),
       error: '',
       blockedTurn: false,
+      quotaRefusal: undefined,
       copied: undefined
     })
     try {
@@ -927,6 +934,9 @@ export class ChatDraft {
           this.draftId = undefined
           this.requestKey = undefined
           this.update({ items: items.map(({ name }) => ({ name, issue: 'missing' })) })
+        }
+        if (quotaRejection(result)) {
+          this.requestKey = undefined
         }
         this.update(submissionFailure(this.parent, result))
         return

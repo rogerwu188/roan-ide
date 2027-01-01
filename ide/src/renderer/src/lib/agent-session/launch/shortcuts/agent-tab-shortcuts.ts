@@ -17,7 +17,11 @@ import {
   type ProspectiveWorkspace,
   worktreeLaunchWorkspace
 } from '@/lib/agent-session/launch/routing/agent-launch-route-input'
-import { agentChoiceMayOpenAsChat } from '@/lib/agent-session/launch/inventory/host-chat-program'
+import {
+  agentChoiceMayOpenAsChat,
+  resolveChatProgramContext
+} from '@/lib/agent-session/launch/inventory/host-chat-program'
+import { desktopPoolAgents } from '@/components/roan/roan-agent-access'
 import {
   ensureAgentLaunchPreferences,
   readAgentLaunchPreferencesForWorktree
@@ -76,9 +80,13 @@ export function resolveDefaultAgentForWorkspace(args: {
   const chosenUsable = (agent: TuiAgent): boolean =>
     !!chatIn &&
     agentChoiceMayOpenAsChat(chatIn.store, agent, chatIn.workspace, args.detectedAgentIds ?? null)
+  const poolAgents =
+    chatIn && args.detectedAgentIds
+      ? desktopPoolAgents(resolveChatProgramContext(chatIn.store, chatIn.workspace).executionHostId)
+      : []
   return pickTuiAgent(
     args.defaultTuiAgent,
-    args.detectedAgentIds ?? [],
+    [...(args.detectedAgentIds ?? []), ...poolAgents],
     args.disabledTuiAgents,
     chosenUsable
   )

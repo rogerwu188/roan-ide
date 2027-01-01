@@ -171,3 +171,22 @@ it('refuses writes across accounts, unauthenticated calls, unsafe paths and cred
   expect((await requestAutomation({ action: 'list' })).errorCode).toBe('ROAN_NOT_LOGGED_IN')
   expect(sent).toBe(false)
 })
+
+it('preserves the site explanation when a manual run has no member quota', async () => {
+  const error_msg = '额度已用完。总额度 $50.00（官方计价），请联系管理员增加额度。'
+  vi.stubGlobal('fetch', async () =>
+    Response.json(
+      {
+        error_code: 'MEMBER_QUOTA_EXHAUSTED',
+        error_msg
+      },
+      { status: 402 }
+    )
+  )
+  expect(await requestAutomation({ action: 'run', id: 'a_test' })).toMatchObject({
+    ok: false,
+    status: 402,
+    errorCode: 'MEMBER_QUOTA_EXHAUSTED',
+    errorMsg: error_msg
+  })
+})

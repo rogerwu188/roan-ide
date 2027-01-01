@@ -7,7 +7,11 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
 import { usePublishedMachineName } from '@/components/machine-identity/use-published-machine-name'
+import { PoolQuota } from '@/components/roan/PoolQuota'
+import { useRoanAuth } from '@/components/roan/roan-auth-state'
+import { getWslDistroFromPath } from '@/runtime/hosts/preflight/local-preflight-context'
 import { useRuntimeHostStatusSelector } from '@/store/slices/runtime-status/views/use-runtime-status-view'
+import { composerExecutionSource } from './composer-execution-source'
 import { getWorktreeGitIdentityDisplay } from '../../../../../../shared/worktree/row-display/git-identity-display'
 import { parseExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import {
@@ -24,15 +28,19 @@ const FOOTER_TEXT =
 
 export function NativeChatComposerWorkspace({
   terminalTabId,
+  agent,
   structuredTransport,
   pendingCreationId,
+  quotaOnly = false,
   isWorking = false
 }: {
   terminalTabId: string
+  agent?: string
   pendingCreationId?: string
   structuredTransport?: NativeChatComposerWorkspaceTarget
+  quotaOnly?: boolean
   isWorking?: boolean
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const t = useTranslate()
   const { worktreeId, runtimeEnvironmentId } = structuredTransport ?? {}
   const creationId = pendingCreationId ?? structuredTransport?.pendingCreationId
@@ -123,8 +131,21 @@ export function NativeChatComposerWorkspace({
       </Tooltip>
     ) : null
 
+  const source =
+    hostId === 'local' && agent && !getWslDistroFromPath(path) ? (
+      <ChatExecutionSource
+        agent={agent}
+        structured={hasTransport}
+        working={isWorking}
+        quotaOnly={quotaOnly}
+      />
+    ) : null
+  if (quotaOnly) {
+    return source
+  }
   return (
-    <div className="@container mt-1 flex h-5.5 shrink-0 min-w-0 items-center gap-1.5 px-3 text-2xs text-chat-foreground-faint">
+    <div className="@container mt-1 flex h-5.5 shrink-0 min-w-0 items-center gap-1.5 px-3 text-2xs text-chat-foreground-faint has-[[data-member-quota]]:h-auto has-[[data-member-quota]]:min-h-5.5 has-[[data-member-quota]]:flex-wrap">
+      {source}
       {hostId && (
         <span
           className={
@@ -201,6 +222,55 @@ export function NativeChatComposerWorkspace({
         <NativeChatAntigravityAuthChip textClassName={FOOTER_TEXT} />
       </span>
     </div>
+  )
+}
+
+function ChatExecutionSource({
+  agent,
+  structured,
+  working,
+  quotaOnly
+}: {
+  agent: string
+  structured: boolean
+  working: boolean
+  quotaOnly: boolean
+}): React.JSX.Element | null {
+  const t = useTranslate()
+  const { status, loading } = useRoanAuth()
+  if (loading || !window.api?.roan) {
+    return null
+  }
+  const badge =
+    'shrink-0 rounded bg-chat-foreground/10 px-1.5 font-medium leading-4 whitespace-nowrap text-chat-foreground'
+  const source = composerExecutionSource(agent, structured, status)
+  if (source?.kind === 'local') {
+    return quotaOnly ? null : (
+      <span className={badge}>{t('roan.localAccount', 'Local account')}</span>
+    )
+  }
+  if (!source) {
+    return null
+  }
+  const label = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} className={`${badge} cursor-help`}>
+          {t('roan.computePool', 'Compute pool')}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={4}>
+        {t(
+          'roan.poolChatSourceHint',
+          'AI runs in the compute pool. Files and commands stay on this computer.'
+        )}
+      </TooltipContent>
+    </Tooltip>
+  )
+  return source.owner ? (
+    <PoolQuota owner={source.owner} working={working} quotaOnly={quotaOnly} label={label} />
+  ) : quotaOnly ? null : (
+    label
   )
 }
 

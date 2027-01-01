@@ -16,6 +16,7 @@ export const AgentSessionFailureFactSchema = lazyZodSchema(() =>
     failedMcpServer: z.string().optional(),
     agentUpdate: z.string().max(64).optional(),
     agentSwitch: z.object({ toAgent: z.string(), cause: z.string() }).optional(),
+    memberQuota: z.literal(true).optional(),
     predictionPermissionDenied: z.literal(true).optional()
   })
 )

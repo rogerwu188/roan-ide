@@ -142,6 +142,7 @@ export function sameAgentSessionFailureFact(
   return (
     a.kind === b.kind &&
     a.account === b.account &&
+    a.memberQuota === b.memberQuota &&
     a.detail?.text === b.detail?.text &&
     a.detail?.audience === b.detail?.audience &&
     a.refusal?.code === b.refusal?.code &&

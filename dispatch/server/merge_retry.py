@@ -101,6 +101,59 @@ def sentence(end, reason):
             f"{en}, nothing was merged. Attempts: {n}. {reason}".strip())
 
 
+# A slow checkout can move only while the worker still owes us a launch request.
+# Never infer this from "running" (set before preparation finishes) or from the
+# absence of output (the executor may be live and its timing report in flight).
+PREPARE_S = 10 * 60
+START = "merge_start_v1"
+
+
+def preparing(t):
+    """Project the lease as available to another host, without releasing it."""
+    return dict(t, _move_from=t["worker_host"], status="queued", adapter=None, policy_selected=None, policy_attempts=None,
+                worker_id=None, lease_expires_at=None, last_heartbeat_at=None, last_lease_renew_at=None,
+                stage=None, last_output_at=None, source_id=None, source_name=None, source_why=None)
+
+
+def slow():
+    """Only leases negotiated with a worker that checks before launch. A poll that
+    cannot take the order leaves it with its owner, even after the deadline."""
+    return [dict(id=t["id"], project=t["project"], priority=t["priority"], created_at=t["created_at"],
+                 queued_at=t["queued_at"], pin_worker=None, pin_source=None, prefer_worker=None, pin_os=t["pin_os"],
+                 internal_job="merge", private_ok=False, _move=preparing(t)) for t in s.db.all(f"""
+        SELECT tasks.*, 0 AS local_snapshot FROM tasks INDEXED BY preparing_merges
+        WHERE internal_job='merge' AND status IN ('leased','running') AND merge_preparing IS NOT NULL
+        AND leased_at<=? AND pin_worker IS NULL AND adapter_auto=1 AND NOT ({s.lease_evidence.STARTED})
+        ORDER BY priority,created_at,rowid""", s.now(-PREPARE_S))]
+
+
+def candidates(queue, moves):
+    return sorted([*moves, *queue], key=lambda t: (t["priority"], t["created_at"])) if moves else queue
+
+
+def can_move(t, offer, host):
+    """Recheck under the same writer lock as the launch grant and the replacement lease."""
+    return (t["status"] in s.ACTIVE and t["internal_job"] == "merge" and t["merge_preparing"] == offer["merge_preparing"]
+            and t["leased_at"] == offer["leased_at"] and t["leased_at"] <= s.now(-PREPARE_S)
+            and t["worker_host"] != host and not s.own_dispatch.active(s.db)
+            and s.db.one("""SELECT 1 FROM merge_jobs WHERE job_id=? AND claimed IS NOT NULL AND batch IS NULL
+                            AND push_sha IS NULL AND release_started IS NULL""", t["id"]))
+
+
+def move(t, worker):
+    message = f"{s.machine_label(t['worker_id'])} 领单 10 分钟仍在准备代码，已改由 {s.machine_label(worker)} 接收"
+    s.redispatch(t, "MERGE_PREP_SLOW", message, host=t["worker_host"], unstarted_lease=t["merge_preparing"])
+    return s.get_task(t["id"])
+
+
+def start(t, lease):
+    """Exactly one of launch and transfer may consume this lease's permission."""
+    if not lease or not s.db.run("UPDATE tasks SET merge_preparing=NULL WHERE id=? AND merge_preparing=?",
+                                 t["id"], lease).rowcount:
+        raise HTTPException(409, {"error_code": "INVALID_MERGE_LEASE"})
+    return {"ok": True, "lease": lease}
+
+
 def mount(scheduler):
     global s
     s = scheduler
