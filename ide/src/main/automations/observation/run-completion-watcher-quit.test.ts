@@ -46,6 +46,7 @@ function freshHistory(): RunHistory {
 function startRoan(history: RunHistory) {
   let graphAvailable = true
   let quitting = false
+  const resume = Promise.withResolvers<void>()
   const pendingWaits: ((error: Error) => void)[] = []
   const rows: AgentTurnStatusRow[] = []
   let idle = false
@@ -78,6 +79,7 @@ function startRoan(history: RunHistory) {
       history.results.push(result)
       history.run = { ...history.run, status: result.status }
     },
+    pendingQuitResume: () => (quitting ? resume.promise : undefined),
     isHostQuitting: () => quitting
   })
   return {
@@ -95,6 +97,11 @@ function startRoan(history: RunHistory) {
       for (let i = 0; i < 20; i += 1) {
         await Promise.resolve()
       }
+    },
+    cancelQuit: () => {
+      graphAvailable = true
+      quitting = false
+      resume.resolve()
     },
     agentFinished: () => {
       idle = true
@@ -144,6 +151,42 @@ describe('AutomationRunCompletionWatcher across an ROAN IDE quit', () => {
     roan.watcher.dispose()
     expect(history.results).toEqual([])
     expect(history.run.status).toBe('dispatched')
+  })
+
+  it('keeps a launched run when the observer returns a failure during quit', async () => {
+    const history = freshHistory()
+    const watcher = new AutomationRunCompletionWatcher({
+      observer: {
+        resolveRunTerminal: () => 'term-1',
+        observeCompletion: async () => ({
+          status: 'dispatch_failed',
+          error: 'terminal_handle_stale'
+        })
+      },
+      readRun: () => history.run,
+      markDispatchResult: async (result) => history.results.push(result),
+      isHostQuitting: () => true
+    })
+    watcher.watch(history.run)
+    await settle()
+    expect(history.results).toEqual([])
+    watcher.dispose()
+  })
+
+  it('reattaches to the run when quit is cancelled after its window closed', async () => {
+    const history = freshHistory()
+    const roan = startRoan(history)
+    roan.watcher.watch(history.run)
+    await settle()
+    roan.startNativeUpdateInstall()
+    await roan.closeWindow()
+    await settle()
+    expect(history.results).toHaveLength(0)
+    roan.agentFinished()
+    roan.cancelQuit()
+    await settle()
+    expect(history.results.map((result) => result.status)).toEqual(['completed'])
+    roan.watcher.dispose()
   })
 
   it('fails a run whose wait broke with no quit under way', async () => {

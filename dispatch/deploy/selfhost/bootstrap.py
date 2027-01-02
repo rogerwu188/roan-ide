@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 3 Body Labs. PolyForm Noncommercial 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0
+# Copyright (c) 2026 3 Body Labs. AGPL-3.0-only. https://www.gnu.org/licenses/agpl-3.0.txt
 """Standalone first stage. Pin this file's SHA-256 and the publisher's Ed25519 public key separately."""
 import argparse
 import errno

@@ -25,7 +25,7 @@ DEFAULTS = {
     "AGENT_RUNTIME_DEFAULT_MAIL_FROM": "",
     # 桌面端安装包的官方目录和备用下载地址（ROAN_IDE_RELEASE_BASE / ROAN_IDE_GITHUB_DOWNLOAD 优先）
     "AGENT_RUNTIME_IDE_RELEASE_BASE": "",
-    "AGENT_RUNTIME_IDE_GITHUB_DOWNLOAD": "https://github.com/rogerwu188/roan-ide/releases/download",
+    "AGENT_RUNTIME_IDE_GITHUB_DOWNLOAD": "https://github.com/rogerwu188/roan-os/releases/download",
     # 没有设置仓库的老工位和主站使用的仓库
     "AGENT_RUNTIME_LEGACY_REPOS": "",
     # 工位机型证明、「已上线」标记和专用备料命令认的那一个仓库（owner/name）
@@ -54,6 +54,9 @@ DEFAULTS = {
     "AGENT_RUNTIME_DEFAULT_CENTER_URL": "",
     "AGENT_RUNTIME_DEFAULT_SIGNUP_URL": "",
 }
+# One distribution domain for the built-in host names. Runtime overrides stay independent:
+# changing the suffix for new mirrors must never redirect an existing installation.
+DEFAULTS = {k: v.replace("{domain}", DEFAULTS["AGENT_RUNTIME_SITE_DOMAIN"]) for k, v in DEFAULTS.items()}
 try:
     _FILE = config.parse_env_file(config.ENV_FILE)   # 有的模块在 load_env 之前就被导入
 except OSError:

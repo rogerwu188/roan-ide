@@ -22,8 +22,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import httpx
 from pydantic import StringConstraints
 
-from server import media
-
+# server.media is imported where it is used: it leads back here (media, member_quota, mirror_models), so this module must
+# not need it while it loads, whichever of them is imported first.
 HOSTS = (".openai.azure.com", ".services.ai.azure.com", ".cognitiveservices.azure.com")
 ModelId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\s<>]+$")]
 DEPLOYMENT = r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$"
@@ -55,6 +55,7 @@ def address(raw: str) -> str:
     tried anyway: /openai, /v1, /deployments/<name>, /responses, /chat/completions."""
     raw = (raw or "").strip()
     bare, _, query = raw.partition("?")
+    from server import media
     base, origin = media.parse_base(bare.partition("#")[0])
     path = base[len(origin):]
     while (cut := _TAIL.sub("", path)) != path:
@@ -239,6 +240,7 @@ def _post(w, key, body, op="responses", *, budget=None):
         r = budget.request("POST", url(w, op), headers, body)
         return Answer(r) if r is not None else None
     try:
+        from server import media
         with media.client(90) as c:
             return Answer(c.post(url(w, op), headers=headers, json=body))
     except (httpx.HTTPError, UnicodeError):
@@ -458,6 +460,7 @@ class _Budget:
                 return None
             self.left -= 1
         try:
+            from server import media
             with media.client(min(self.remaining(), 2 if method == "GET" else 5)) as c:
                 with c.stream(method, target, headers=headers, json=body) as r:
                     data = bytearray()
@@ -528,6 +531,7 @@ def discover(target, raw, key, lines, allowed, saved=None):
         return pool.submit(contextvars.copy_context().run, fn, *args, **kwargs)
 
     def connect():
+        from server import media
         media.validate_target(target)
         return detect(target, key, seed, saved, reuse=True, budget=budget)
 

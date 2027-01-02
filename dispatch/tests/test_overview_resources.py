@@ -48,7 +48,7 @@ def test_overview_copy_and_provider(page):
         const speed = {count:2,median_s:.08,p90_s:.4,max_s:.6,over_3s:0,slow:[]};
         data.stats = {lease_speed:{today:speed,week:speed}};
         data["pool/summary"] = {public_total:1,public_online:1,public_usable:1};
-        data.slots = {machines:[],projects:[],total:13,running:1,slot_available:12};
+        data.slots = {machines:[{host:"desk",num:1,online:true,machine:{},slot_running:1,slot_total:13,slot_available:12,groups:[]}],projects:[],total:13,running:1,slot_available:12};
         data["model-channels"] = {channels:[
             {name:"Alpha",provider:"ExampleAI",enabled:true,usable:true},
             {name:"Beta",provider:"   ",enabled:true,usable:true},
@@ -64,7 +64,7 @@ def test_overview_copy_and_provider(page):
         zh = lang == "zh"
         expect(page.locator("#ovOk")).to_have_text(
             "运行正常" if zh else "Operational")
-        expect(page.locator("#ovTerminals b")).to_have_text("GPT 订阅账号" if zh else "GPT subscription accounts")
+        expect(page.locator("#ovTerminals b")).to_have_text("GPT 订阅账号" if zh else "GPT subscriptions")
         expect(page.locator("#ovTerminals")).to_contain_text("1 个账号" if zh else "1 account")
         expect(page.locator("#ovCapacity")).to_contain_text("12 / 13")
         expect(page.locator("#ovChannels small")).to_have_text(

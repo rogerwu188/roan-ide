@@ -27,11 +27,15 @@ main {width:min(1040px,100% - 40px); margin:40px auto 72px}
 .status {font-size:14px; color:var(--s-ok)}
 .status:empty {display:none}
 .error {color:var(--s-bad)}
-.intro {display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); align-items:center; gap:32px; margin-bottom:24px}
-.intro p {margin-top:10px}
-.intro h1 {margin-top:6px}
-.intro .actions {margin-top:22px}
-.intro svg {flex:none; width:18px; height:18px}
+.download {max-width:720px}
+.intro {display:grid; justify-items:start; gap:12px; padding-block:24px 32px}
+.intro .button {margin-top:8px; padding-inline:20px}
+.download svg {flex:none; width:18px; height:18px}
+.sourceLink {display:inline-flex; gap:6px; align-items:center; margin-top:12px; color:var(--accent)}
+.more {border-top:1px solid var(--line)}
+.more > summary {color:var(--accent)}
+.more > summary ~ * {margin-top:20px}
+.more details:last-child {border:0; padding-bottom:0}
 .requirements {padding:22px 24px; background:#eef1fa; border-radius:14px}
 .requirements ul {padding-left:20px; margin-top:10px}
 .requirements li+li {margin-top:4px}
@@ -42,12 +46,12 @@ main {width:min(1040px,100% - 40px); margin:40px auto 72px}
 .steps li:not(:last-child)::after {content:""; position:absolute; left:15px; top:33px; bottom:8px; border-left:2px solid var(--soft)}
 .steps p, details p {margin-top:6px}
 .command {display:flex; align-items:center; gap:12px; padding:12px 16px; background:#1e263b; color:#f8faff; border-radius:10px; margin-top:12px}
-code {display:block; flex:1; white-space:pre-wrap; font:14px/1.6 ui-monospace,monospace; user-select:all}
+code {display:block; min-width:0; flex:1; white-space:pre-wrap; font:14px/1.6 ui-monospace,monospace; user-select:all}
 .command button {background:#303a54; color:white; border-color:#586582; font-size:14px; padding:6px 12px; min-height:36px}
 details {border-bottom:1px solid var(--line); padding:18px 0}
 summary {display:flex; justify-content:space-between; align-items:center; gap:18px; font-size:17px; font-weight:600; list-style:none}
 summary::after {content:"+"; font-size:20px; line-height:1; color:var(--accent)}
-details[open] summary::after {content:"−"}
+details[open] > summary::after {content:"−"}
 details h3 {margin-top:14px}
 .setup {max-width:660px}
 .setup .panel {padding:32px; display:grid; grid-template-columns:minmax(0,1fr); gap:20px}
@@ -59,15 +63,22 @@ fieldset, .inputs {display:grid; grid-template-columns:minmax(0,1fr); min-width:
 label {display:grid; gap:5px; font-weight:550; font-size:14px; min-width:0}
 label input, label select {font-weight:400; font-size:16px; line-height:1.45}
 .pair {display:grid; grid-template-columns:minmax(0,2fr) minmax(100px,1fr); gap:12px}
+.localIntro {padding:18px 20px; border-radius:12px; background:var(--soft)}
+.localIntro h2 {color:var(--accent)}
+.localIntro p {margin-top:6px; color:var(--ink)}
+#code details {padding:0; border:0}
+#code details[open] {display:grid; gap:12px}
+#code summary {font-size:14px; color:var(--accent)}
 .setup .actions {grid-template-columns:repeat(3,minmax(0,1fr))}
 .setup .actions:has([hidden]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+.setup .actions:has(#test[hidden]) {grid-template-columns:minmax(0,1fr)}
 .setup h1 {font-size:26px; margin-top:6px}
 .setup h2 {font-size:21px}
 .setup .status {background:var(--s-ok-bg); padding:10px 12px; border-radius:8px}
 .setup .error {background:var(--s-bad-bg)}
 @media(max-width:720px) {
   main {width:calc(100% - 32px); margin:22px auto 40px}
-  .intro {grid-template-columns:minmax(0,1fr); gap:20px}
+  .intro .button {width:100%}
   .panel, .setup .panel, .requirements {padding:18px}
   .steps li {padding-left:38px}
   .steps li::before {height:26px; width:26px; top:0}
@@ -78,5 +89,5 @@ label input, label select {font-weight:400; font-size:16px; line-height:1.45}
   .progress {font-size:12px; gap:5px}
   .pair {grid-template-columns:minmax(0,1fr)}
   .setup h1 {font-size:23px}
-  .intro .actions:not(:lang(zh)), .setup .actions:not(:lang(zh)) {grid-template-columns:minmax(0,1fr)}
+  .setup .actions:not(:lang(zh)) {grid-template-columns:minmax(0,1fr)}
 }

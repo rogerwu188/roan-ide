@@ -405,7 +405,7 @@ def _views(conn, since, delayed):
 
 # SQLite cannot apply INDEXED BY to a view. Drop just the planner hints for
 # shadowed tables, leaving all conditions (and hints on other tables) intact.
-_HINT = re.compile(r"\bINDEXED BY (?:access_ip|tasks_calendar|recent_successes|tasks_run_use|active_worker_tasks|"
+_HINT = re.compile(r"\bINDEXED BY (?:access_ip|tasks_calendar|recent_successes|tasks_run_use|active_worker_tasks|usage_active_(?:member|media)|"
                    r"queued_runs|queued_run_pins|queued_system_pins|queued_continuations|merge_requests_pending|"
                    r"usage_ledger_(?:version|summary|complex))\b")
 

@@ -16,6 +16,7 @@ import {
 export type FakeEditorDisk = {
   files: Map<string, string>
   fs: {
+    readFile: ReturnType<typeof vi.fn>
     writeFile: ReturnType<typeof vi.fn>
     deletePath: ReturnType<typeof vi.fn>
     stat: ReturnType<typeof vi.fn>
@@ -28,6 +29,13 @@ export function createFakeEditorDisk(initialFiles: Record<string, string> = {}):
   return {
     files,
     fs: {
+      readFile: vi.fn(async ({ filePath }: { filePath: string }) => {
+        const content = files.get(filePath)
+        if (content === undefined) {
+          throw new Error('ENOENT: no such file')
+        }
+        return { content, isBinary: false }
+      }),
       writeFile: vi.fn(
         async ({
           filePath,

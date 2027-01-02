@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>授权 ROAN IDE · Roan 多智能体任务调度中心</title>
+<title>授权 ROAN IDE · ROAN OS · 企业私有 Agent 算力池</title>
 <style>
   /* the same type, spacing and colours as /admin. */
   :root {
@@ -61,6 +61,13 @@
     button { height: 44px; }
     #codeText { font-size: 16px; }
   }
+  .roleTag { display:inline-flex; align-items:center; margin-left:6px; vertical-align:middle; gap:6px; padding:0 8px;
+    font-size:12px; line-height:22px; border-radius:999px; font-weight:500; background:#eef1f5; color:#49556a; }
+  .roleTag::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+  .roleTag[data-role=admin] { background:#eeedff; color:#5145c3; }
+  .roleTag[data-role=admin]::before { border-radius:1px; transform:rotate(45deg); }
+  .roleTag[data-role=owner] { background:#ddf5ec; color:#096851; }
+  .roleTag[data-role=owner]::before { border-radius:1px; }
 </style>
 </head>
 <body>
@@ -251,7 +258,7 @@ const $t = (() => {
 })();
 </script>
 <main>
-  <div class="brand">Roan 多智能体任务调度中心</div>
+  <div class="brand">ROAN OS · 企业私有 Agent 算力池</div>
   <section class="card" id="switchAccount" hidden>
     <h1>请切换账号</h1>
     <p class="lead">当前账号与 IDE 中的邮箱不一致。请退出当前账号，使用以下邮箱登录。</p>
@@ -265,7 +272,7 @@ const $t = (() => {
     <div class="pair" aria-hidden="true"><span class="logo">IDE</span><span class="dots">•••</span><span class="logo hub">R</span></div>
     <h1>授权 ROAN IDE</h1>
     <!--email_off-->
-    <p class="lead">授权账号<span class="nw">（<b id="who" data-i18n-skip>__EMAIL__</b>）</span></p>
+    <p class="lead">授权账号<span class="nw">（<b id="who" data-i18n-skip>__EMAIL__</b>）</span><span class="badge roleTag" data-role="__ACCOUNT_ROLE__">__ROLE_LABEL__</span></p>
     <!--/email_off-->
     <ul>
       <li>IDE 密钥与个人接入密钥权限相同。</li>

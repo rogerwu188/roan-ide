@@ -1883,6 +1883,7 @@ class Worker:
                 self.trial_ready = await asyncio.to_thread(trial_sandbox.ready)
                 features = worker_features(trial_ready=self.trial_ready)
                 r = await self.post("/w/register", {"name": self.name, "host": self.host,
+                                                    "device": getattr(self, "cleanup_device", None),
                                                     "adapters": self.adapters,
                                                     **gemini.registration(self),
                                                     "max_concurrency": self.local_concurrency,

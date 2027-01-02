@@ -200,7 +200,8 @@ export const GIT_METHODS = [
         params.worktree,
         params.publish,
         params.pushTarget,
-        params.forceWithLease
+        params.forceWithLease,
+        params.pushLease
       )
   }),
   defineMethod({

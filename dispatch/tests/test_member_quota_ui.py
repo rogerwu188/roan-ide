@@ -151,8 +151,31 @@ def test_no_quota_for_member(page, disabled):
     expect(page.locator("#myUsageDlg .head #myUsageDays")).to_be_visible()
 
 
+def test_trial_identity_and_project_role(page):
+    open_page(page, BENCH + """
+        data["me/quota"].trial_expires_at="2027-01-15T08:00:00Z";
+        data.projects.projects[0].my_role = "owner";
+        data["me/workbench"].projects[0].my_role = "owner";
+    """, MIRROR, "workbench")
+    expect(page.locator("#accountButton .trialMark")).to_have_attribute("title", "试用到期：2027-01-15 08:00 UTC，剩余额度：$39.86")
+    expect(page.locator("#accountButton .roleTag")).to_have_text("成员")
+    if page.viewport_size["width"] == 390:
+        page.click("#mobileAccount")
+    else:
+        page.hover("#memberName")
+    info = page.locator("#accountInfo")
+    expect(info).to_be_visible()
+    for item in ("乙", "b@example.invalid", "成员", "负责项目", "默认项目", "2027-01-15 08:00 UTC", "$39.86"):
+        expect(info).to_contain_text(item)
+    page.keyboard.press("Escape")
+    expect(info).to_be_hidden()
+    assert "member-quotas" not in page.evaluate("calls")
+
+
 def test_my_quota(page):
-    open_page(page, BENCH, MIRROR, "workbench")
+    open_page(page, BENCH + 'Object.assign(data["stats/usage"].members[0],{own_source:true,own_source_tokens:4567})',
+              MIRROR, "workbench")
+
     expect(page.locator("#wbTotals > *").first).to_contain_text("$39.86")
     assert "member-quotas" not in page.evaluate("calls")
     page.locator("#wbQuota").click()
@@ -161,6 +184,7 @@ def test_my_quota(page):
     expect(page.locator("#quotaSummary")).not_to_contain_text("其他")
     expect(page.locator("#quotaDaily tfoot")).to_contain_text("$28.14")
     expect(page.locator("#myUsageRows")).to_contain_text("9,960")
+    expect(page.locator("#myUsageRows")).to_contain_text("自己的订阅，不扣额度 · 4,567 Token")
     page.locator("#myUsageRows summary").click()
     expect(page.locator("#myUsageRows [data-day]")).to_be_visible()
     page.evaluate("""data["me/quota"].by_vendor.push({vendor:"other",label:"其他",usd:"1.00"});
@@ -220,6 +244,7 @@ Object.assign(data["me/workbench"].stats,{running:0,queued:1});
 
 def test_stopped_then_resumed(page):
     open_page(page, BENCH + STOPPED, MIRROR, "workbench")
+    expect(page.locator("#quotaStopped")).to_contain_text("公共终端已停用，仍可在自己的终端上使用自己的订阅")
     expect(page.locator("#quotaStopped")).to_be_visible()
     expect(page.locator("#wbQuota")).to_contain_text("$0.00")
     expect(page.locator("#bPanel .st")).to_have_text("等待额度")
@@ -303,7 +328,7 @@ def test_admin_poll_and_failures(page):
     page.clock.run_for(4100)
     expect(page.locator("#quotaInviteAmount")).to_have_value("19.65")
     row = page.locator(".quotaSummary.exhausted")
-    expect(row).to_contain_text("已用完，新任务已停止")
+    expect(row).to_contain_text("平台额度已用完")
     assert row.locator("i").evaluate("bar=>bar.style.width") == "100%"
     page.evaluate('fail["member-quotas"]=404')
     page.clock.run_for(4100)

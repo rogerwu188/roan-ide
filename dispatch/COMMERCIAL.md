@@ -1,15 +1,19 @@
-# 调度中心商用授权说明
+# ROAN OS 商业授权
 
-调度中心和工位程序源码公开，适用 [PolyForm Noncommercial 1.0.0](LICENSE)。协议允许的非商业用途、特定机构的使用和再分发条件以协议原文为准。
+个人和公司都可以按 [AGPL-3.0](LICENSE) 免费使用 ROAN OS 服务端、工位和安装器，包括商业用途。
 
-**商业使用需要 3 Body Labs 授权。客户开通后随站点获得商用授权。** 激活后，可在「设置」的「授权」中核对授权对象、终端台数和到期日。具体范围以站点授权书为准。其他商业使用请事先联系 3 Body Labs。可在[仓库问题区](https://github.com/rogerwu188/roan-ide/issues)询问联系渠道，请勿公开客户信息。
+如果你修改了程序，并让别人通过网络使用修改版，请按第 13 条在显眼位置提供下载入口，让所有通过网络使用它的人免费获取该版本的完整对应源码，包括你的改动。分发副本时也要遵守协议里的分发条款。
 
-本说明不修改许可原文。ROAN IDE 另行适用 [MIT](../ide/LICENSE)。
+如果想保留这些改动，不向用户公开对应源码，可向 3 Body Labs 购买商业授权。请在[仓库问题区](https://github.com/rogerwu188/roan-os/issues)索取私下联系方式，别贴客户资料。
+
+ROAN IDE 单独使用 [MIT 许可](../ide/LICENSE)。第三方组件沿用各自的许可。
 
 ## Commercial licensing
 
-The scheduler and worker are source available under [PolyForm Noncommercial 1.0.0](LICENSE). See the full license for permitted noncommercial uses, covered organizations and distribution conditions.
+Individuals and companies can use the ROAN OS server, worker and installer for free under [AGPL-3.0](LICENSE), including for commercial purposes.
 
-Commercial use requires authorization from 3 Body Labs. Customers receive a commercial license with their site upon activation. Check the license holder, terminal limit and expiration in Settings under License. The site license document defines the scope. For other commercial uses, contact 3 Body Labs in advance. You may ask for a private contact in [repository issues](https://github.com/rogerwu188/roan-ide/issues) without posting customer details.
+If you modify the program and let people use it over a network, section 13 requires you to prominently offer all those users free access to the complete corresponding source for the version they use, including your changes. The distribution terms also apply when you share copies.
 
-This notice leaves the license text intact. ROAN IDE is separately licensed under [MIT](../ide/LICENSE).
+To keep those changes private, buy a separate commercial license from 3 Body Labs. Ask for a private contact in [GitHub Issues](https://github.com/rogerwu188/roan-os/issues). Keep customer details private.
+
+ROAN IDE uses the [MIT License](../ide/LICENSE). Third-party components retain their own licenses.

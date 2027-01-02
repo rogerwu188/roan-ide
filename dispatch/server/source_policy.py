@@ -846,6 +846,8 @@ def options(st, task, w, adapter, *, slots=True, reserve=True):
     """[(Pick, hard)] for one executor of one worker. Hard: nothing may start there. A quota kept in reserve is
     not hard: an order bound to this machine still uses the account when no API can take over."""
     s, plan = st.s, st.plan(task, adapter)
+    if task.get("quota_own_only") and not s.member_terminals.subscription(s, w, adapter):
+        return []
     u = s.gemini_usage(w) if adapter == "gemini" else st.usage(w["host"], adapter) if w.get("host") else {}
     host = w.get("host") if adapter != "gemini" else None
     gateway_only = not local_allowed(s, w, adapter, u)
@@ -925,7 +927,8 @@ def has_channel(st, orders, adapter):
 def _options_key(task, w, adapter, plan):
     # The same plan can be shared by a fresh order and one returning from a
     # failed launch. Never share the latter's exclusions with other orders.
-    return (w["id"], adapter, id(plan), bool(task.get("subscription_only")), task.get("task_model"), w.get("_gateway_poll", True),
+    return (w["id"], adapter, id(plan), bool(task.get("subscription_only")),
+            bool(task.get("quota_own_only")), task.get("task_model"), w.get("_gateway_poll", True),
             account_checks.cloud_poll(w), "_own_host" in task,
             task.get("adapter") if "_own_host" in task else None, preflight.exclusions(task, w.get("host")))
 

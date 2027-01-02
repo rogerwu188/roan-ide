@@ -149,3 +149,24 @@ it('an old scheduler without /v1/models fails quietly and dispatch still works',
   reply = { status: 200, body: { id: 't_3', status: 'queued' } }
   expect((await submitTask({ prompt: 'x', project: 'p' })).ok).toBe(true)
 })
+
+it('replays a keyed task verbatim after a transient error but never retries an append', async () => {
+  const input = { project: 'p', prompt: 'text', idempotencyKey: 'safe-retry' }
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ id: 't_1', status: 'queued' }))
+    .mockResolvedValue(new Response(null, { status: 503 }))
+  vi.stubGlobal('fetch', request)
+  expect(await submitTask(input)).toMatchObject({ ok: true })
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(request.mock.calls[0][1].body).toBe(request.mock.calls[1][1].body)
+  expect(
+    await submitTask({ ...input, continueFrom: 'parent', appendIfActive: true })
+  ).toMatchObject({
+    ok: false
+  })
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(await submitTask({ project: 'p', prompt: 'text' })).toMatchObject({ ok: false })
+  expect(request).toHaveBeenCalledTimes(4)
+})

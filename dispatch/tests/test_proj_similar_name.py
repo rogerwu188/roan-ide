@@ -13,7 +13,7 @@ from test_case_79_personal_key_projects import mcp_call, mcp_rpc, mcp_runtime, m
 from page_source import chinese
 
 ALICE, BOB = "alice@example.org", "bob@example.org"
-NOT_MEMBER = "项目「默认项目」已存在，请联系管理员加入。"
+NOT_MEMBER = "项目「默认项目」已存在，请项目负责人添加您，或换一个名称新建。"
 
 
 def post(c, auth, name, **extra):
@@ -79,7 +79,7 @@ def test_matches_keys_too_and_exact_names_stay_project_exists(runtime):
     r = post(c, alice, "studio", confirm_similar=True)
     assert r.status_code == 409 and r.json()["error_code"] == "PROJECT_EXISTS"
     assert r.json()["error_msg"] == "已有同名项目" and r.json()["can_confirm"] is False
-    assert "请联系管理员加入" in r.json()["hint"]
+    assert "请项目负责人添加您，或换一个名称新建" in r.json()["hint"]
     assert post(c, alice, "ＳＴＵＤＩＯ", confirm_similar=True).status_code == 201
 
 
@@ -197,7 +197,7 @@ def test_page_non_member_confirms(runtime, viewport):
             page.fill("#wbName", "example project")
             page.click("#wbCreate button[type=submit]")
             note = page.locator("#wbCreateError .similarNote")
-            expect(note).to_contain_text("名称与「默认项目」相似，可联系管理员加入。")
+            expect(note).to_contain_text("名称与「默认项目」相似。请项目负责人添加您，或换一个名称新建。")
             expect(note.get_by_role("button", name="打开项目")).to_have_count(0)
             expect(note.get_by_role("button", name="继续创建")).to_be_visible()
             same_buttons(page)

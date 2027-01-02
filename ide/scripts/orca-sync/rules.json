@@ -1,0 +1,57 @@
+{
+  "ignoreRoots": [
+    ".github",
+    ".claude",
+    ".husky",
+    "Casks",
+    "cloud",
+    "docs",
+    "examples",
+    "mobile",
+    "tests",
+    "node_modules",
+    "out",
+    "dist"
+  ],
+  "ignorePaths": [
+    "resources/onboarding/*",
+    "resources/*onboarding*.mp4",
+    "resources/*onboarding*.webm"
+  ],
+  "keepBytes": [
+    "LICENSE*",
+    "LICENCE*",
+    "COPYING*",
+    "NOTICE*",
+    "AUTHORS*",
+    "COPYRIGHT*",
+    "THIRD_PARTY*",
+    "resources/licenses/*",
+    "*.lock",
+    "*.woff*",
+    "*.png",
+    "*.jpg",
+    "*.gif",
+    "*.ico",
+    "*.icns",
+    "*.webp",
+    "*.pdf",
+    "*.zip"
+  ],
+  "keepText": [
+    "(?im:^.*(?:copyright|\u00a9|SPDX-|@author|(?:author|contributors?|license)[\"']?\\s*[:=]).*$)",
+    "(?i:(?:https?|wss?|ssh|git)://[^\\s\"'<>`]+|git@[^\\s\"'<>`]+|stablyai/orca[\\w./-]*|(?:on)?orca\\.dev\\b|orca\\.atlassian\\.net|@(?:on)?orca\\.[a-z]+)",
+    "(?i:\\borca[ -](?:security|slicer|screen reader|cloud security)\\b|\\borca-slicer\\b|\\borca_scan\\b)",
+    "(?i:\\borca[\\w.-]*\\.(?:com|org|io|net|ai|cloud|app)\\b)",
+    "(?i:\\b(?:orca[- ]mini|orca[- ]2|orca[- ]flex|orca[- ]scan)\\b)"
+  ],
+  "literal": {
+    "com.stablyai.orca": "life.roan.ide",
+    "stablyai.orca-": "roan.roan-",
+    "@orca/": "@roan/",
+    "ORCA": "ROAN",
+    "orca": "roan",
+    "Orca": "Roan"
+  },
+  "display": ["\\bOrca\\b", "ROAN IDE"]
+}

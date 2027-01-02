@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 3 Body Labs. PolyForm Noncommercial 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0
+# Copyright (c) 2026 3 Body Labs. AGPL-3.0-only. https://www.gnu.org/licenses/agpl-3.0.txt
 # Connect this machine's client to the task scheduler, in one command:
 #
 #   __INSTALL_CURL__ '<instance>/install/connect.sh' | bash -s -- --code 'ecc_...'
@@ -52,7 +52,7 @@ trap 'if [ "$CLAIMED" = 1 ] && [ "$FINISHED" != 1 ]; then printf "%s\n" "配置�
 # ---- Node.js: use a working node/npx (>= 18) from PATH, else a private copy in ~/.roan/node ----
 # No administrator password, no system directories, no brew, no shell profile changes.
 NODE_BIN="node"; NPX_BIN="npx"; NODE_PATH_ENV=""; NODE_NEW=0; NODE_FAIL=""
-VERIFY_LINE="接好后在新对话里说：用算力池的 list_my_projects 看看我能用哪些项目"
+VERIFY_LINE="接好后新开一个对话，直接说要做的事。还没有项目时，说『用算力池新建一个项目，名称是……』。"
 
 node_ok() {
   local v
@@ -841,7 +841,7 @@ val() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
 claim() {
   local out status body
   out="$(curl -sS -X POST -H 'Content-Type: application/json' -d "{\"code\":\"$2\"}" -w '\n%{http_code}' \
-         "$1/v1/connect/claim?format=sh$3")" || { printf '%s\n' "连不上调度中心：$1" >&2; return 1; }
+         "$1/v1/connect/claim?format=sh$3")" || { printf '%s\n' "连不上后台：$1" >&2; return 1; }
   status="${out##*$'\n'}"; body="${out%$'\n'*}"
   if [ "$status" != "200" ]; then
     case "$body" in
@@ -849,7 +849,7 @@ claim() {
       *CONNECT_CODE_VOID*) printf '%s\n' "这条命令已作废：后台之后又为同一个接入方生成过新的命令。请用最新的那一条。" >&2 ;;
       *CONNECT_CODE_EXPIRED*) printf '%s\n' "这个接入码过期了（15 分钟有效）。请在后台重新生成一条命令。" >&2 ;;
       *CONNECT_CODE_INVALID*) printf '%s\n' "接入码不对。请从后台完整复制那条命令。" >&2 ;;
-      *) printf '%s\n' "调度中心拒绝了请求（HTTP ${status}）。" >&2 ;;
+      *) printf '%s\n' "后台拒绝了请求（HTTP ${status}）。" >&2 ;;
     esac
     return 1
   fi

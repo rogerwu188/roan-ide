@@ -57,6 +57,7 @@ class Call:
     object_id: str
     seen: set = field(default_factory=set)
     denied: bool = False
+    personal: bool = False
 
 
 current = contextvars.ContextVar("worker_access", default=None)
@@ -69,12 +70,15 @@ def begin(db, now, user, method, path, *, tool="", params=None, project=None):
                method, path, tool, identifier(p.get("project") or project),
                identifier(p.get("target")), identifier(p.get("task_id"), r"t_[a-f0-9]{16}"),
                identifier(p.get("attachment_id") or p.get("aid") or p.get("worker_id") or p.get("host")))
+    # Audit labels can be redacted. Enforce on the authenticated binding, even
+    # when a host name cannot be written to the audit log.
+    ctx.personal = bool(db.one("SELECT 1 FROM member_terminals WHERE host=?", user.get("host")))
     return current.set(ctx)
 
 
 def auditing():
     ctx = current.get()
-    return ctx is not None and mode(ctx.db) == "audit"
+    return ctx is not None and not ctx.personal and mode(ctx.db) == "audit"
 
 
 def observe(rule, status, code, *, task=None, project="", target="", task_id="", object_id="", tool=""):

@@ -20,6 +20,15 @@ export function gitGraphActionMessage(result: GitCommitActionResult): string | u
       "ROAN IDE couldn't create the branch. Check this repository in a terminal, then try again."
     )
   }
+  if (
+    message ===
+    'The parent of this commit is hidden by a shallow clone. Fetch more history and try again.'
+  ) {
+    return translate(
+      'gitGraph.shallowBoundary',
+      'The parent of this commit is hidden by a shallow clone. Fetch more history and try again.'
+    )
+  }
   if (message === 'Commit or stash your changes, then try again.') {
     return translate('gitGraph.actionDirty', 'Commit or stash your changes, then try again.')
   }

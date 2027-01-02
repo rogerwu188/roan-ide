@@ -157,6 +157,24 @@ describe('Push target guard for branches tracking upstream/base remotes (real Gi
     }
   }
 
+  it('refuses a force push after a background fetch of an unseen remote commit', async () => {
+    const { repoPath, git, commit, pushDetachedCommit, remoteBranchTip } = createMultiRemoteRepo()
+    git('switch', '-q', '-c', 'feature', '--track', 'origin/feature')
+    commit('local rewrite')
+    const seen = git('rev-parse', 'origin/feature').trim()
+    const unseen = pushDetachedCommit('origin', 'feature', 'origin/feature', 'other work')
+    await expect(gitPush(repoPath, false, undefined, { forceWithLease: true })).rejects.toThrow()
+    const confirmedPush = (upstreamOid: string) =>
+      gitPush(repoPath, false, undefined, {
+        forceWithLease: true,
+        pushLease: { upstreamName: 'origin/feature', upstreamOid }
+      })
+    await expect(confirmedPush(seen)).rejects.toThrow()
+    expect(remoteBranchTip('origin', 'feature')).toBe(unseen)
+    await confirmedPush(unseen)
+    expect(remoteBranchTip('origin', 'feature')).toBe(git('rev-parse', 'HEAD').trim())
+  })
+
   it.each(PUSH_MODES)(
     '$name on a branch cut from upstream/main publishes to origin and leaves upstream/main intact',
     async ({ forceWithLease }) => {

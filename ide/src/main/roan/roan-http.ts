@@ -1,3 +1,5 @@
+import { transferOffline } from './roan-transfer-progress'
+import { retryDelay, retryWait } from './roan-network'
 import { MEMBER_QUOTA_EXHAUSTED, quotaResponse } from '../../shared/roan/member-quota'
 import { isDispatchError, serviceError, serviceText } from '../../shared/roan/service-copy'
 import { mainI18n, translateMain } from '../i18n/main-translate'
@@ -99,6 +101,65 @@ function extractError(
   return { errorCode, errorMsg, projects }
 }
 
+type Reply = { res: Response; text: string }
+const reads = new Map<string, Promise<Reply>>()
+
+function retryableTask(body: unknown): boolean {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    'idempotency_key' in body &&
+    typeof body.idempotency_key === 'string' &&
+    body.idempotency_key.trim().length > 0 &&
+    !('append_if_active' in body && body.append_if_active)
+  )
+}
+
+async function fetchReply(
+  url: string,
+  init: RequestInit,
+  timeout: number,
+  retry: boolean
+): Promise<Reply> {
+  const started = performance.now()
+  for (let attempt = 1; ; attempt++) {
+    let delay = 0
+    try {
+      // Node's shared fetch pool can only reuse the socket after consuming the body.
+      const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeout) })
+      const text = await res.text()
+      delay = retry && [408, 502, 503, 504].includes(res.status) ? retryDelay(attempt) : 0
+      if (!delay || performance.now() - started >= 30_000) {
+        return { res, text }
+      }
+    } catch (error) {
+      delay = retry ? retryDelay(attempt, error) : 0
+      if (!delay || performance.now() - started >= 30_000) {
+        throw error
+      }
+      transferOffline()
+    }
+    await retryWait(delay)
+  }
+}
+
+async function sharedRead(url: string, init: RequestInit, timeout: number) {
+  const id = JSON.stringify([url, init.headers, timeout])
+  const existing = reads.get(id)
+  if (existing) {
+    return existing
+  }
+  const pending = fetchReply(url, init, timeout, true)
+  reads.set(id, pending)
+  try {
+    return await pending
+  } finally {
+    if (reads.get(id) === pending) {
+      reads.delete(id)
+    }
+  }
+}
+
 export async function roanRequest<T>(
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
@@ -128,16 +189,34 @@ export async function roanRequest<T>(
   let res: Response
   let text: string
   try {
-    res = await fetch(buildUrl(path, baseUrl, options.query), {
+    const url = buildUrl(path, baseUrl, options.query)
+    const timeout = options.timeoutMs ?? REQUEST_TIMEOUT_MS
+    const init: RequestInit = {
       redirect: 'error',
       method,
       headers,
       ...((method === 'POST' || method === 'PATCH') && options.body !== undefined
         ? { body: JSON.stringify(options.body) }
-        : {}),
-      signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS)
-    })
-    text = await res.text()
+        : {})
+    }
+    if (
+      method === 'GET' &&
+      /^\/v1\/(?:projects|version|events|tasks|me\/workspace)(?:\/|$)/.test(path)
+    ) {
+      ;({ res, text } = await sharedRead(url, init, timeout))
+    } else {
+      const safe =
+        method === 'POST' &&
+        ((path === '/v1/tasks' && retryableTask(options.body)) ||
+          /^\/v1\/attachments\/a_[a-f0-9]{16}\/parts$/.test(path))
+      if (method !== 'GET') {
+        reads.clear()
+      }
+      ;({ res, text } = await fetchReply(url, init, timeout, safe))
+      if (method !== 'GET') {
+        reads.clear()
+      }
+    }
   } catch (error) {
     const message = redactKey(error instanceof Error ? error.message : String(error), key)
     return {

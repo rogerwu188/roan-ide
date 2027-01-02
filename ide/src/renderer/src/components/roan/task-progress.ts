@@ -50,8 +50,9 @@ export function uploadPercent({ pct, done, size }: RoanTaskFinishing): string {
       : typeof done === 'number' && typeof size === 'number' && size > 0
         ? done / size
         : Number.NaN
+  // The stage ends once the server confirms the files, so an upload still listed is not complete.
   return Number.isFinite(fraction)
-    ? uiNumberFormat(percentFormat).format(Math.min(1, Math.max(0, fraction)))
+    ? uiNumberFormat(percentFormat).format(Math.min(0.99, Math.max(0, fraction)))
     : ''
 }
 

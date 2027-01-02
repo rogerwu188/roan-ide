@@ -197,6 +197,8 @@ def accounts(s, w, user):
 def request(s, worker_id, adapter, user, *, start=False):
     with s.db.conn.transaction():
         w = s.require_worker(worker_id)
+        if w["host"] in s.member_terminals.hidden(s, user):
+            raise HTTPException(404, {"error_code": "UNKNOWN_WORKER"})
         if not s.primary_site() and not s.machine_types.lookup(s.db, w["host"]):
             raise HTTPException(404, {"error_code": "UNKNOWN_ACCOUNT"})
         if user.get("role") != "admin" and not owner(s, w, user):

@@ -204,7 +204,7 @@ def test_permissions_and_retry(page):
     expect(page.locator("#mList .mdisp")).to_be_visible()
     page.evaluate("session.logout(''); session.start(people[1])")
     expect(page.locator("#membersView")).to_be_hidden()
-    expect(page.locator("#navMembers")).to_be_hidden()
+    expect(page.locator("#navMembers")).to_have_attribute("aria-expanded", "false")
     expect(page.locator("#mList")).to_be_empty()
 
 

@@ -25,7 +25,7 @@ REASONS = {
     "session_slim_kept": "对话工作区还在迁移保护期内",
     "unknown_task": "没有查到可靠的调度状态，需重新查询",
     "running": "工位正在备料，或有进程可能正在使用目录",
-    "snapshot_pending": "任务中途保存的进度还没有核对，正式清理时先向调度中心核对",
+    "snapshot_pending": "任务中途保存的进度还没有核对，正式清理时先向后台核对",
     "unknown": "无法核实进程占用或目录权限",
     "protected": "符合工位的保护设置",
     "unsafe_path": "路径、挂载点或工位记录不符合安全条件",

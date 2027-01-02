@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 3 Body Labs. PolyForm Noncommercial 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0
+# Copyright (c) 2026 3 Body Labs. AGPL-3.0-only. https://www.gnu.org/licenses/agpl-3.0.txt
 """Agent Runtime entry point.
 
   ar.py init-env                 create/complete ~/.config/agent-runtime/env (secrets never printed)
@@ -478,7 +478,7 @@ def main() -> None:
     w = sub.add_parser("wait")
     w.add_argument("id")
     w.add_argument("--timeout", type=int, default=600)
-    md = sub.add_parser("media", help="生图/生视频：调度中心直接调已接入的第三方 API（不派给执行机，密钥不下发）")
+    md = sub.add_parser("media", help="生图/生视频：后台直接调已接入的第三方 API（不派给执行机，密钥不下发）")
     msub = md.add_subparsers(dest="media_cmd", required=True)
     msub.add_parser("models", help="当前能用的生图、生视频模型和默认模型")
     for name in ("image", "video"):

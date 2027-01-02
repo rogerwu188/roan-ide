@@ -13,6 +13,7 @@ import hashlib
 import html as _html
 import json
 import re
+from collections import Counter, defaultdict
 from contextvars import ContextVar
 from functools import lru_cache
 from pathlib import Path
@@ -64,10 +65,46 @@ def ready(lang: str, root: Path = WORDS) -> bool:
     return len(_read(root, lang)) >= .95 * len(_read(root, "en")) > 0
 
 
+@lru_cache(maxsize=3)
+def _download_order(items):
+    """Put similar phrases in the same gzip window. All languages share the key order.
+    Start with common prefixes together, including labels used on different pages.
+    """
+    english = dict(items)
+    keys = sorted(english)
+    index = defaultdict(set)
+    pairs = {}
+    for i, key in enumerate(keys):
+        # A pair of Chinese characters and a short English fragment both span
+        # about six bytes. Match both sides of each entry before compressing.
+        label = english[key]
+        pairs[i] = set(zip(key, key[1:])) | {label[j:j+6] for j in range(len(label) - 5)}
+        for pair in pairs[i]:
+            index[pair].add(i)
+    order = []
+    for i in range(len(keys)):
+        while i in pairs:
+            order.append(keys[i])
+            matches = Counter()
+            for pair in pairs.pop(i):
+                remaining = index[pair]
+                remaining.remove(i)
+                if len(remaining) < 10:  # ignore common pairs to bound the search
+                    matches.update(remaining)
+            if not matches:
+                break
+            i = max(matches, key=lambda j: (matches[j], -abs(i - j), -j))
+    return tuple(order)
+
+
 def body(lang: str, root: Path = WORDS, site: str = None) -> bytes:
     """What the page downloads. site ("mirror", "self"): without the words only the main site shows."""
     left_out = set(_read(root, MAIN_ONLY).get(site) or ()) if site else ()
-    return json.dumps({k: v for k, v in words(lang, root).items() if k not in left_out}, ensure_ascii=False, separators=(",", ":")).encode()
+    english = _read(root, "en")
+    phrases = english if lang == "en" else english | _read(root, lang)
+    order = _download_order(tuple((k, english.get(k, "")) for k in phrases))
+    ordered = {k: phrases[k] for k in order if k not in left_out}
+    return json.dumps(ordered, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 def version(content: bytes) -> str:

@@ -1,3 +1,5 @@
+import { displayedPushLease } from '../../../../../../shared/git/remotes/git-upstream-status'
+import type { GitUpstreamStatus } from '../../../../../../shared/git/status/git-status-types'
 import { useCallback, useRef, useState } from 'react'
 
 import type { ChecksPanelControllerState } from '../panel/use-checks-panel-controller-state'
@@ -20,10 +22,11 @@ type ChecksPanelBranchActionsInput = Pick<
   | 'setIsPublishingBranch'
   | 'setIsSyncingBranch'
   | 'syncBranch'
->
+> & { publishActionRemoteStatus?: GitUpstreamStatus | null }
 
 export function useChecksPanelBranchActions(model: ChecksPanelBranchActionsInput) {
   const {
+    publishActionRemoteStatus,
     activeConnectionId,
     activeWorktree,
     activeWorktreeId,
@@ -253,7 +256,11 @@ export function useChecksPanelBranchActions(model: ChecksPanelBranchActionsInput
             false,
             connectionId,
             activeWorktree.pushTarget,
-            { forceWithLease: true, runtimeTarget: ownerTarget }
+            {
+              forceWithLease: true,
+              pushLease: displayedPushLease(publishActionRemoteStatus),
+              runtimeTarget: ownerTarget
+            }
           )
           await fetchUpstreamStatus(
             activeWorktreeId,
@@ -273,6 +280,7 @@ export function useChecksPanelBranchActions(model: ChecksPanelBranchActionsInput
       }
     )
   }, [
+    publishActionRemoteStatus,
     activeWorktree,
     activeWorktreeId,
     activeConnectionId,

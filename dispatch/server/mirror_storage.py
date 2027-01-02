@@ -96,7 +96,7 @@ def remote_hosted():
 
 def remote_accounting():
     # A migrated customer site has a separate transport but the same public ledger.
-    return config.self_managed() or remote_hosted()
+    return (config.self_managed() and not config.standalone()) or remote_hosted()
 
 
 def uses_site_link():

@@ -3,6 +3,7 @@ import { translate } from '@/i18n/i18n'
 import { uiNumberFormat } from '@/i18n/ui-intl-formatters'
 import {
   overviewCounts,
+  slotCount,
   type PoolOverview,
   type PoolAccess
 } from '../../../../shared/roan/pool-summary'
@@ -45,6 +46,7 @@ export type ExecutorState = {
   /** 仅额度耗尽时：服务端 recovery_label 原文（「预计 … UTC 恢复」或「恢复时间未知」）。 */
   recovery: string | null
   free: number
+  available: number
   running: number
   total: number
 }
@@ -151,7 +153,7 @@ export function executorState(worker: RoanWorker, adapter: PoolAdapter): Executo
     num(cap?.running) ?? (num(cap?.free) != null ? total - count(cap?.free) : slot?.running)
   )
   const free = num(cap?.free) != null ? count(cap?.free) : Math.max(0, total - running)
-  const base = { adapter, free, running, total }
+  const base = { adapter, free, available: slotCount(cap?.available) ?? free, running, total }
 
   if (!listed && !cap && !usage && !slot) {
     return {
@@ -243,16 +245,21 @@ export type PoolSummary = {
   adapters: AdapterSummary[]
 }
 
-/** 按机器（host）合并：revoked 的 worker 不计；在线 = 该机器任一 worker 在线。 */
-export function summarizePool(workers: RoanWorker[]): PoolSummary {
+function groupWorkers(workers: RoanWorker[]) {
   const hosts = new Map<string, RoanWorker[]>()
   for (const w of workers) {
-    if (w.status === 'revoked') {
-      continue
-    }
+    if (w.status === 'revoked') continue
     const key = w.host || w.id
-    hosts.set(key, [...(hosts.get(key) ?? []), w])
+    const group = hosts.get(key) ?? []
+    group.push(w)
+    hosts.set(key, group)
   }
+  return hosts
+}
+
+/** 按机器（host）合并：revoked 的 worker 不计；在线 = 该机器任一 worker 在线。 */
+export function summarizePool(workers: RoanWorker[]): PoolSummary {
+  const hosts = groupWorkers(workers)
   const adapters: AdapterSummary[] = POOL_ADAPTERS.map((adapter) => ({
     adapter,
     running: 0,
@@ -262,12 +269,19 @@ export function summarizePool(workers: RoanWorker[]): PoolSummary {
     recoveries: []
   }))
   let online = 0
+  let total = 0
+  let idle = 0
   for (const group of hosts.values()) {
     const live = group.filter((w) => w.status === 'online')
     if (live.length === 0) {
       continue
     }
     online += 1
+    const primary = live[0]
+    const available = slotCount(primary.slot_available)
+    let hostTotal = 0
+    let hostRunning = 0
+    let hostIdle = 0
     for (const summary of adapters) {
       // 机器级数字：取第一个已上报该执行器的在线 worker，避免同机多 worker 重复计数
       const states = live.map((w) => executorState(w, summary.adapter))
@@ -278,8 +292,12 @@ export function summarizePool(workers: RoanWorker[]): PoolSummary {
       }
       summary.total += state.total
       summary.running += state.running
+      hostTotal += state.total
+      hostRunning += state.running
       if (state.kind === 'ok') {
-        summary.idle += state.free
+        const free = Math.min(state.available, available ?? state.available)
+        summary.idle += free
+        hostIdle += free
       }
       if (
         state.kind === 'quota' &&
@@ -289,12 +307,19 @@ export function summarizePool(workers: RoanWorker[]): PoolSummary {
         summary.recoveries.push(state.recovery)
       }
     }
+    if (available == null) {
+      total += hostTotal
+      idle += hostIdle
+    } else if (!primary.machine?.pool_state || primary.machine.pool_state === 'public') {
+      total += (primary.slot_running ?? primary.running ?? hostRunning) + available
+      idle += available
+    }
   }
   return {
     machinesOnline: online,
     machinesTotal: hosts.size,
-    idle: adapters.reduce((n, a) => n + a.idle, 0),
-    total: adapters.reduce((n, a) => n + a.total, 0),
+    idle,
+    total,
     adapters
   }
 }
@@ -319,16 +344,10 @@ function legacyAccess(state: ExecutorState): PoolAccess['state'] {
 }
 
 export function poolView(workers: RoanWorker[], summary?: PoolOverview) {
-  const groups = new Map<string, RoanWorker[]>()
-  for (const worker of workers) {
-    if (worker.status === 'revoked') continue
-    const host = worker.host || worker.id
-    const group = groups.get(host) ?? []
-    group.push(worker)
-    groups.set(host, group)
-  }
+  const groups = groupWorkers(workers)
   const details = new Map(summary?.terminals?.map((terminal) => [terminal.host, terminal]))
-  for (const host of details.keys()) {
+  const machines = new Map((summary?.slots ?? summary)?.machines?.map((m) => [m.host, m]))
+  for (const host of [...details.keys(), ...machines.keys()]) {
     if (!groups.has(host)) groups.set(host, [])
   }
 
@@ -342,7 +361,12 @@ export function poolView(workers: RoanWorker[], summary?: PoolOverview) {
     const live = group.filter((w) => w.status === 'online')
     const primary = live[0] ?? group[0]
     const detail = details.get(host)
-    const online = live.length > 0
+    const machine = machines.get(host)
+    const online = group.length ? live.length > 0 && machine?.online !== false : !!machine?.online
+    const available = online
+      ? slotCount(machine?.slot_available) ?? slotCount(primary?.slot_available)
+      : undefined
+    const poolState = machine?.machine?.pool_state ?? primary?.machine?.pool_state
     const access = subscriptions.map((account) => {
       const { adapter, provider } = account
       const candidates = (online ? live : group).map((worker) => executorState(worker, adapter))
@@ -351,7 +375,9 @@ export function poolView(workers: RoanWorker[], summary?: PoolOverview) {
       const state = info?.state ?? (capacity ? legacyAccess(capacity) : 'unknown')
       if (online && state === 'subscription') {
         account.signedIn++
-        account.idle += capacity?.free ?? 0
+        const model = machine?.groups?.find((g) => g.adapter === adapter)
+        const idle = slotCount(model?.available) ?? capacity?.available ?? 0
+        account.idle += Math.min(idle, available ?? idle)
       }
       return { provider, state, info, capacity }
     })
@@ -361,26 +387,36 @@ export function poolView(workers: RoanWorker[], summary?: PoolOverview) {
     const tasks = new Map(
       group.flatMap((w) => w.running_tasks ?? []).map((task) => [task.id, task])
     )
+    const running =
+      machine?.slot_running ??
+      primary?.slot_running ??
+      primary?.running ??
+      access.reduce((sum, row) => sum + (row.capacity?.running ?? 0), 0)
+    // 同一终端的各模型共享可接任务数，离线终端和旧站点沿用配置数。
+    const total =
+      available != null
+        ? running + available
+        : machine?.slot_total ??
+          primary?.slot_total ??
+          access.reduce((sum, row) => sum + (row.capacity?.total ?? 0), 0)
     return {
       host,
       online,
+      inPool: available == null || !poolState || poolState === 'public',
       detail,
       access,
       name: detail?.name || primary?.worker_label || primary?.name || host,
       age: ages.length ? Math.min(...ages) : null,
-      total:
-        primary?.slot_total ?? access.reduce((sum, row) => sum + (row.capacity?.total ?? 0), 0),
-      running:
-        primary?.slot_running ??
-        primary?.running ??
-        access.reduce((sum, row) => sum + (row.capacity?.running ?? 0), 0),
+      total,
+      running,
       tasks: [...tasks.values()]
     }
   })
   const live = terminals.filter((terminal) => terminal.online)
+  const shared = live.filter((terminal) => terminal.inPool)
   const counts = overviewCounts(summary) ?? {
-    total: live.reduce((sum, terminal) => sum + terminal.total, 0),
-    idle: live.reduce((sum, terminal) => sum + Math.max(0, terminal.total - terminal.running), 0)
+    total: shared.reduce((sum, terminal) => sum + terminal.total, 0),
+    idle: shared.reduce((sum, terminal) => sum + Math.max(0, terminal.total - terminal.running), 0)
   }
   return { terminals, online: live.length, subscriptions, counts }
 }

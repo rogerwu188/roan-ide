@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal, localcontext
 from functools import lru_cache
 from heapq import merge
-from itertools import groupby, islice
+from itertools import chain, groupby, islice
 from collections import Counter
 from pathlib import Path
 from threading import Lock
@@ -266,7 +266,8 @@ def _ledger(conn, query, start, end, rest_only, mode=None):
         source = source.replace("FROM usage_ledger l", f"FROM {complex_ids} CROSS JOIN usage_ledger l", 1)
         source += " AND l.task_id=multiple"
     return conn.execute(f"""{prefix} SELECT l.task_id,l.part,l.day,l.project,l.adapter,l.account,
-        l.claude_share,l.lines,{member} AS member, {caller} AS caller,{gateway}
+        l.claude_share,l.lines,{member} AS member, {caller} AS caller,{gateway},
+        EXISTS(SELECT 1 FROM own_source_parts o WHERE o.task_id=l.task_id AND o.part=l.part) own_source
         {source} ORDER BY l.day DESC,l.task_id,l.part""", params)
 
 
@@ -824,11 +825,133 @@ def postings(db, query, posted_day, page, size):
         return public(dict(page=page, more=len(records)>size, records=_mark_deleted(conn, records[:size])))
 
 
-def report(db, query):
+def _running_media(conn, query):
+    """Media has a task count and may have an official charge, but never has Tokens."""
+    where, args = query.scope.sql("t.project", "t.submitter_member_id")
+    caller = _caller_sql("t.client_key_id") if query.scope.admin else "NULL"
+    for job in conn.execute(f"""SELECT t.id,t.project,t.submitter_member_id member,{caller} caller,
+            j.media_type,j.model,j.provider_name,j.provider_id,j.request,j.count,j.seconds,j.updated_at,
+            u.day,u.other FROM tasks t INDEXED BY usage_active_media
+            CROSS JOIN media_jobs j ON j.task_id=t.id LEFT JOIN member_usage u ON u.source=t.id
+            WHERE t.kind='media' AND t.status='running' AND t.finished_at IS NULL AND t.internal_job IS NULL
+            AND {where}""", args):
+        day = job["day"] or (job["updated_at"][:10] if job["count"] else None) or query.today
+        kind = job["media_type"]
+        name = query.task_channel(kind, day, job["provider_name"], job["provider_id"])
+        amount = Decimal(job["other"]) if job["day"] else None
+        if amount is None and job["count"]:
+            # With quota tracking off there is no cached projection.
+            price = media_prices.quote(kind, job["model"], job["request"], job["count"], job["seconds"])
+            if kind not in ("audio", "speech") or price.get("per") != "image":
+                amount = price.get("usd")
+        row = dict(task_id=job["id"], project=job["project"] or "default", member=job["member"] or UNKNOWN,
+                   day=day, month=day[:7], model=job["model"], channel=name, orders=0,
+                   official=amount or Decimal(0), **dict.fromkeys(COUNTERS, 0))
+        if amount is None:
+            row["amount_pending"] = True
+        if query.scope.admin:
+            row["caller"] = job["caller"]
+        yield [row]
+
+
+def _running_tasks(conn, query):
+    from server import usage_display
+
+    scope = query.scope
+    where, args = Scope(scope.projects, None).sql("project", "")
+    caller_sql = _caller_sql("tasks.client_key_id") if scope.admin else "NULL"
+    for tid, day, mid, project, parts in usage_display.active_parts(
+            conn, where, args, query.today, member=scope.member):
+        model, caller = conn.execute(f"SELECT task_model,{caller_sql} FROM tasks WHERE id=?", (tid,)).fetchone()
+        base = dict(task_id=tid, day=day, month=day[:7], member=mid or UNKNOWN, project=project, orders=0)
+        if scope.admin:
+            base["caller"] = caller
+        grouped = {}
+        for part, lines in parts:
+            platform = part.get("platform")
+            cid = None
+            if platform and part.get("lease"):
+                cid = conn.execute(f"SELECT {query.channels.gateway_id} FROM (SELECT ? lease, ? platform) g",
+                                   (part["lease"], platform)).fetchone()[0]
+            key = channel(part["adapter"], part.get("account"))
+            name = query.task_channel(key, day, platform, cid)
+            own = part.get("own_source", False)
+            for target, counts, official, _ in lines:
+                row = grouped.setdefault((target, name, own), dict(base, model=target, channel=name, official=Decimal(0)))
+                if own:
+                    row.update(own_source=True, quota_usd="0.00")
+                row["official"] += official
+                for key, n in zip(COUNTERS, counts):
+                    row[key] = row.get(key, 0) + (n or 0)
+                if counts[-1] is None:
+                    row["collecting"] = True
+        rows = list(grouped.values())
+        if not rows:
+            rows.append(dict(base, model=model or UNKNOWN, channel=UNKNOWN, collecting=True,
+                             official=Decimal(0), **dict.fromkeys(COUNTERS)))
+        yield rows
+
+
+def _running_orders(conn, query, options=None):
+    """Authorized display lines only. Never pass these through orders(), totals() or CSV."""
+    first = query.today[:8] + "01"
+    if query.end < first or query.start > query.today or query.scope.projects == []:
+        return
+    for rows in chain(_running_tasks(conn, query), _running_media(conn, query)):
+        day = rows[0]["day"]
+        if not first <= day <= query.today:
+            continue
+        if options is not None and query.start <= day <= query.end:
+            for row in rows:
+                for key in options:
+                    if key != "channel" or not channel_display.deleted(row[key]):
+                        options[key].setdefault(row[key], row["task_id"])
+        selected = [r for r in rows if query.matches(r)]
+        if selected:
+            # Exactly one order after filtering, even across retries, models and channels.
+            selected[-1]["orders"] = 1
+            yield selected
+
+
+def _running_summary(conn, query):
+    options = {key: {} for key in query.scope.dimensions[2:]}
+    groups = {key: {} for key in query.scope.dimensions}
+    total, month, today = {}, {}, {}
+
+    def accumulate(bucket, line):
+        for key in (*COUNTERS, "orders", "official"):
+            bucket[key] = bucket.get(key, 0) + (line[key] or 0)
+        for flag in ("collecting", "amount_pending"):
+            if line.get(flag):
+                bucket[flag] = True
+
+    for rows in _running_orders(conn, query, options):
+        for row in rows:
+            accumulate(month, row)
+            if row["day"] == query.today:
+                accumulate(today, row)
+            if not query.start <= row["day"] <= query.end:
+                continue
+            accumulate(total, row)
+            for dim, values in groups.items():
+                group = values.setdefault(row[dim], {})
+                accumulate(group, row)
+                for sub in DRILL.get(dim, ()):
+                    child = group.setdefault("children", {}).setdefault(sub, {}).setdefault(row[sub], {})
+                    accumulate(child, row)
+    label = labels(conn)
+    return dict(total=total, today=today, month=month, groups=groups,
+                options={k: sorted(v) for k, v in options.items()},
+                members={mid: label(mid, tid) for mid, tid in options["member"].items()})
+
+
+def report(db, query, *, live=False):
     with snapshot(db, page=True, display=True) as conn, localcontext() as ctx:
         ctx.prec = 72
         query = query.display(conn)
         data = totals(conn, query)
+        if live:
+            data["running"] = _running_summary(conn, query)
         if query.scope.admin and query.settlement:
             data["settlement"] = {k: v for k, v in query.settlement[1].items() if k not in ("extended", "replay")}
         data.update(start=query.start, end=query.end, as_of=query.today, budget=query.discounts,
@@ -883,7 +1006,7 @@ def _pending_page(conn, query, offset, size, reason, order_id):
 
 
 def details(db, query, page, size, unpriced, missing_usage=False, pending=False,
-            unposted_reason=None, order_id=None, review_only=False):
+            unposted_reason=None, order_id=None, review_only=False, *, live=False):
     """Page by order, never split a retry across pages."""
     with snapshot(db, page=True, display=True) as conn, localcontext() as ctx:
         ctx.prec = 72
@@ -894,6 +1017,15 @@ def details(db, query, page, size, unpriced, missing_usage=False, pending=False,
             query.review.detail = True
         rows = []
         hidden = local_projects.hidden_order_ids(conn, query.visibility)
+        extra = {}
+        if live and page == 1 and not (pending or missing_usage or unpriced or review_only or order_id):
+            running = []
+            for lines in _running_orders(conn, query):
+                if query.start <= lines[0]["day"] <= query.end:
+                    _redact(lines, hidden)
+                    running.extend(lines)
+            if running:
+                extra["running"] = running
         skip = (page - 1) * size
         if pending and not unpriced and not missing_usage and not (order_id and hidden):
             stream = _pending_page(conn, query, skip, size, unposted_reason, order_id)
@@ -919,7 +1051,7 @@ def details(db, query, page, size, unpriced, missing_usage=False, pending=False,
                     skip -= 1
                     continue
                 if len(rows) == size:
-                    return public(dict(page=page, more=True, orders=_mark_deleted(conn, rows)))
+                    return public(dict(page=page, more=True, orders=_mark_deleted(conn, rows), **extra))
                 total = {}
                 for row in items:
                     add(total, row)
@@ -929,7 +1061,7 @@ def details(db, query, page, size, unpriced, missing_usage=False, pending=False,
                     _redact(filtered, hidden)
                 rows.append(dict(task_id=items[0]["task_id"], total=total, partial=bool(total["partial_orders"]),
                                  lines=filtered if pending else items))
-        return public(dict(page=page, more=False, orders=_mark_deleted(conn, rows)))
+        return public(dict(page=page, more=False, orders=_mark_deleted(conn, rows), **extra))
 
 
 def _financial_rows(items):
@@ -941,6 +1073,8 @@ def _financial_rows(items):
         for i, part in enumerate(parts):
             item = {k: row[k] for k in ("day", "task_id", "project", "member", "model", "channel")}
             item.update(part, partial=row.get("partial", False))
+            if row.get("own_source"):
+                item["own_source"] = True
             for field in ("orders", "posted_orders", "unposted_orders", "no_charge_orders", "partial_orders"):
                 item[field] = row[field] if i == owner else 0
             if "caller" in row:
@@ -1132,7 +1266,9 @@ def _csv_rows(conn, query, kind, by, en, unposted_reason=None, order_id=None):
                 status = text("同步中", "Syncing") if row.get("settlement_pending") else text("已入账", "Posted")
             who = member(row["member"], row["task_id"])
             yield [row["day"], row["task_id"], name("project", row["project"]), who["name"], who["email"],
-                   name("model", row["model"]), name("channel", row["channel"]), *numbers(row),
+                   name("model", row["model"]), name("channel", row["channel"]) + (
+                       " · " + text("自己的订阅，不扣额度", "Your subscription, no quota used")
+                       if row.get("own_source") else ""), *numbers(row),
                    *([] if query.mirror else [" / ".join(stamps), " / ".join(rates)]), status, *requests(row),
                    *([name("caller", row["caller"])] if query.scope.admin else [])]
 

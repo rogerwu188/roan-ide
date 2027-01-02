@@ -129,6 +129,7 @@ async function isBareGitRepoDir(dirPath: string, names: readonly string[]): Prom
 export type DirectoryTreeSnapshot = {
   digest: string
   hasBareGitRepo: boolean
+  hasWorktree: boolean
 }
 
 /**
@@ -141,6 +142,7 @@ export async function snapshotDirectoryTree(
   try {
     const hash = createHash('sha256')
     let hasBareGitRepo = false
+    let hasWorktree = false
     const walk = async (current: string, relPrefix: string, isRoot: boolean): Promise<boolean> => {
       const info = await lstat(current, { bigint: true })
       if (isRoot && !info.isDirectory()) {
@@ -156,6 +158,10 @@ export async function snapshotDirectoryTree(
         return true
       }
       const names = (await readdir(current)).toSorted()
+      if (names.some((name) => name.toLowerCase() === '.git')) {
+        hasWorktree = true
+        return true
+      }
       if (!hasBareGitRepo && (await isBareGitRepoDir(current, names))) {
         hasBareGitRepo = true
       }
@@ -168,10 +174,46 @@ export async function snapshotDirectoryTree(
       return true
     }
     return (await walk(hostDirPath, '', true))
-      ? { digest: hash.digest('hex'), hasBareGitRepo }
+      ? { digest: hash.digest('hex'), hasBareGitRepo, hasWorktree }
       : null
   } catch {
     return null
+  }
+}
+
+async function inspectEntry(file: string) {
+  try {
+    return await lstat(file)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return null
+    }
+    throw error
+  }
+}
+
+// Check every component without following links, including links back inside the workspace.
+export async function assertRewindParents(root: string, target: string): Promise<void> {
+  const relative = path.relative(root, target)
+  if (!relative || !isHostPathContainedIn(root, target)) {
+    throw new Error(`Path escapes workspace root: ${target}`)
+  }
+  let current = root
+  for (const part of relative.split(path.sep).slice(0, -1)) {
+    current = path.join(current, part)
+    const info = await inspectEntry(current)
+    if (!info) {
+      return
+    }
+    if (info.isSymbolicLink()) {
+      throw new Error(`Cannot rewind through a symbolic link: ${current}`)
+    }
+    if (!info.isDirectory()) {
+      return
+    }
+    if (await inspectEntry(path.join(current, '.git'))) {
+      throw new Error(`Cannot rewind inside a nested Git repository: ${current}`)
+    }
   }
 }
 

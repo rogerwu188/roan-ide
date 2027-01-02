@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { downloadBytes, DownloadUnavailable } from './roan-range-download'
 import { translateMain } from '../i18n/main-translate'
 import { MAX_CHAT_ATTACHMENT_BYTES } from '../../shared/roan/chat-limits'
 import { repositoryId } from '../../shared/roan/task-repository'
@@ -22,7 +22,6 @@ import {
   createWorkspaceBundle
 } from './workspace-transfer'
 
-const DOWNLOAD_TIMEOUT_MS = 10 * 60_000
 const MAX_RESULT_BYTES = 2 * 1024 * 1024 * 1024
 
 type Credential = { baseUrl: string; key: string }
@@ -128,12 +127,16 @@ export async function prepareWorkspace(
   if (!who.ok) {
     return who
   }
-  const limit = await snapshotLimit(who.cred, input.project)
-  if (!limit.ok) {
-    return limit
-  }
+  let maxBytes = MAX_CHAT_ATTACHMENT_BYTES
   try {
-    const info = await readRepoInfo(input.worktreePath)
+    const [limit, info] = await Promise.all([
+      snapshotLimit(who.cred, input.project),
+      readRepoInfo(input.worktreePath)
+    ])
+    if (!limit.ok) {
+      return limit
+    }
+    maxBytes = limit.maxBytes
     const remote = info.remoteUrl || info.repo || ''
     // Commits may be left out only when the site can fetch them from the same repository.
     const shared =
@@ -167,7 +170,7 @@ export async function prepareWorkspace(
       }
     }
   } catch (error) {
-    return transferFailure(error, limit.maxBytes)
+    return transferFailure(error, maxBytes)
   }
 }
 
@@ -181,28 +184,20 @@ async function download(
     if (!result.downloadPath.startsWith('/v1/') || url.origin !== new URL(cred.baseUrl).origin) {
       return null
     }
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${cred.key}` },
-      redirect: 'error',
-      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)
-    })
-    if (!res.ok || !res.body) {
-      await res.body?.cancel()
-      return res.status === 404 || res.status === 410 ? 'gone' : null
+    if (!/^[a-f0-9]{64}$/.test(result.sha256)) {
+      return null
     }
-    const chunks: Uint8Array[] = []
-    let total = 0
-    for await (const chunk of res.body) {
-      total += chunk.byteLength
-      if (total > (result.size ?? MAX_RESULT_BYTES)) {
-        return null
-      }
-      chunks.push(chunk)
-    }
-    const bytes = Buffer.concat(chunks)
-    return createHash('sha256').update(bytes).digest('hex') === result.sha256 ? bytes : null
-  } catch {
-    return null
+    return await downloadBytes(
+      {
+        url: url.href,
+        size: result.size,
+        sha256: result.sha256,
+        authorization: `Bearer ${cred.key}`
+      },
+      MAX_RESULT_BYTES
+    )
+  } catch (error) {
+    return error instanceof DownloadUnavailable && [404, 410].includes(error.status) ? 'gone' : null
   }
 }
 

@@ -103,6 +103,11 @@ export const roanApi: RoanApi = {
   repoInfo: (cwd: string): Promise<RoanRepoInfo> => ipcRenderer.invoke('roan:repoInfo', cwd),
   submitTask: (input: RoanSubmitInput): Promise<RoanSubmitResult> =>
     ipcRenderer.invoke('roan:submitTask', input),
+  onTransferProgress(listener) {
+    const receive = (_event: unknown, update: Parameters<typeof listener>[0]) => listener(update)
+    ipcRenderer.on('roan:transferProgress', receive)
+    return () => ipcRenderer.removeListener('roan:transferProgress', receive)
+  },
   checkWorkspace: (input) => ipcRenderer.invoke('roan:checkWorkspace', input),
   prepareWorkspace: (input) => ipcRenderer.invoke('roan:prepareWorkspace', input),
   applyWorkspace: (input) => ipcRenderer.invoke('roan:applyWorkspace', input),
@@ -113,6 +118,8 @@ export const roanApi: RoanApi = {
   copyChatInput: (input) => ipcRenderer.invoke('roan:copyChatInput', input),
   removeChatAttachment: (input: RoanChatAttachmentRemoveInput): Promise<RoanChatResult> =>
     ipcRenderer.invoke('roan:removeChatAttachment', input),
+  pendingChatDownloads: (scope) => ipcRenderer.invoke('roan:pendingChatDownloads', scope),
+  cancelChatDownload: (input) => ipcRenderer.invoke('roan:cancelChatDownload', input),
   saveChatOutput: (input: RoanChatOutputSaveInput) =>
     ipcRenderer.invoke('roan:saveChatOutput', input, 'downloads'),
   previewChatOutput: (input) => ipcRenderer.invoke('roan:previewChatOutput', input),

@@ -12,7 +12,12 @@ import {
   getEditorViewLanguage,
   getMarkdownViewModes
 } from '../../view-mode/markdown-preview-controls'
-import type { FileWriteResult } from '../../../../../../shared/file-write/file-write-disk-precondition'
+import { readRuntimeFileContent } from '@/runtime/files/reads/runtime-file-read-client'
+import { getDiskBaselineSignature } from '../../../../../../shared/file-write/disk-baseline-signature'
+import {
+  isConfirmedFileNotFoundError,
+  type FileWriteResult
+} from '../../../../../../shared/file-write/file-write-disk-precondition'
 import type { LocalFileAccess } from '../../../../../../shared/file-access/local-file-access'
 import type { RuntimeFileOperationArgs } from '@/runtime/files/runtime-file-client-types'
 import { writeRuntimeFile } from '@/runtime/files/mutations/runtime-file-mutation-client'
@@ -179,23 +184,74 @@ export function editorSaveGrant(
   })()
 }
 
-export function writeEditorSave(
+export async function writeEditorSave(
   context: RuntimeFileOperationArgs,
   filePath: string,
   content: string,
   access: LocalFileAccess | undefined,
   write: EditorSaveWrite,
   beforeSend?: () => void,
-  grant?: EditorSaveGrant | Promise<EditorSaveGrant>
+  grant?: EditorSaveGrant | Promise<EditorSaveGrant>,
+  confirmOverwriteConversion?: () => Promise<boolean>
 ): Promise<FileWriteResult> {
-  const precondition =
-    write.kind === 'guarded'
-      ? {
-          expectedSignature: write.signature,
-          allowMissing: write.allowMissing,
-          ...(write.requireLosslessUtf8 ? { requireLosslessUtf8: true } : {})
-        }
-      : undefined
+  if (write.kind === 'explicit-overwrite') {
+    const resolved = await grant
+    beforeSend?.()
+    const current = await readRuntimeFileContent({
+      target: context.target,
+      filePath,
+      access,
+      worktreeId: context.worktreeId ?? undefined,
+      relativePath: resolved
+        ? filePath
+        : (getRelativePathInsideWorktree(context.worktreePath, filePath) ?? undefined),
+      expectedEnvironmentPairingRevision:
+        resolved?.expectedEnvironmentPairingRevision ?? context.expectedEnvironmentPairingRevision,
+      terminalArtifactGrantId: resolved?.grantId,
+      connectionId: context.connectionId,
+      expectedExternalSshTargetId: context.expectedExternalSshTargetId,
+      notebookLimit: true
+    }).catch((error: unknown) => {
+      if (isConfirmedFileNotFoundError(error)) {
+        return null
+      }
+      throw error
+    })
+    if (current?.isBinary || current?.readOnly) {
+      return { ok: false, diskConflict: 'changed' }
+    }
+    // A new disk copy may be valid even though this draft contains replacement characters.
+    const needsConversion = content.includes('\uFFFD')
+    if (needsConversion && !(await confirmOverwriteConversion?.())) {
+      return { ok: false, diskConflict: 'not-utf8' }
+    }
+    const guarded = {
+      kind: 'guarded' as const,
+      signature: getDiskBaselineSignature(current?.content ?? ''),
+      allowMissing: current === null,
+      requireLosslessUtf8: !needsConversion
+    }
+    const send = () => {
+      beforeSend?.()
+      return writeEditorSave(context, filePath, content, access, guarded, beforeSend, resolved)
+    }
+    const result = await send()
+    if (
+      !result.ok &&
+      result.diskConflict === 'not-utf8' &&
+      !needsConversion &&
+      (await confirmOverwriteConversion?.())
+    ) {
+      guarded.requireLosslessUtf8 = false
+      return send()
+    }
+    return result
+  }
+  const precondition = {
+    expectedSignature: write.signature,
+    allowMissing: write.allowMissing,
+    ...(write.requireLosslessUtf8 ? { requireLosslessUtf8: true } : {})
+  }
   if (grant) {
     // Why: a granted host file must never fall through to a write of this computer's same path.
     if (context.target.kind !== 'environment' || !context.worktreeId) {

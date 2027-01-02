@@ -220,7 +220,12 @@ def test_non_admin_has_no_invite(runtime, browser, monkeypatch, role):
     headers = login(s, c, role, ["default"])
     page, errors = _open(browser, c, headers, [], [])
     page.wait_for_load_state("networkidle")
-    expect(page.locator("#navMembers")).to_be_hidden()
+    # Both stored roles have a member session. The site-wide invitation
+    # form is still restricted to administrators.
+    expect(page.locator("#navMembers")).to_be_visible()
+    expect(page.locator("#memberTeam")).to_be_visible()
+    expect(page.locator("#mAdd")).to_be_hidden()
+    expect(page.locator("#navMembers.locked")).to_have_count(0)
     expect(page.get_by_role("button", name="邀请成员", exact=True)).to_have_count(0)   # none visible / accessible
     assert c.post("/v1/invitations", headers=headers,
                   json={"email": "x@example.org", "role": "member", "invite": False}).status_code == 403

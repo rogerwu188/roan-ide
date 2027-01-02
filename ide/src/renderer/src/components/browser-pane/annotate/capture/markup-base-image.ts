@@ -45,7 +45,7 @@ async function captureFromWebview(webview: Electron.WebviewTag): Promise<MarkupB
     if (running) {
       return running.then(noop, noop).then(submitWhenFree)
     }
-    const pending = captureWebviewImage(webview)
+    const pending = captureWebviewImage(webview, () => abandoned)
     pendingWebviewCaptures.set(webview, pending)
     const release = (): void => {
       if (pendingWebviewCaptures.get(webview) === pending) {
@@ -64,28 +64,41 @@ async function captureFromWebview(webview: Electron.WebviewTag): Promise<MarkupB
   return result.value
 }
 
-async function captureWebviewImage(webview: Electron.WebviewTag): Promise<MarkupBaseImage> {
+async function captureWebviewImage(
+  webview: Electron.WebviewTag,
+  abandoned: () => boolean
+): Promise<MarkupBaseImage> {
   const native = await webview.capturePage()
-  if (native.isEmpty()) {
+  if (abandoned() || native.isEmpty()) {
     throw new Error('markup: webview capturePage returned an empty image')
   }
   const size = native.getSize()
   // Flatten transparent capturePage regions onto browser-white so the live guest cannot show through the frozen backdrop.
-  const image = await loadImage(native.toDataURL())
-  return { dataUrl: flattenToOpaquePng(image, size.width, size.height), ...size }
+  return flattenCapturedPage({ dataUrl: native.toDataURL(), ...size }, abandoned)
 }
 
 /** A page image main captured right after removing the picker, flattened like a webview capture. */
-export async function flattenCapturedPage(capture: {
-  dataUrl: string
-  width: number
-  height: number
-}): Promise<MarkupBaseImage> {
+export async function flattenCapturedPage(
+  capture: {
+    dataUrl: string
+    width: number
+    height: number
+  },
+  abandoned?: () => boolean
+): Promise<MarkupBaseImage> {
   const image = await loadImage(capture.dataUrl)
-  return {
-    dataUrl: flattenToOpaquePng(image, capture.width, capture.height),
-    width: capture.width,
-    height: capture.height
+  try {
+    if (abandoned?.()) {
+      throw new Error('markup: capture stalled')
+    }
+    return {
+      dataUrl: flattenToOpaquePng(image, capture.width, capture.height),
+      width: capture.width,
+      height: capture.height
+    }
+  } finally {
+    image.onload = image.onerror = null
+    image.removeAttribute('src')
   }
 }
 

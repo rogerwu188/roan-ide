@@ -1,3 +1,4 @@
+import { selectExecutionHostDisplayLabel } from '@/runtime/hosts/display/execution-host-display-label'
 import { toast } from 'sonner'
 import { useAppStore } from '@/store/index'
 import type { ClosedUnsavedFile } from '@/store/slices/worktrees/teardown/removed-workspace-unsaved-files'
@@ -32,6 +33,7 @@ export async function reopenClosedUnsavedFiles(
   { asDirtyDrafts = false }: { asDirtyDrafts?: boolean } = {}
 ): Promise<ClosedUnsavedFile[]> {
   const failed: ClosedUnsavedFile[] = []
+  const destinations = new Map<string, string[]>()
   for (const file of closed) {
     try {
       const state = useAppStore.getState()
@@ -60,6 +62,7 @@ export async function reopenClosedUnsavedFiles(
         { worktreeId, operationProvenance },
         worktree.path
       )
+      const host = selectExecutionHostDisplayLabel(state, ownerHostId ?? activeHostId ?? 'local')
       const fileInfo = await createUntitledMarkdownFile(
         worktree.path,
         worktreeId,
@@ -98,6 +101,9 @@ export async function reopenClosedUnsavedFiles(
         store.setEditorDraft(fileId, file.content)
         store.markFileDirty(fileId, true)
       }
+      const names = destinations.get(host) ?? []
+      names.push(fileInfo.relativePath)
+      destinations.set(host, names)
     } catch (error) {
       failed.push(file)
       console.warn('[editor] could not reopen closed unsaved file', {
@@ -105,6 +111,18 @@ export async function reopenClosedUnsavedFiles(
         error
       })
     }
+  }
+  for (const [host, names] of destinations) {
+    toast.success(
+      translate(
+        'components.workspace.delete.unsavedEdits.recoveredOn',
+        'Drafts recovered on {{host}}',
+        { host }
+      ),
+      {
+        description: names.slice(0, 3).join(', ') + (names.length > 3 ? ' …' : '')
+      }
+    )
   }
   if (failed.length > 0 && !asDirtyDrafts) {
     toast.error(

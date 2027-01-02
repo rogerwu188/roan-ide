@@ -1,8 +1,28 @@
+import { ellipsizeCodeUnits } from '../../../../shared/text/surrogate-safe-text-slice'
 import type { WebContents } from 'electron'
 import type { BrowserNetworkEntry } from '../../../../shared/browser/runtime/runtime-browser-contracts'
 import type { CdpTabState } from '../commands/cdp-tab-state'
 
 const CAPTURE_LOG_LIMIT = 1000
+const MAX_CONSOLE_CHARS = 64 * 1024
+
+// Limit before joining, and copy the prefix so a retained slice cannot pin a huge page string.
+function boundedConsoleText(args: { value?: unknown; description?: string }[]): string {
+  let text = ''
+  for (const [index, arg] of args.entries()) {
+    const value = String(arg.value ?? arg.description ?? '')
+    if (index) text += ' '
+    if (text.length + value.length > MAX_CONSOLE_CHARS) {
+      const head = ellipsizeCodeUnits(
+        text + value.slice(0, MAX_CONSOLE_CHARS - text.length + 1),
+        MAX_CONSOLE_CHARS
+      )
+      return Buffer.from(head, 'utf16le').toString('utf16le')
+    }
+    text += value
+  }
+  return text
+}
 
 export function createCdpDebuggerMessageListener(
   guest: WebContents,
@@ -58,12 +78,15 @@ export function createCdpDebuggerMessageListener(
             }
           | undefined
         if (p) {
-          const text = (p.args ?? []).map((a) => a.value ?? a.description ?? '').join(' ')
+          const text = boundedConsoleText(p.args ?? [])
           state.consoleLog.push({
             level: p.type ?? 'log',
             text,
             timestamp: p.timestamp ?? Date.now(),
-            url: p.stackTrace?.callFrames?.[0]?.url,
+            url:
+              p.stackTrace?.callFrames?.[0]?.url === undefined
+                ? undefined
+                : boundedConsoleText([{ value: p.stackTrace.callFrames[0].url }]),
             line: p.stackTrace?.callFrames?.[0]?.lineNumber
           })
           if (state.consoleLog.length > CAPTURE_LOG_LIMIT) {

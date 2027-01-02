@@ -5,9 +5,11 @@ import { cn } from '@/lib/class-names'
 import { roanUi } from '@/components/roan/roan-ui-state'
 import {
   initRoanAuth,
+  roanIdentity,
   roanIdentityLabel,
   roanAuthIsConnected,
-  useRoanAuth
+  useRoanAuth,
+  type RoanIdentity
 } from '@/components/roan/roan-auth-state'
 
 export function RoanStatusSegment(): React.JSX.Element | null {
@@ -67,7 +69,29 @@ export function RoanStatusSegment(): React.JSX.Element | null {
           )}
         />
       )}
-      <span className="truncate">{label}</span>
+      {connected && status && !needsLogin ? (
+        <IdentityLine {...roanIdentity(status, t)} />
+      ) : (
+        <span className="truncate">{label}</span>
+      )}
     </button>
+  )
+}
+
+// One clipped line. The email gives way first, down to its basis. Then the site, and after it the
+// role, wrap out of view.
+function IdentityLine({ name, email, role, site }: RoanIdentity): React.JSX.Element {
+  return (
+    <span className="flex h-5 min-w-0 flex-wrap content-start overflow-hidden leading-5 whitespace-pre">
+      <span className="max-w-48 min-w-0 truncate">{name}</span>
+      <span
+        data-identity-email=""
+        className="max-w-max min-w-0 flex-[1_1_5rem] overflow-hidden text-ellipsis"
+      >
+        {` · ${email}`}
+      </span>
+      {role && <span>{` · ${role}`}</span>}
+      <span data-identity-site="">{` · ${site}`}</span>
+    </span>
   )
 }

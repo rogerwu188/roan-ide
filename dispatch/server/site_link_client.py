@@ -6,6 +6,7 @@ import logging
 import os
 import secrets
 import tempfile
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -55,15 +56,59 @@ def identity(data, primary):
 
 
 def local_site(primary):
+    if config.standalone():
+        return None
     try:
         return identity(installation(), primary)
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
+def local_identity():
+    """Local storage and branding need an owner, never a billing registration."""
+    data = json.loads((config.ENV_FILE.parent / "local.json").read_text())
+    site = sites.Site(data["site"], data["hostname"], data["instance"])
+    if (not site.name.startswith("local-") or not sites.NAME.fullmatch(site.name)
+            or "self-" + site.name != config.get("AGENT_RUNTIME_PROJECT")
+            or site.hostname != config.get("AGENT_RUNTIME_PUBLIC_HOST") or not site_spec.ID.fullmatch(site.instance)):
+        raise ValueError("invalid local installation")
+    return site
+
+
+_connect_lock = threading.Lock()
+
+
+def connect(primary, code):
+    """Reuse installer activation. Switch on the next boot, retaining the local project and its members."""
+    from deploy.selfhost import onboarding
+    with _connect_lock:
+        env = config.ENV_FILE
+        directory = env.parent
+        if (not config.standalone() or mirror_storage.moved_site() or not code or code.startswith("move_")
+                or config.parse_env_file(env).get("AGENT_RUNTIME_STANDALONE") != "1"):
+            raise ValueError("not a local installation")
+        site = local_identity()
+        local = directory / "local.json"
+        info = onboarding.read(local)
+        main = info.get("main") or endpoint(primary)
+        try:
+            data = onboarding.activate(main, site.hostname, code, directory=directory)
+        except onboarding.Problem:
+            raise ValueError("activation failed") from None
+        identity(data, primary)
+        # A restore must never turn a connected site back into a local installation.
+        onboarding.write(local, dict(info, connected=True, main=main))
+        lines = [s for s in env.read_text().splitlines() if not s.startswith("AGENT_RUNTIME_STANDALONE=")]
+        lines.extend(f"AGENT_RUNTIME_{k}={v}" for k, v in onboarding.link_settings(directory, main).items())
+        onboarding.write(env, "\n".join(lines) + "\n")
+        return data
+
+
 def activate(primary, code, hostname, version):
     if not config.self_managed() or mirror_storage.moved_site() or hostname != config.get("AGENT_RUNTIME_PUBLIC_HOST"):
         raise ValueError("check site mode and hostname")
+    if config.standalone():
+        return connect(primary, code)
     if config.get("AGENT_RUNTIME_SITE_LINK_FILE"):
         # A second key would retire the installer's key, which installation() keeps reading.
         raise ValueError("use the installer to activate this site")

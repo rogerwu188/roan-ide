@@ -49,6 +49,32 @@ afterEach(async () => {
 })
 
 describe('applyCommit against the real Git binary', () => {
+  it.each(['revert', 'cherry-pick'] as const)(
+    'refuses %s at a shallow boundary before changing any files',
+    async (operation) => {
+      await commitFile('kept.txt', 'keep\n', 'base')
+      const tip = await commitFile('new.txt', 'new\n', 'boundary')
+      await writeFile(join(repoPath, '.git', 'shallow'), `${tip}\n`)
+      expect(await git(['show', '-s', '--format=%P', '--no-show-signature', tip])).toBe('')
+      const result = await applyCommit(repoPath, operation, tip)
+      expect(result).toMatchObject({
+        outcome: 'refused',
+        message: expect.stringMatching(/shallow/)
+      })
+      expect(await git(['rev-parse', 'HEAD'])).toBe(tip)
+      expect(await git(['status', '--porcelain'])).toBe('')
+      expect(await readFile(join(repoPath, 'kept.txt'), 'utf8')).toBe('keep\n')
+    }
+  )
+
+  it('allows a root revert even when a line in its message looks like a parent header', async () => {
+    const root = await commitFile('first.txt', 'original\n', `first\n\nparent ${'a'.repeat(40)}`)
+    await commitFile('second.txt', 'kept\n', 'second')
+    const result = await applyCommit(repoPath, 'revert', root)
+    expect(result.outcome).toBe('landed')
+    expect(await git(['ls-files'])).toBe('second.txt')
+  })
+
   it('reverts a signed commit while log.showSignature is on', async () => {
     const base = await commitFile('one.txt', 'one\n', 'one')
     const signed = await commitFile('two.txt', 'two\n', 'two')

@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import { installBestEffortSocketTypeOfService } from '../network/best-effort-socket-type-of-service'
+import { installFetchDispatcher } from '../network/fetch-dispatcher'
 import { guardExternalOpensInE2E } from './testing/e2e-external-open-guard'
 import { quitProcess } from './quit/process-quit-request'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -74,6 +75,7 @@ export function configureElectronNetworkCompatibility(
   options: NetworkCompatibilityOptions = {}
 ): void {
   installBestEffortSocketTypeOfService()
+  installFetchDispatcher()
   declineBackgroundClientCertificates(app)
   if (!shouldDisableHttp2ForElectronNetworking(options)) {
     return

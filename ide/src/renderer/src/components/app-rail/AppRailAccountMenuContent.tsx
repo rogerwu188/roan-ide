@@ -1,5 +1,5 @@
 import { RoanLanguagePicker } from '../roan/RoanLanguagePicker'
-import type { MemberQuota } from '../../../../shared/roan/member-quota'
+import type { QuotaReading } from '../roan/member-quota'
 import { AccountQuotaItem } from '../roan/MemberQuotaDetails'
 import { useTranslate } from '@/i18n/use-translate'
 import React from 'react'
@@ -24,7 +24,7 @@ import { refocusTriggerIfFocusLost } from './app-rail-menu-focus'
 import type { AppRailAccount } from './AppRailAccountMenu'
 
 export type AppRailAccountMenuContentProps = {
-  quota?: MemberQuota | null
+  quota?: QuotaReading | null
   quotaOwner?: string
   connected: boolean
   serverLabel: string
@@ -100,7 +100,9 @@ export function AppRailAccountMenuContent({
               </div>
             </div>
           </div>
-          {quota && <AccountQuotaItem key={quotaOwner} quota={quota} />}
+          {quota && quotaOwner && (
+            <AccountQuotaItem key={quotaOwner} quota={quota} owner={quotaOwner} />
+          )}
           <DropdownMenuSeparator />
           <RoanAccountChoices />
           <DropdownMenuItem data-testid="roan-account-add" onSelect={() => roanUi.openLogin()}>

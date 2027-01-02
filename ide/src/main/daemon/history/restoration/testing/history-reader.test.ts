@@ -237,7 +237,10 @@ describe('HistoryReader', () => {
       const fullLog = Buffer.concat([
         encodeLogHeader(1),
         encodeLogBatch(1, [{ kind: 'output', data: 'complete prefix\r\n' }]),
-        encodeLogBatch(2, [{ kind: 'output', data: 'unique torn tail\r\n' }])
+        encodeLogBatch(2, [
+          { kind: 'output', data: 'finished part of batch\r\n' },
+          { kind: 'output', data: 'unique torn tail\r\n' }
+        ])
       ])
       writeFileSync(
         join(dir, getHistorySessionDirName(sessionId), 'output.log'),
@@ -248,6 +251,8 @@ describe('HistoryReader', () => {
 
       expect(detection.status).toBe('restored')
       if (detection.status === 'restored') {
+        expect(detection.restoreInfo.pendingOutputSeq).toBe(-1)
+        expect(detection.restoreInfo.snapshotAnsi).toContain('finished part of batch')
         expect(detection.restoreInfo.snapshotAnsi).toContain('complete prefix')
         expect(detection.restoreInfo.snapshotAnsi).not.toContain('unique torn tail')
         expect(detection.hasUnreadableRecovery).toBe(true)

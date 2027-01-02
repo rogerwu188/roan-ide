@@ -119,3 +119,16 @@ it('leaves bare file:// in prose alone and does not cross newlines in quoted fil
   expect(multiline).toContain('keep this line')
   expect(multiline).not.toContain('alice')
 })
+
+it('masks additional provider keys and passwords after an empty label', () => {
+  const examples = [
+    'glpat-' + 'aBcDeF01234567890123',
+    'ASIA' + '1234567890123456',
+    'lin_api_' + 'Ab12'.repeat(10),
+    'xai-' + 'Ab12'.repeat(20)
+  ]
+  for (const key of examples) {
+    expect(sanitizeCrashReportString(key)).not.toContain(key)
+  }
+  expect(redactSecretLike('token= password=synthetic')).not.toContain('synthetic')
+})

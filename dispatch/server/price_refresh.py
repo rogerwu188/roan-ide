@@ -5,6 +5,7 @@ import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
+from common import config
 from server import background, token_usage, usage_costs, usage_maintenance, usage_owners
 
 # First try at startup/midnight. Only unobserved sources are fetched on retries.
@@ -22,7 +23,7 @@ def catalog(conn, day):
 
 def refresh_once(conn, day, stop=None):
     prices = usage_costs.official_prices
-    if prices is None:
+    if prices is None or config.standalone():
         return
     prices.init_prices(conn)
     # The legacy single-source provider has no cancellable batch.
@@ -415,7 +416,7 @@ def _run(path, stop):
         today = datetime.now(timezone.utc).date()
         try:
             with usage_maintenance.connection(path) as conn:
-                prices = usage_costs.official_prices
+                prices = None if config.standalone() else usage_costs.official_prices
                 retry = refresh_once(conn, today.isoformat(), stop)
                 if stop.is_set():
                     return

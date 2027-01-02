@@ -120,7 +120,7 @@ test('wrong Windows publisher never offers the rejected installer', async () => 
   const { state, opened, openOfficialInstaller } = fixture('win32', 'x64')
   state.status = { state: 'error', message: 'not signed by the application owner' }
   await openOfficialInstaller()
-  assert.deepEqual(opened, ['https://github.com/rogerwu188/roan-ide/releases'])
+  assert.deepEqual(opened, ['https://github.com/rogerwu188/roan-os/releases'])
 })
 
 test('manual offers block mandatory, automatic and direct ZIP download attempts', () => {

@@ -15,11 +15,12 @@ import time
 import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bootstrap
 from support import (BACKUPS, BASE, CLI, CURRENT, ETC, LANGS, OPT, ROOT, SITE, UNITS, USER,
-                     Problem, read, tr, version, write)
+                     Problem, installation, read, tr, version, write)
 import archives
 import units
 from common import deployment
@@ -165,7 +166,7 @@ def setup(args, cfg):
     with account():
         installed = (SITE / "server.env").exists()
         if installed:
-            domain = read(SITE / "activation.json")["hostname"]
+            domain = installation(SITE)["hostname"]
     if installed:
         systemctl("start", "roan-site", "roan-https")
         healthy()
@@ -211,7 +212,7 @@ def install(args):
         setup(args, cfg)
         return
     cfg = dict(lang=args.lang or "zh", days=args.days or 14, key=args.key,
-               source=bootstrap.origin(args.source), main=bootstrap.origin(args.main))
+               source=bootstrap.origin(args.source), main=bootstrap.origin(args.main) if args.main else "")
     if SETTINGS.exists():
         cfg = read(SETTINGS)
         if cfg["key"] != args.key:
@@ -241,6 +242,18 @@ def install(args):
 
 
 def upgrade(cfg, check=False, requested=False):
+    # A timer can fire even before setup is complete. Only a registered site
+    # may contact the package server automatically.
+    with account():
+        registered = (SITE / "activation.json").is_file()
+    if not registered:
+        if check or requested:
+            return
+        host = urlsplit(cfg["source"]).hostname
+        domain = deployment.SITE_DOMAIN
+        if (host in (deployment.PRIMARY_HOST, urlsplit(deployment.S3_ENDPOINT).hostname)
+                or domain and (host == domain or host.endswith("." + domain))):
+            raise Problem("local_source")
     approved = read(STATUS).get("latest") if requested else ""
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
@@ -293,6 +306,17 @@ def configure(args, cfg):
         cfg["days"] = args.days
     if args.source:
         cfg["source"] = bootstrap.origin(args.source)
+    if args.main:
+        address = bootstrap.origin(args.main)
+        with account():
+            local = SITE / "local.json"
+            if not local.is_file() or (SITE / "activation.json").exists():
+                raise Problem("invalid")
+            info = read(local)
+            if info["hostname"] == urlsplit(address).hostname:
+                raise Problem("invalid")
+            write(local, dict(info, main=address))
+        cfg["main"] = address
     if args.s3:
         s3 = read(args.s3)
         if set(s3) != {"endpoint", "bucket", "region", "access", "secret"} or not all(s3.values()):
@@ -373,12 +397,13 @@ def parse(argv):
     initial = sub.add_parser("install", allow_abbrev=False)
     initial.add_argument("--key", required=True)
     primary = deployment.PRIMARY_HOST
-    initial.add_argument("--main", default="https://" + primary if primary else None, required=not primary)
+    initial.add_argument("--main", default="https://" + primary if primary else "")
     for name in ("domain", "admin", "mail-from", "code", "smtp-host", "smtp-port", "smtp-user", "smtp-password"):
         initial.add_argument("--" + name, default="")
     initial.add_argument("--code-file", type=Path)
     initial.add_argument("--smtp-password-file", type=Path)
     change = sub.add_parser("configure")
+    change.add_argument("--main")
     group = change.add_mutually_exclusive_group()
     group.add_argument("--s3", type=Path)
     group.add_argument("--no-s3", action="store_true")

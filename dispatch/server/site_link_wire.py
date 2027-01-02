@@ -157,7 +157,9 @@ def validate(m, *, hosted=False):
             check(public_model(row["model"]))
     elif op == "site_brand_save":
         check(m.get("by") == "mirror")
-        if "brand" in m:
+        if "mirror_sales" in m:
+            check(hosted and set(m) == {"op", "by", "mirror_sales"} and m["mirror_sales"] in ("all", "admin", "off"))
+        elif "brand" in m:
             check(set(m) == {"op", "by", "brand"} and m["brand"] is None)
         else:
             check(set(m) == {"op", "by", "items", "seen"})

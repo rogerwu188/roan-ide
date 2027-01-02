@@ -1,3 +1,4 @@
+import { forcePushLeaseArgs } from './git-force-push-lease'
 import {
   MERGE_RECONCILIATION_PULL_ARGS,
   normalizeGitErrorMessage,
@@ -12,7 +13,7 @@ import {
   resolveEffectiveGitUpstream
 } from '../../../shared/git/remotes/git-effective-upstream'
 import { resolveConfiguredGitPushTarget } from '../../../shared/git/remotes/git-push-target-resolution'
-import type { GitPushTarget } from '../../../shared/worktree/types'
+import type { GitPushLease, GitPushTarget } from '../../../shared/worktree/types'
 
 import {
   type GitRuntimeOptions,
@@ -56,7 +57,7 @@ export async function gitPush(
   worktreePath: string,
   _publish = false,
   pushTarget?: GitPushTarget,
-  options: { forceWithLease?: boolean } & GitRuntimeOptions = {}
+  options: { forceWithLease?: boolean; pushLease?: GitPushLease } & GitRuntimeOptions = {}
 ): Promise<void> {
   // Mid-am HEAD holds only part of the patch series; publishing it would push an incomplete branch.
   if ((await readOperationInProgress(worktreePath, options)) === 'git am') {
@@ -75,14 +76,11 @@ export async function gitPush(
     if (resolution.kind === 'rejected') {
       throw new Error(resolution.message)
     }
-    const forceWithLeaseArg = options.forceWithLease
-      ? resolution.kind === 'first-publish' && resolution.requireAbsentRemoteBranch
-        ? `--force-with-lease=refs/heads/${resolution.requireAbsentRemoteBranch}:`
-        : '--force-with-lease'
-      : null
     const args = [
       'push',
-      ...(forceWithLeaseArg ? [forceWithLeaseArg] : []),
+      ...(await forcePushLeaseArgs(resolution, options, (args) =>
+        gitExecFileAsync(args, gitOptionsForWorktree(worktreePath, options))
+      )),
       '--set-upstream',
       '--end-of-options',
       ...(resolution.kind === 'target'

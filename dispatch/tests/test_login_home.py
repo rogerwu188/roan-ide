@@ -37,25 +37,13 @@ def test_full_sites_share_one_layout(runtime, monkeypatch):
     assert 'src="/admin/img/terminals.webp"' in main and 'id="loginRelease"' in main
     monkeypatch.setenv("AGENT_RUNTIME_PUBLIC_HOST", "demo.example.org")
     mirror = login(site_brand.Brand(login="full"))
-    assert 'href="https://vendor.example.com/zh-CN/compute-centers"' in main
-    assert 'href="https://vendor.example.com/zh-CN/compute-centers"' in mirror
-    assert 'href="https://agents.roan.example.com/?plan=cloud"' in main
-    assert 'href="https://agents.roan.example.com/?plan=cloud&amp;from=demo"' in mirror
-    assert 'href="https://vendor.example.com/zh-CN/rentals/new"' in main
-    assert 'href="https://vendor.example.com/zh-CN/rentals/new"' in mirror
-    for html in (main, mirror):
-        assert "$79 / 月" in html and "$99 / 月" in html
-        assert "plan=metal" not in html and "plan=center" not in html
-    assert 'href="https://agents.roan.example.com/try?from=home-own"' in mirror
-    assert mirror.replace("&amp;from=demo", "").replace("https://agents.roan.example.com/try", "/try") == main
+    assert all('data-card="pool"' not in page for page in (main, mirror))
     custom = login(site_brand.Brand(name="青屿工作室", login="full"))
     assert 'src="/admin/img/terminals-plain.webp"' in custom
-    assert 'href="https://vendor.example.com/zh-CN/compute-centers"' in custom and "agents.roan.example.com" not in custom
-    assert 'href="https://vendor.example.com/zh-CN/rentals/new"' in custom and "购买" not in custom
     assert main.split('data-card="ide"')[1].split("<footer")[0] == custom.split('data-card="ide"')[1].split("<footer")[0]
     assert 'id="loginRelease"' in custom
-    assert "ROAN IDE 源码 · MIT · 源自 Orca" in custom and "GitHub 源代码" in custom
-    for text in ("调度中心源码公开 · 商用需授权", "worker", "3 Body Labs"):
+    assert "GitHub 开源 · MIT · 源自 Orca" in custom and "GitHub 源代码" in custom
+    for text in ("ROAN OS 按 AGPL-3.0 开源，另有商业授权。", "worker", "3 Body Labs"):
         assert text in main.split("<footer")[1] and text not in custom.split("<footer")[1]
 
 

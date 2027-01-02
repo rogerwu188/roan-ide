@@ -33,6 +33,16 @@ function throwSequencerFailure(error: unknown): never {
   )
 }
 
+// %P hides parents at a shallow boundary. Only a genuine root may use the empty tree.
+async function isRootCommit(
+  ref: string,
+  execution: ReturnType<typeof gitOptionsForWorktree>
+): Promise<boolean> {
+  const { stdout } = await gitExecFileAsync(['cat-file', 'commit', ref], execution)
+  const headers = stdout.split(/\r?\n\r?\n/, 1)[0] ?? ''
+  return /^tree (?:[0-9a-f]{40}|[0-9a-f]{64})$/m.test(headers) && !/^parent /m.test(headers)
+}
+
 async function commitActionDiffRefs(
   operationHead: string,
   execution: ReturnType<typeof gitOptionsForWorktree>
@@ -42,6 +52,9 @@ async function commitActionDiffRefs(
     execution
   )
   const parents = stdout.trim().split(/\s+/).filter(Boolean)
+  if (parents.length === 0 && !(await isRootCommit(operationHead, execution))) {
+    throw new Error('Missing commit history')
+  }
   if (parents.length > 1) {
     try {
       const gitDir = await resolveGitDir(execution.cwd, execution)
@@ -190,6 +203,13 @@ export async function applyCommit(
     )
     if (parents.trim().split(/\s+/).filter(Boolean).length > 1) {
       return { outcome: 'refused', message: `Can't ${operation} a merge commit from here` }
+    }
+    if (!parents.trim() && !(await isRootCommit(commitId, execution))) {
+      return {
+        outcome: 'refused',
+        message:
+          'The parent of this commit is hidden by a shallow clone. Fetch more history and try again.'
+      }
     }
     const readHead = async () =>
       gitExecFileAsync(['rev-parse', '--verify', '--quiet', 'HEAD'], execution)

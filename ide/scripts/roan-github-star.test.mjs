@@ -34,7 +34,7 @@ test('Open GitHub and both browser fallbacks only open the public project root',
     await handleRoanStarClick(source, 'web-fallback', assert.fail)
     await handleRoanStarClick(source, 'starring', assert.fail)
   }
-  assert.deepEqual(opened, Array(3).fill('https://github.com/rogerwu188/roan-ide'))
+  assert.deepEqual(opened, Array(3).fill('https://github.com/rogerwu188/roan-os'))
 })
 
 test('a rejected Star IPC goes to browser mode without claiming success or opening a page', async () => {
@@ -48,7 +48,7 @@ test('probe is GET only, failed PUT preserves the negative result, only success 
   const calls = []
   const completed = []
   const states = []
-  const endpoint = 'user/starred' + new URL('https://github.com/rogerwu188/roan-ide').pathname
+  const endpoint = 'user/starred' + new URL('https://github.com/rogerwu188/roan-os').pathname
   globalThis.fakeGh = async (args, { host }) => {
     calls.push([host, ...args])
     if (calls.length === 1) throw Error('HTTP 404')

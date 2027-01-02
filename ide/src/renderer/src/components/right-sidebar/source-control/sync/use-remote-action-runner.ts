@@ -1,7 +1,10 @@
 import { useCallback } from 'react'
 import { sourceControlConnectionId, useSourceControlScope } from '../panel/worktree-scope'
 import { isSyncPushStageError } from '@/lib/source-control/remote/source-control-remote-error'
-import { shouldForcePushWithLeaseForUpstream } from '../../../../../../shared/git/remotes/git-upstream-status'
+import {
+  displayedPushLease,
+  shouldForcePushWithLeaseForUpstream
+} from '../../../../../../shared/git/remotes/git-upstream-status'
 import {
   captureSourceControlRecoveryEntrySnapshot,
   type SourceControlActionError,
@@ -19,15 +22,8 @@ import type { SourceControlStatusRefresh } from './use-status-refresh'
 import { runWithFinally } from '@/lib/run-with-finally'
 import { useConfirmForcePush } from './use-confirm-force-push'
 
-export type SourceControlRemoteActionKind =
-  | 'push'
-  | 'force_push'
-  | 'pull'
-  | 'fast_forward'
-  | 'sync'
-  | 'fetch'
-  | 'publish'
-  | 'rebase'
+import type { SourceControlRemoteActionKind } from './remote-action-kind'
+export type { SourceControlRemoteActionKind } from './remote-action-kind'
 
 // Distinguish failures from supersession/no-ops so Create PR cannot treat supersession as destructive failure.
 export type RunRemoteActionResult =
@@ -106,14 +102,17 @@ export function useSourceControlRemoteActionRunner({
         return { status: 'skipped' }
       }
       // Asked before any sequence, error or busy change, so Cancel leaves the panel untouched.
-      const branch = target.worktreeId === activeWorktreeId ? branchName : undefined
+      const targetIsActiveWorktree = target.worktreeId === activeWorktreeId
+      const branch = targetIsActiveWorktree ? branchName : undefined
+      const pushLease = targetIsActiveWorktree
+        ? displayedPushLease(remoteStatusForActions ?? remoteStatus)
+        : undefined
       const confirmRequest = { ...target, runtimeTarget: target.target, branch }
       if (kind === 'force_push' && !(await confirmForcePush(confirmRequest))) {
         return { status: 'cancelled' }
       }
       const sequence = operationStore.getState().remoteActionSequence + 1
       operationStore.setState({ remoteActionSequence: sequence, remoteActionError: null })
-      const targetIsActiveWorktree = target.worktreeId === activeWorktreeId
       const recoveryEntrySnapshot = captureSourceControlRecoveryEntrySnapshot(
         targetIsActiveWorktree
           ? ([
@@ -155,7 +154,7 @@ export function useSourceControlRemoteActionRunner({
                 target.connectionId,
                 target.pushTarget,
                 {
-                  ...(kind === 'force_push' ? { forceWithLease: true } : {}),
+                  ...(kind === 'force_push' ? { forceWithLease: true, pushLease } : {}),
                   runtimeTarget: target.target
                 }
               )
@@ -267,6 +266,8 @@ export function useSourceControlRemoteActionRunner({
     [
       scope,
       confirmForcePush,
+      remoteStatusForActions,
+      remoteStatus,
       activeRepoTarget,
       activeWorktree?.pushTarget,
       activeWorktreeId,

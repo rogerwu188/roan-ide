@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copyright (c) 2026 3 Body Labs. PolyForm Noncommercial 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0
+# Copyright (c) 2026 3 Body Labs. AGPL-3.0-only. https://www.gnu.org/licenses/agpl-3.0.txt
 # Agent Runtime worker installer.
 #   Linux: user-level systemd unit   agent-runtime-worker-<name>.service
 #   macOS: user-level LaunchAgent    com.sampleproject.agent-runtime.worker.<name>   (NOT yet tested on a real Mac)

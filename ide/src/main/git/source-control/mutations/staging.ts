@@ -1,3 +1,5 @@
+import { isBehindLinkedFolder } from './tracked-restore-guard'
+import { findLeftoverConflictMarkers } from './leftover-conflict-markers'
 import {
   type GitRuntimeOptions,
   gitOptionsForWorktree
@@ -70,7 +72,7 @@ export function resolveConflict(
           (line) => line.startsWith('u ') && line.split(' ').slice(10).join(' ') === reportedPath
         )
       const entry = record ? await parseUnmergedEntry(worktreePath, record) : null
-      if (!entry) {
+      if (!record || !entry) {
         throw new Error(`${filePath} is no longer in conflict. Refresh to see its current state.`)
       }
       // The UI's own rule on the live conflict: a file missing from disk only offers keep_deletion.
@@ -79,14 +81,31 @@ export function resolveConflict(
           `${filePath} has changed since this list loaded. Refresh to see its current state.`
         )
       }
+      if (resolution === 'mark_resolved') {
+        const lines = await findLeftoverConflictMarkers(
+          worktreePath,
+          pathspec,
+          record,
+          executionOptions
+        )
+        if (lines.length > 0) {
+          const listed = lines.slice(0, 4).join(', ') + (lines.length > 4 ? ', …' : '')
+          throw new Error(
+            `${filePath} still has conflict markers (${lines.length > 1 ? 'lines' : 'line'} ${listed}). Remove them, or stage the file from a terminal if they belong in it.`
+          )
+        }
+      }
       if (resolution !== 'keep_deletion') {
         await stageFile(worktreePath, filePath, executionOptions)
         return
       }
+      const keepWorktree =
+        record.split(' ')[6] === '000000' ||
+        (await isBehindLinkedFolder(worktreePath, reportedPath, executionOptions))
       invalidateGitReadCaches()
       try {
         await gitExecFileAsync(
-          ['rm', '--force', '--quiet', '--', pathspec],
+          ['rm', '--force', '--quiet', ...(keepWorktree ? ['--cached'] : []), '--', pathspec],
           gitOptionsForWorktree(worktreePath, executionOptions)
         )
       } finally {

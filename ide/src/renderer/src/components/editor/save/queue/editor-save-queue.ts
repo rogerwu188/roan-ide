@@ -192,7 +192,8 @@ export function createEditorSaveQueue(store: AppStoreApi): EditorSaveQueue {
             throw new EditorSaveDiscardedError()
           }
         },
-        editorSaveGrant(liveFile, fileContext, () => store.getState())
+        editorSaveGrant(liveFile, fileContext, () => store.getState()),
+        request.confirmOverwriteConversion
       )
     } catch (error) {
       // Clear failed-write stamps so they cannot suppress real external changes.
@@ -285,8 +286,12 @@ export function createEditorSaveQueue(store: AppStoreApi): EditorSaveQueue {
     clearScheduledAutoSave(request.recordId)
     return slots.enqueue(request.recordId, request)
   }
-  const queueSave: EditorSaveQueue['queueSave'] = (file, content, trigger = 'user') =>
-    enqueueSave(captureRequest(file, content, trigger))
+  const queueSave: EditorSaveQueue['queueSave'] = (
+    file,
+    content,
+    trigger = 'user',
+    confirmOverwriteConversion
+  ) => enqueueSave({ ...captureRequest(file, content, trigger), confirmOverwriteConversion })
 
   const settleFileSaves = async (fileId: string, flush = true): Promise<void> => {
     // Flush debounced rich-text serialization before dropping its timer.

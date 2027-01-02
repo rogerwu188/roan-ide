@@ -1,6 +1,6 @@
 // an earlier change-WEB. Only the opaque server binding survives a reload. Never persist files, paths or handles.
 "use strict";
-window.roanLocalProject = function ({ $, el, api, queueLabels, uploadOne, fmtSize, projectLabel, account, project, submitted, adminView, ask, fmtTime }) {
+window.roanLocalProject = function ({ $, el, api, queueLabels, uploadOne, fmtSize, projectLabel, account, project, submitted, adminView, ask, fmtTime, beforeSend }) {
   const endpoint = "/v1/me/local-snapshot";
   const turns = endpoint + "/turns";
   const maxFiles = 2000, maxFile = 1 << 20, maxBytes = 12 << 20;
@@ -390,6 +390,7 @@ window.roanLocalProject = function ({ $, el, api, queueLabels, uploadOne, fmtSiz
   async function send(ctx) {
     const text = prompt.value.trim();
     if (!ctx || !active(ctx) || ctx.readOnly || ctx.sending || !ctx.prepared || !text) return;
+    if (beforeSend && !beforeSend()) return;
     ctx.sending = true;
     controls(ctx);
     try {

@@ -37,6 +37,8 @@ const openFile = openGuardedFile
 describe('editor saves guarded by the disk precondition', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    mocks.readRuntimeFileContent.mockReset()
+    mocks.readRuntimeFileContent.mockResolvedValue({ content: 'someone else', isBinary: false })
     mocks.getConnectionIdForFile.mockReset()
     mocks.getConnectionIdForFile.mockReturnValue(undefined)
   })
@@ -89,6 +91,44 @@ describe('editor saves guarded by the disk precondition', () => {
 
       expect(await overwriteDiskWithTabEdits(store.getState().openFiles[0])).toBe(true)
       expect(disk.files.get(PATH)).toBe('mine')
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('keeps a draft and requires separate conversion consent when overwriting unreadable text', async () => {
+    const disk = stubGuardedDisk({ [PATH]: 'bad\ufffd' })
+    mocks.readRuntimeFileContent.mockResolvedValue({ content: 'bad\ufffd', isBinary: false })
+    const store = createEditorStore()
+    storeRef.current = store
+    openFile(store, { baseline: 'old', draft: 'mine' })
+    const cleanup = attachEditorAutosaveController(store)
+    try {
+      const overwrite = (yes: boolean) =>
+        overwriteDiskWithTabEdits(store.getState().openFiles[0], async () => yes)
+      expect(await overwrite(false)).toBe(false)
+      expect(disk.files.get(PATH)).toBe('bad\ufffd')
+      expect(store.getState().editorDrafts[PATH]).toBe('mine')
+      expect(await overwrite(true)).toBe(true)
+      expect(disk.files.get(PATH)).toBe('mine')
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('also protects undecodable draft text after the disk copy became valid', async () => {
+    const disk = stubGuardedDisk({ [PATH]: 'repaired' })
+    mocks.readRuntimeFileContent.mockResolvedValue({ content: 'repaired', isBinary: false })
+    const store = createEditorStore()
+    storeRef.current = store
+    openFile(store, { baseline: 'bad\ufffd', draft: 'mine\ufffd' })
+    const cleanup = attachEditorAutosaveController(store)
+    try {
+      const file = store.getState().openFiles[0]
+      expect(await overwriteDiskWithTabEdits(file, async () => false)).toBe(false)
+      expect(disk.files.get(PATH)).toBe('repaired')
+      expect(await overwriteDiskWithTabEdits(file, async () => true)).toBe(true)
+      expect(disk.files.get(PATH)).toBe('mine\ufffd')
     } finally {
       cleanup()
     }

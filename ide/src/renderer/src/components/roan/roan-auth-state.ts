@@ -169,7 +169,10 @@ export function roanSiteLabel(
   )
 }
 
-export function roanIdentityLabel(status: RoanAuthStatus, t = translate): string {
+export type RoanIdentity = { name: string; email: string; role?: string; site: string }
+
+/** `role` is absent when the member is already named after it, e.g. an admin called "Admin". */
+export function roanIdentity(status: RoanAuthStatus, t = translate): RoanIdentity {
   const me = status.me
   const role =
     me?.role === 'admin'
@@ -180,12 +183,18 @@ export function roanIdentityLabel(status: RoanAuthStatus, t = translate): string
           (me?.role === 'member'
             ? t('roan.member', 'Member')
             : me?.role || t('roan.roleUnconfirmed', 'Role unconfirmed'))
-  return [
-    me?.name || t('roan.signedIn', 'Signed in'),
-    me?.email || t('roan.noEmailProvided', 'No email provided'),
-    role,
-    roanSiteLabel(status, t)
-  ].join(' · ')
+  const name = me?.name?.trim() || t('roan.signedIn', 'Signed in')
+  return {
+    name,
+    email: me?.email || t('roan.noEmailProvided', 'No email provided'),
+    role: name.toLowerCase() === role.trim().toLowerCase() ? undefined : role,
+    site: roanSiteLabel(status, t)
+  }
+}
+
+export function roanIdentityLabel(status: RoanAuthStatus, t = translate): string {
+  const { name, email, role, site } = roanIdentity(status, t)
+  return [name, email, role, site].filter(Boolean).join(' · ')
 }
 
 // Links to the site's IDE page (plugins, feedback and help) follow the account at click time.

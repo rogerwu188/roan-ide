@@ -40,7 +40,7 @@ from test_case_1_sessions import KEY as ADMIN, std_server  # noqa: E402, F401
 LOCAL = {"Host": "127.0.0.1:8787"}   # public_base: plain http is only for local addresses
 
 
-VERIFY = "接好后在新对话里说：用算力池的 list_my_projects 看看我能用哪些项目"   # connect.sh's closing line
+VERIFY = "接好后新开一个对话，直接说要做的事。还没有项目时，说『用算力池新建一个项目，名称是……』。"   # connect.sh's closing line
 
 
 def bearer(t: str) -> dict:

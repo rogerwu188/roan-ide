@@ -29,12 +29,18 @@ export type RoanAttachmentView = {
 
 type Credential = { baseUrl: string; key: string }
 
+/** 一片 8 MiB，断网后最多重传一片。旧版站点忽略 part_size，以返回的 upload.part_size 为准。 */
+export const UPLOAD_PART_SIZE = 8 * 1024 * 1024
+
 /** example-change：POST /v1/attachments 登记文件，返回附件、草稿 ID 与直传方式。 */
 export async function createAttachment(
   cred: Credential,
   body: { name: string; size: number; sha256: string; mime: string; draft_id?: string }
 ): Promise<RoanResponse<RoanAttachmentView>> {
-  return roanRequest<RoanAttachmentView>('POST', '/v1/attachments', { ...cred, body })
+  return roanRequest<RoanAttachmentView>('POST', '/v1/attachments', {
+    ...cred,
+    body: { ...body, part_size: UPLOAD_PART_SIZE }
+  })
 }
 
 /** POST /v1/attachments/{id}/parts：为分片申请直传地址（每次最多 100 片）。 */

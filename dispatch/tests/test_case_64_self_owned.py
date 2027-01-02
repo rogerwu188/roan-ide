@@ -304,7 +304,8 @@ def test_browser(runtime):
 
         # 成员与接入: the invite has no 称呼; 添加这台电脑 has no 所属成员
         page.goto("http://testserver/admin#members")
-        expect(page.locator("#mAdd input:not([type=checkbox])")).to_have_count(1)   # 邮箱 only (the rest: checkboxes)
+        expect(page.locator("#mAdd input:not([type=checkbox]):visible")).to_have_id("mEmail")
+        expect(page.locator("#mAdd #mName")).to_have_count(0)
         expect(page.locator("#mAdd")).not_to_contain_text("称呼")
         page.locator("#cSetup").evaluate("d => { d.open = true; }")
         page.locator('#clientsCard [data-tip="client"]').click()
@@ -325,7 +326,10 @@ def test_browser(runtime):
         # the member: their own rule is editable; they edit their 称呼 from the header
         assert c.post("/v1/tasks", headers=me, json=dict(project="studio", prompt="hello")).is_success
         page = open_page(me, "workbench")
+        expect(page.locator("#accountButton .roleTag")).to_have_text("成员")
         page.click("#memberName")
+        expect(page.locator("#accountInfo")).to_contain_text("studio")
+        page.click("#accountInfo button")
         page.fill("#nameInput", "Jane")
         page.press("#nameInput", "Enter")
         expect(page.locator("#memberName")).to_have_text("Jane")

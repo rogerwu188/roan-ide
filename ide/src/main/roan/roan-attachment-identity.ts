@@ -18,13 +18,8 @@ import type { RoanProjectOption } from '../../shared/roan/types'
 import { currentReviewOwner, roanBaseUrl, type RoanResponse } from './roan-client'
 import { loadRoanKey } from './roan-keychain'
 
-/** 单片直传失败（断线、地址过期）时最多尝试次数。 */
-export const TRANSFER_ATTEMPTS = 3
-export const TRANSFER_TIMEOUT_MS = 5 * 60_000
-export const DOWNLOAD_TIMEOUT_MS = 30 * 60_000
 export const TASK_ID_RE = /^[A-Za-z0-9_-]{1,64}$/
 export const MIME_RE = /^[\w.+-]+\/[\w.+-]+$/
-export const PART_BATCH = 10
 
 export type Credential = { baseUrl: string; key: string }
 export type Failure = { ok: false; errorCode: string; errorMsg: string }

@@ -1,12 +1,16 @@
 import { translateMain } from '../i18n/main-translate'
 import { createHash, randomBytes } from 'node:crypto'
-import { constants, createWriteStream } from 'node:fs'
-import { copyFile, link, rename, unlink } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { copyFile, link, open, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
-import { Readable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
-import type { ReadableStream as WebReadableStream } from 'node:stream/web'
-import { DOWNLOAD_TIMEOUT_MS, type Failure, fail } from './roan-attachment-identity'
+import { fileIdentity, matchesPart, partPath, type DownloadJob } from './roan-download-journal'
+import { type Failure, fail } from './roan-attachment-identity'
+import {
+  DownloadMismatch,
+  DownloadUnavailable,
+  receiveFile,
+  type DownloadSource
+} from './roan-range-download'
 
 export type SaveDialog = (defaultName: string) => Promise<string | undefined>
 
@@ -44,7 +48,6 @@ async function publishDownload(temp: string, target: string): Promise<string> {
         }
         await copyFile(temp, path, constants.COPYFILE_EXCL)
       }
-      await unlink(temp).catch(() => undefined)
       return path
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
@@ -59,75 +62,129 @@ type DownloadOutcome =
   | { ok: true; path: string }
   | { ok: false; expired: boolean; failure?: Failure }
 
-class DownloadMismatch extends Error {}
-class DownloadInterrupted extends Error {}
-
 export async function downloadTo(
-  url: string,
+  source: DownloadSource,
   target: string,
-  expect: { size?: number; sha256?: string },
-  exclusive: boolean
+  current: () => Promise<boolean>,
+  job?: DownloadJob,
+  name = basename(target)
 ): Promise<DownloadOutcome> {
-  let res: Response
+  const previous = job?.previous
+  const nonce = previous?.nonce ?? randomBytes(12).toString('hex')
+  let temp = ''
+  let identity = previous?.identity
+  let recorded = !!previous
+  let keep = false
   try {
-    res = await fetch(url, {
-      method: 'GET',
-      redirect: 'error',
-      credentials: 'omit',
-      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)
-    })
-  } catch {
-    return { ok: false, expired: true }
-  }
-  if (!res.ok || !res.body) {
-    await res.body?.cancel().catch(() => undefined)
-    return { ok: false, expired: res.status === 403 || res.status === 404 || res.status === 410 }
-  }
-  const temp = join(dirname(target), `.roan-${randomBytes(12).toString('hex')}.part`)
-  const hash = createHash('sha256')
-  const limit = typeof expect.size === 'number' && expect.size >= 0 ? expect.size : undefined
-  let written = 0
-  const source = Readable.fromWeb(res.body as unknown as WebReadableStream<Uint8Array>)
-  async function* checked(chunks: AsyncIterable<Buffer>): AsyncGenerator<Buffer> {
-    const iterator = chunks[Symbol.asyncIterator]()
-    for (;;) {
-      let next: IteratorResult<Buffer>
-      try {
-        next = await iterator.next()
-      } catch {
-        throw new DownloadInterrupted()
-      }
-      if (next.done) {
-        return
-      }
-      written += next.value.byteLength
-      if (limit !== undefined && written > limit) {
-        throw new DownloadMismatch()
-      }
-      hash.update(next.value)
-      yield next.value
-    }
-  }
-  try {
-    await pipeline(source, checked, createWriteStream(temp, { flags: 'wx', mode: 0o600 }))
-    const sha = typeof expect.sha256 === 'string' ? expect.sha256.toLowerCase() : ''
-    if (
-      (limit !== undefined && written !== limit) ||
-      (/^[0-9a-f]{64}$/.test(sha) && hash.digest('hex') !== sha)
-    ) {
+    job?.signal.throwIfAborted()
+    temp = partPath(target, nonce)
+    if (previous && !(await matchesPart(temp, previous.identity))) {
       throw new DownloadMismatch()
     }
-    if (exclusive) {
-      return { ok: true, path: await publishDownload(temp, target) }
+    const file = await open(temp, previous ? 'r+' : 'wx+', 0o600)
+    try {
+      const stat = await file.stat({ bigint: true })
+      const fingerprint = fileIdentity(stat)
+      if (previous && (fingerprint !== previous.identity || !stat.isFile() || stat.nlink !== 1n)) {
+        throw new DownloadMismatch()
+      }
+      identity = fingerprint
+      const { size, sha256 } = source
+      const completed = new Set(previous?.completed)
+      if (job && size != null && sha256) {
+        const commit = () =>
+          job.save({
+            name,
+            size,
+            sha256,
+            target,
+            nonce,
+            identity: fingerprint,
+            completed: [...completed]
+          })
+        if (!previous) {
+          await commit()
+          recorded = true
+        }
+        source = { ...source, resume: { completed, commit } }
+      }
+      const length = await receiveFile(
+        { ...source, signal: job?.signal },
+        async (offset, bytes) => {
+          let written = 0
+          while (written < bytes.length) {
+            const result = await file.write(
+              bytes,
+              written,
+              bytes.length - written,
+              offset + written
+            )
+            if (!result.bytesWritten) {
+              throw new Error('Short write')
+            }
+            written += result.bytesWritten
+          }
+        }
+      )
+      await file.truncate(length)
+      if (source.sha256) {
+        const hash = createHash('sha256')
+        for await (const bytes of file.createReadStream({ autoClose: false, start: 0 })) {
+          job?.signal.throwIfAborted()
+          hash.update(bytes)
+        }
+        if (hash.digest('hex') !== source.sha256.toLowerCase()) {
+          throw new DownloadMismatch()
+        }
+      }
+    } finally {
+      await file.close()
     }
-    await rename(temp, target)
-    return { ok: true, path: target }
+    if (!(await current())) {
+      return {
+        ok: false,
+        expired: false,
+        failure: fail(
+          'ROAN_ACCOUNT_CHANGED',
+          translateMain('roan.accountChangedReopenTheTask', 'Account changed. Reopen the task.')
+        )
+      }
+    }
+    if (!(await matchesPart(temp, identity))) {
+      throw new DownloadMismatch()
+    }
+    job?.signal.throwIfAborted()
+    return { ok: true, path: await publishDownload(temp, target) }
   } catch (error) {
-    await unlink(temp).catch(() => undefined)
-    if (error instanceof DownloadInterrupted) {
+    if (job?.signal.aborted) {
+      return {
+        ok: false,
+        expired: false,
+        failure: fail('CANCELLED', translateMain('roan.saveCanceled', 'Save canceled'))
+      }
+    }
+    if (['ENOSPC', 'EDQUOT'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+      keep = recorded
+      return {
+        ok: false,
+        expired: false,
+        failure: fail(
+          'DISK_FULL',
+          translateMain('roan.downloadDiskFull', 'Free up disk space and try again.')
+        )
+      }
+    }
+    if (error instanceof DownloadUnavailable) {
+      keep = recorded && ![401, 403, 404, 410].includes(error.status)
+      if (previous && !keep) {
+        return { ok: false, expired: false, failure: downloadChanged() }
+      }
       return { ok: false, expired: true }
     }
     if (error instanceof DownloadMismatch) {
+      if (previous) {
+        return { ok: false, expired: false, failure: downloadChanged() }
+      }
       return {
         ok: false,
         expired: false,
@@ -151,5 +208,20 @@ export async function downloadTo(
         )
       )
     }
+  } finally {
+    if (!keep) {
+      if (recorded) {
+        await job?.discard()
+      } else if (identity && (await matchesPart(temp, identity, true))) {
+        await unlink(temp).catch(() => undefined)
+      }
+    }
   }
+}
+
+export function downloadChanged() {
+  return fail(
+    'DOWNLOAD_CHANGED',
+    translateMain('roan.downloadChanged', 'The file changed or expired. Download it again.')
+  )
 }

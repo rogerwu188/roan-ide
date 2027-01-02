@@ -1,3 +1,4 @@
+import { preserveHistoryOnExit } from './daemon-pty-listener-emission'
 import type {
   HistoryRecoveryContext,
   PendingDaemonSpawnOperation
@@ -298,7 +299,9 @@ export abstract class DaemonPtySessionSpawn extends DaemonPtySpawnResult {
     if (result.incarnationId) {
       this.sessionIncarnations.set(sessionId, result.incarnationId)
     }
-    this.clearExitedSessionState(sessionId, matchingExit.code, result.incarnationId)
+    this.clearExitedSessionState(sessionId, matchingExit.code, result.incarnationId, {
+      closeHistory: !preserveHistoryOnExit(matchingExit)
+    })
     // Exit can beat control or recovery work; return its proof without republishing dead session state.
     const exitedResult: PtySpawnResult = {
       id: sessionId,

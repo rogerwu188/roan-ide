@@ -136,7 +136,7 @@ export function useSourceControlFileListing({
     })
 
   const visibleBranchRowKeys = useMemo(() => {
-    if (collapsedSections.has('branch') || changeScope.kind === 'commit') {
+    if (collapsedSections.has(changeScope.kind === 'commit' ? 'commit' : 'branch')) {
       return []
     }
     return sourceControlViewMode === 'tree'
@@ -158,6 +158,7 @@ export function useSourceControlFileListing({
       worktreePath,
       visibleSelectionEntries,
       visibleBranchRowKeys,
+      commitId: changeScope.kind === 'commit' ? changeScope.commit.id : undefined,
       branchSummary
     })
 

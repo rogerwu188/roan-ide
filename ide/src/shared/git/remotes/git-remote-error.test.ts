@@ -11,7 +11,23 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('reports the conflicting file in pull diagnostics', () => {
+  const error = Object.assign(new Error('Automatic merge failed'), {
+    stdout: 'CONFLICT (content): Merge conflict in docs/guide.md\n'
+  })
+  expect(normalizeGitErrorMessage(error, 'pull')).toContain(
+    'CONFLICT (content): Merge conflict in docs/guide.md'
+  )
+})
+
 describe('stripCredentialsFromMessage', () => {
+  it('hides credentials even with empty fields or an email username', () => {
+    expect(
+      stripCredentialsFromMessage(
+        'https://:secret@host/repo ssh://alice@corp.example:p@host/repo https://token:@host/repo'
+      )
+    ).toBe('https://host/repo ssh://host/repo https://host/repo')
+  })
   it.each([
     ['https://user:secret@host/repo', 'https://host/repo'],
     ['custom+git.1://user:sec:ret@host/repo', 'custom+git.1://host/repo'],

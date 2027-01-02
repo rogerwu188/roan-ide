@@ -633,7 +633,7 @@ def op_models(user: Optional[dict] = None) -> dict:
             **({"message": c["message"]} if "message" in c else {}),
             **({"closed": c["closed"]} if "closed" in c else {}),
             "audio": c.get("audio_message") or "暂不支持语音生成。",
-            "note": "这里只列管理员开放的型号；没点名用默认（default 为 true 的），点名没开放的会被拒绝，不会换成别的。生图、生视频由调度中心直接调第三方 API，不占执行机；密钥只在服务端。"}   # i18n-skip
+            "note": "这里只列管理员开放的型号；没点名用默认（default 为 true 的），点名没开放的会被拒绝，不会换成别的。生图、生视频由后台直接调第三方 API，不占执行机；密钥只在服务端。"}   # i18n-skip
 
 
 def _selected(row: dict, kind: str, requested: str) -> tuple[dict, str]:
@@ -723,7 +723,7 @@ def op_speech(user: Optional[dict] = None) -> dict:
     if getattr(_S.db, "quota_enabled", False):
         with _S.db.conn.transaction():
             _S.require_settlement_balance(_S.db)
-            _S.member_quota.require(_S.db, _S.member_instance(_S.pool_actor(user)))
+            _S.member_quota.require(_S.db, _S.member_instance(_S.pool_actor(user)), tokens=False)
     if not _S.model_channels.media_rows():
         raise err(409, "MEDIA_NOT_CONFIGURED", NOT_CONFIGURED)
     if not catalog()["audio"]:
@@ -1037,7 +1037,7 @@ def op_generate(kind: str, body: ImageIn, user: Optional[dict]) -> dict:
         provider, model = pick(kind, body.model, s.dispatch.for_order(s.db, project))
         req["images"] = _ref_images(body.images, user)
         s.require_settlement_balance(s.db)
-        s.member_quota.require(s.db, member_id)
+        s.member_quota.require(s.db, member_id, tokens=False)
         s.db.run("""INSERT INTO tasks(id, title, prompt, priority, status, attempt, max_attempts, created_by, created_at,
                     started_at, adapter_auto, kind, source, submitter, client, client_app, submitter_email,
                     submitter_member_id, client_key_id, project, project_from)
@@ -1459,7 +1459,7 @@ def _defer_create(tid: str) -> bool:
                             WHERE j.task_id=? AND j.phase='create' AND t.kind='media' AND t.status='running'""", tid)):
             return True
         reason = settlement_admission.balance_reason(_S.db)
-        if not reason and member_quota.blocked(_S.db, order["submitter_member_id"]):
+        if not reason and member_quota.blocked(_S.db, order["submitter_member_id"], tokens=False):
             reason = member_quota.WAIT
         if not reason:
             return False
@@ -1718,7 +1718,7 @@ async def _run_step(tid: str) -> None:
         if j["route_fallback"] and j["phase"] == "create":
             finish(tid, False, "MEDIA_INTERNAL", "媒体通道创建任务失败，请检查模型接入。")
         elif j["tries"] + 1 >= INTERNAL_LIMIT:
-            finish(tid, False, "MEDIA_INTERNAL", f"调度中心多次处理媒体任务失败（{type(e).__name__}）")
+            finish(tid, False, "MEDIA_INTERNAL", f"后台多次处理媒体任务失败（{type(e).__name__}）")
         else:
             _set(tid, next_at=utc(max(POLL_S, CREATE_GAP_S, 1.0)), tries=j["tries"] + 1)
 
@@ -1852,7 +1852,7 @@ def register_mcp(mcp, current_user, call, annotations) -> None:
     def list_media_models() -> dict:
         return call(op_models, current_user.get())
 
-    list_media_models.__doc__ = "管理员开放的生图、生视频模型，default=true 的是没点名时用的默认型号（由调度中心直接调已接入的第三方 API）。" + MEDIA_RULE   # i18n-skip
+    list_media_models.__doc__ = "管理员开放的生图、生视频模型，default=true 的是没点名时用的默认型号（由后台直接调已接入的第三方 API）。" + MEDIA_RULE   # i18n-skip
     mcp.tool(annotations=annotations(read_only_hint=True))(list_media_models)
 
     async def generate_image(prompt: str, model: Optional[str] = None, images: Optional[list[str]] = None,

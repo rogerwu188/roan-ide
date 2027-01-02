@@ -1,22 +1,18 @@
-ROAN — 许可证索引 / License index
+ROAN OS 许可证索引 / License index
 
-调度中心与桌面客户端分别授权。
-The scheduler and desktop client have separate licenses.
-
-dispatch/  ROAN 调度中心和工位程序 / Scheduler and worker
+dispatch/  ROAN OS 服务端、工位和安装器 / Server, worker and installer
   Copyright (c) 2026 3 Body Labs
-  源码公开，非商用免费，商用需取得 3 Body Labs 的授权。客户开通后随站点获得商用授权。
-  Source available under the PolyForm Noncommercial License 1.0.0.
-  Commercial use requires authorization from 3 Body Labs, provided with the site
-  upon activation.
-  License: dispatch/LICENSE
-  Commercial licensing information: dispatch/COMMERCIAL.md
+  按 AGPL-3.0 开源，个人和公司都能免费使用。3 Body Labs 另售商业授权。
+  Open source under the GNU Affero General Public License, version 3 only
+  (AGPL-3.0-only). Individuals and companies can use it free of charge.
+  A separate commercial license is available from 3 Body Labs.
+  dispatch/LICENSE
+  dispatch/COMMERCIAL.md
 
 ide/       ROAN IDE
-  衍生自 Orca，继续使用 MIT 许可证，保留上游版权声明。
+  衍生自 Orca，按 MIT 许可开源，保留上游版权声明。
   Derived from Orca. The MIT License and upstream copyright notice are
-  preserved in ide/LICENSE.
-  Attribution: ide/NOTICE
+  preserved in ide/LICENSE. See ide/NOTICE for attribution.
 
 第三方组件沿用各自的许可证，详见 NOTICE 和各组件的许可文件。
 Third-party components retain their own licenses. See NOTICE and the

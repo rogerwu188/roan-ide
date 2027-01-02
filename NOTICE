@@ -4,8 +4,15 @@ This repository contains two independent parts.
 
 dispatch/
   The ROAN scheduler and worker. Copyright (c) 2026 3 Body Labs.
-  Source available under PolyForm Noncommercial 1.0.0 (dispatch/LICENSE).
-  Commercial authorization is described in dispatch/COMMERCIAL.md.
+  Open source under AGPL-3.0-only (dispatch/LICENSE).
+  Commercial use is permitted. For an alternative license from 3 Body Labs,
+  see dispatch/COMMERCIAL.md.
+  Third-party licenses and distribution conditions are listed in docs/DEPENDENCIES.md.
+  Region names are adapted from Unicode CLDR 32.0.1 (Copyright © 1991-2017 Unicode, Inc.).
+  See dispatch/server/UNICODE-LICENSE.txt and dispatch/scripts/build_regions.py.
+  The web terminal includes xterm.js and its fit addon (MIT, see
+  dispatch/server/static/xterm/LICENSE and LICENSE-addon-fit).
+  The Windows installer uses NSIS with LZMA compression (see docs/DEPENDENCIES.md).
   The admin page includes Tabler icons (MIT, dispatch/third-party/tabler-icons/LICENSE)
   and QRCode for JavaScript (MIT, copyright and terms in dispatch/server/static/admin.html).
   The scheduler and worker use the Python websockets library for live connections

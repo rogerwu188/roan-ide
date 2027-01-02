@@ -347,6 +347,8 @@ if (umdInputs.length > 0) {
   )
 }
 
+// Four targets load a 49 MB bundle side by side; a busy Windows runner can need over a minute for one.
+const LOAD_CHECK_MS = 300_000
 if (graphErrors.length > 0) {
   console.error(`[build-roand] ${graphErrors.join('\n')}`)
   // Entry directly imports ipc/pty beyond runtime ratchet graph; add roand as ratchet entry to prevent the measurements drifting.
@@ -356,7 +358,7 @@ if (graphErrors.length > 0) {
   // Assert exit code: minified crash reports echo the whole bundle line, falsely matching any expected message.
   const smoke = spawnSync(process.execPath, [SERVER_OUT_FILE, '--roand-smoke-load-check'], {
     encoding: 'utf8',
-    timeout: 60_000
+    timeout: LOAD_CHECK_MS
   })
   const smokeOutput = `${smoke.stdout ?? ''}${smoke.stderr ?? ''}`
   if (smoke.error || smoke.signal || smoke.status !== 0) {
@@ -371,7 +373,7 @@ if (graphErrors.length > 0) {
   const providerSmoke = runProcessSync({
     program: process.execPath,
     args: [SERVER_OUT_FILE, '--roand-structured-provider-load-check'],
-    timeoutMs: 60_000
+    timeoutMs: LOAD_CHECK_MS
   })
   if (providerSmoke.code !== 0 || providerSmoke.timedOut || providerSmoke.outputTruncated) {
     console.error(
@@ -392,7 +394,7 @@ if (graphErrors.length > 0) {
     ],
     {
       encoding: 'utf8',
-      timeout: 60_000,
+      timeout: LOAD_CHECK_MS,
       env: { ...process.env, ROAN_DAEMON_ENTRY_LOAD_CHECK: '1' }
     }
   )

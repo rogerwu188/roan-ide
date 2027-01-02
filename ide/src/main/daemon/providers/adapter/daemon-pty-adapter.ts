@@ -8,7 +8,12 @@ import {
   daemonFencedKillPayload,
   supportsDaemonFencedTermination
 } from '../../protocol/daemon-fenced-kill-request'
-import { emitPtyListeners, createPtyExitPayload } from './daemon-pty-listener-emission'
+import {
+  emitPtyListeners,
+  createPtyExitPayload,
+  isHostLossExit,
+  preserveHistoryOnExit
+} from './daemon-pty-listener-emission'
 import type { DaemonPtyRouterExitEvent } from '../../protocol/daemon-pty-router-events'
 import { logWslPaneDiagnostic } from '../wsl/daemon-wsl-diagnostic-log'
 import { classifyWslBridgeExit, WSL_DISTRO_LOSS_EXIT_CODE } from '../wsl/daemon-wsl-bridge-exit'
@@ -244,18 +249,13 @@ export class DaemonPtyAdapter extends DaemonPtyPreservedHostLoss implements IPty
   }
 
   private finishExit(sessionId: string, exit: Omit<DaemonPtyRouterExitEvent, 'id'>): void {
-    const isHostLoss =
-      exit.hostLost === true ||
-      (exit.cause?.kind === 'unknown' && exit.cause.reason === 'host_lost')
+    const isHostLoss = isHostLossExit(exit)
     if (isHostLoss) {
       this.hostLossSessionIds.add(sessionId)
     }
-    this.clearExitedSessionState(
-      sessionId,
-      exit.code,
-      exit.incarnationId,
-      isHostLoss ? { closeHistory: false } : undefined
-    )
+    this.clearExitedSessionState(sessionId, exit.code, exit.incarnationId, {
+      closeHistory: !preserveHistoryOnExit(exit)
+    })
     emitPtyListeners(this.exitListeners, (listener) =>
       listener(createPtyExitPayload(sessionId, isHostLoss ? { ...exit, hostLost: true } : exit))
     )

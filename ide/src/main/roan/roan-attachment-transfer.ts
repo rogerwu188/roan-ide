@@ -1,11 +1,9 @@
+import { retryDelay, retryWait, withTransferSlot, idleTimeout } from './roan-network'
 import { translateMain } from '../i18n/main-translate'
 import { isTransferUrl } from '../../shared/roan/transfer-url'
 import { attachmentPartUrls, type RoanAttachmentView } from './roan-client'
 import {
-  TRANSFER_ATTEMPTS,
-  TRANSFER_TIMEOUT_MS,
   MIME_RE,
-  PART_BATCH,
   type Credential,
   type Failure,
   fail,
@@ -16,7 +14,7 @@ import {
 // down: storage gave no answer or a 5xx, as opposed to refusing this particular upload.
 type PutOutcome =
   | { ok: true; etag: string }
-  | { ok: false; retryable: boolean; expired: boolean; down: boolean }
+  | { ok: false; retryable: boolean; expired: boolean; down: boolean; cause?: unknown }
 
 /** 直传一段字节到签发地址：不带 Authorization，不跟随跳转，只透传调度中心给的 Content-Type。 */
 async function putToStorage(
@@ -29,16 +27,37 @@ async function putToStorage(
   if (typeof type === 'string' && MIME_RE.test(type)) {
     sent['Content-Type'] = type
   }
+  const idle = idleTimeout()
   try {
-    const res = await fetch(url, {
+    idle.signal.throwIfAborted()
+    let offset = 0
+    const stream = body.length > 64 * 1024
+    if (stream) {
+      sent['Content-Length'] = String(body.length)
+    }
+    const options: RequestInit & { duplex: 'half' } = {
+      duplex: 'half',
       method: 'PUT',
-      body,
+      body: stream
+        ? new ReadableStream<Uint8Array<ArrayBuffer>>({
+            pull(controller) {
+              if (offset === body.length) {
+                return controller.close()
+              }
+              const chunk = body.subarray(offset, offset + 64 * 1024)
+              controller.enqueue(chunk)
+              offset += chunk.length
+              idle.touch()
+            }
+          })
+        : body,
       headers: sent,
       redirect: 'error',
       credentials: 'omit',
-      signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS)
-    })
-    await res.arrayBuffer().catch(() => undefined)
+      signal: idle.signal
+    }
+    const res = await fetch(url, options)
+    await res.body?.cancel().catch(() => undefined)
     if (res.ok) {
       return { ok: true, etag: res.headers.get('ETag') ?? res.headers.get('etag') ?? '' }
     }
@@ -48,15 +67,20 @@ async function putToStorage(
       expired: res.status === 403 || res.status === 410,
       down: res.status >= 500
     }
-  } catch {
-    return { ok: false, retryable: true, expired: false, down: true }
+  } catch (cause) {
+    return { ok: false, retryable: true, expired: false, down: true, cause }
+  } finally {
+    idle.close()
   }
 }
+
+type Progress = (bytes: number, total: number, offline?: boolean) => void
 
 export async function transferSingle(
   view: RoanAttachmentView,
   bytes: Uint8Array<ArrayBuffer>,
-  baseUrl: string
+  baseUrl: string,
+  progress?: Progress
 ): Promise<Failure | null> {
   const upload = view.upload ?? {}
   if (!isTransferUrl(upload.url, baseUrl) || (upload.method && upload.method !== 'PUT')) {
@@ -69,9 +93,12 @@ export async function transferSingle(
     )
   }
   let down = false
-  for (let attempt = 1; attempt <= TRANSFER_ATTEMPTS; attempt++) {
-    const out = await putToStorage(upload.url, bytes, upload.headers)
+  const url = upload.url
+  progress?.(0, bytes.length)
+  for (let attempt = 1; ; attempt++) {
+    const out = await withTransferSlot(() => putToStorage(url, bytes, upload.headers))
     if (out.ok) {
+      progress?.(bytes.length, bytes.length)
       return null
     }
     down = out.down
@@ -84,9 +111,12 @@ export async function transferSingle(
         )
       )
     }
-    if (!out.retryable) {
+    const delay = retryDelay(attempt, out.cause)
+    if (!out.retryable || !delay) {
       break
     }
+    progress?.(0, bytes.length, !!out.cause)
+    await retryWait(delay)
   }
   if (down) {
     return storageUnreachable()
@@ -103,7 +133,8 @@ export async function transferSingle(
 export async function transferParts(
   cred: Credential,
   view: RoanAttachmentView,
-  bytes: Uint8Array
+  bytes: Uint8Array,
+  progress?: Progress
 ): Promise<{ parts: { n: number; etag: string }[] } | Failure> {
   const upload = view.upload ?? {}
   const partSize = upload.part_size
@@ -113,6 +144,7 @@ export async function transferParts(
     !Number.isInteger(total) ||
     (partSize as number) <= 0 ||
     (total as number) < 1 ||
+    (total as number) > 10000 ||
     (total as number) !== Math.max(1, Math.ceil(bytes.byteLength / (partSize as number)))
   ) {
     return fail(
@@ -126,7 +158,7 @@ export async function transferParts(
   const size = partSize as number
   const count = total as number
   const parts: { n: number; etag: string }[] = []
-  let urls: Record<string, string> = {}
+  const urls: Record<string, string> = {}
   const grant = async (numbers: number[]): Promise<Failure | null> => {
     const res = await attachmentPartUrls(cred, view.id, numbers)
     if (!res.ok) {
@@ -149,63 +181,57 @@ export async function transferParts(
           )
         )
       }
+      urls[n] = got[n]
     }
-    urls = { ...urls, ...got }
     return null
   }
-  for (let n = 1; n <= count; n++) {
-    if (!urls[String(n)]) {
-      const batch: number[] = []
-      for (let m = n; m <= Math.min(count, n + PART_BATCH - 1); m++) {
-        batch.push(m)
-      }
-      const failure = await grant(batch)
-      if (failure) {
-        return failure
-      }
+  let confirmed = 0
+  progress?.(0, bytes.length)
+  for (let first = 1; first <= count; first += 100) {
+    const numbers = Array.from({ length: Math.min(100, count - first + 1) }, (_, i) => first + i)
+    const failure = await grant(numbers)
+    if (failure) {
+      return failure
     }
-    const chunk = bytes.slice((n - 1) * size, Math.min(bytes.byteLength, n * size))
-    let done: string | null = null
-    let down = false
-    for (let attempt = 1; attempt <= TRANSFER_ATTEMPTS && done === null; attempt++) {
-      const out = await putToStorage(urls[String(n)], chunk, undefined)
-      if (out.ok) {
-        if (!out.etag) {
-          return fail(
-            'UPLOAD_FAILED',
-            translateMain(
-              'roan.noChecksumReturnedForThisPartTryAgain',
-              'No checksum returned for this part. Try again.'
-            )
-          )
+    // Keep at most one unacknowledged part per file, even when the socket buffers ahead.
+    for (const n of numbers) {
+      const chunk = bytes.slice((n - 1) * size, n * size)
+      for (let attempt = 1; ; attempt++) {
+        const out = await withTransferSlot(() => putToStorage(urls[n], chunk, undefined))
+        if (out.ok && out.etag) {
+          parts.push({ n, etag: out.etag })
+          confirmed += chunk.length
+          progress?.(confirmed, bytes.length)
+          break
         }
-        done = out.etag
-        break
-      }
-      down = out.down
-      if (!out.retryable && !out.expired) {
-        break
-      }
-      // 断线或地址过期：重新申请这一片的地址再试。
-      const failure = await grant([n])
-      if (failure) {
-        return failure
+        const delay = !out.ok && (out.retryable || out.expired) ? retryDelay(attempt, out.cause) : 0
+        if (!delay) {
+          return !out.ok && out.down
+            ? storageUnreachable()
+            : fail(
+                'UPLOAD_FAILED',
+                out.ok
+                  ? translateMain(
+                      'roan.noChecksumReturnedForThisPartTryAgain',
+                      'No checksum returned for this part. Try again.'
+                    )
+                  : translateMain(
+                      'roan.partFailedToUploadCheckYourConnectionAnd',
+                      'Part {{value0}} failed to upload. Check your connection and storage access, then retry.',
+                      { value0: n }
+                    )
+              )
+        }
+        progress?.(confirmed, bytes.length, !out.ok && !!out.cause)
+        await retryWait(delay)
+        if (!out.ok && (out.expired || attempt === 1)) {
+          const failure = await grant([n])
+          if (failure) {
+            return failure
+          }
+        }
       }
     }
-    if (done === null) {
-      if (down) {
-        return storageUnreachable()
-      }
-      return fail(
-        'UPLOAD_FAILED',
-        translateMain(
-          'roan.partFailedToUploadCheckYourConnectionAnd',
-          'Part {{value0}} failed to upload. Check your connection and storage access, then retry.',
-          { value0: n }
-        )
-      )
-    }
-    parts.push({ n, etag: done })
   }
   return { parts }
 }

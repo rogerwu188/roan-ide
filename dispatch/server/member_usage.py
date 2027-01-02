@@ -8,14 +8,26 @@ from collections import defaultdict
 from decimal import Decimal, localcontext
 import json
 
-from server import entry_usage, media_prices, token_usage, usage_costs, usage_lines, usage_posting
+from server import referral_wallet, entry_usage, media_prices, token_usage, usage_costs, usage_lines, usage_posting
 
 VENDORS = ("claude", "gpt", "other")
-SCHEMA = """
+ACTIVE = """kind='run' AND finished_at IS NULL AND internal_job IS NULL
+    AND (status IN ('leased','running') OR (status='queued' AND first_lease_at IS NOT NULL))"""
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS member_usage(
     source TEXT PRIMARY KEY, member_id TEXT NOT NULL, day TEXT, claude TEXT DEFAULT '0',
     gpt TEXT DEFAULT '0', other TEXT DEFAULT '0', baseline TEXT, tasks INTEGER DEFAULT 0) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS member_usage_day ON member_usage(member_id,day);
+CREATE TABLE IF NOT EXISTS member_usage_preview(
+    task_id TEXT PRIMARY KEY, member_id TEXT NOT NULL, day TEXT NOT NULL, parts TEXT NOT NULL) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS usage_preview_member ON member_usage_preview(member_id);
+CREATE INDEX IF NOT EXISTS usage_active_member ON tasks(submitter_member_id,project,id)
+    WHERE {ACTIVE};
+CREATE INDEX IF NOT EXISTS usage_active_media ON tasks(submitter_member_id,project,id)
+    WHERE kind='media' AND status='running' AND finished_at IS NULL AND internal_job IS NULL;
+CREATE INDEX IF NOT EXISTS usage_ledger_member ON usage_ledger(member_id,day);
+CREATE INDEX IF NOT EXISTS usage_assist_member ON assist_principals(member,key_id);
+CREATE INDEX IF NOT EXISTS usage_answer_key ON openai_usage_daily(key_id,day);
 CREATE TABLE IF NOT EXISTS member_usage_dirty(
     member_id TEXT, source TEXT, PRIMARY KEY(member_id,source)) WITHOUT ROWID;
 """
@@ -25,7 +37,8 @@ _TASK = """INSERT INTO member_usage_dirty SELECT member_id,source FROM member_us
 _ANSWER = """INSERT INTO member_usage(source,member_id)
     SELECT json_array(NEW.day,NEW.key_id,NEW.model,NEW.channel),a.member FROM assist_principals a
     JOIN member_quota q ON q.member_id=a.member WHERE a.key_id=NEW.key_id AND NEW.day>=substr(q.counted_from,1,10)
-    AND ((SELECT enabled FROM member_quota_settings WHERE id=1) OR a.member IN (SELECT member_id FROM trial_grants))
+    AND ((SELECT enabled FROM member_quota_settings WHERE id=1) OR a.member IN (SELECT member_id FROM trial_grants)
+         OR a.member IN (SELECT member_id FROM referral_wallet))
     ON CONFLICT DO NOTHING;
     INSERT INTO member_usage_dirty SELECT member_id,source FROM member_usage
     WHERE source=json_array(NEW.day,NEW.key_id,NEW.model,NEW.channel) ON CONFLICT DO NOTHING;"""
@@ -33,7 +46,8 @@ _TRIGGERS = {
     "task": ("INSERT ON tasks WHEN NEW.kind IN ('run','media') AND NEW.internal_job IS NULL",
              """INSERT INTO member_usage(source,member_id) SELECT NEW.id,member_id FROM member_quota
                 WHERE member_id=NEW.submitter_member_id AND ((SELECT enabled FROM member_quota_settings WHERE id=1)
-                OR member_id IN (SELECT member_id FROM trial_grants)) ON CONFLICT DO NOTHING;"""),
+                OR member_id IN (SELECT member_id FROM trial_grants)
+                OR member_id IN (SELECT member_id FROM referral_wallet)) ON CONFLICT DO NOTHING;"""),
     "internal": ("UPDATE OF internal_job ON tasks WHEN NEW.internal_job IS NOT NULL",
                  _TASK.format(task="NEW.id")),
     "event": ("""INSERT ON events WHEN NEW.kind='stdout' AND instr(NEW.payload,'usage')>0""",
@@ -64,6 +78,8 @@ for _table in ("openai_usage_finance", "openai_usage_daily"):
 
 
 def watch(db, enabled):
+    if not enabled:
+        db.run("DELETE FROM member_usage_preview")
     for name, (event, sql) in _TRIGGERS.items():
         if enabled:
             db.run(f"CREATE TRIGGER IF NOT EXISTS mq_{name} AFTER {event} BEGIN {sql} END")
@@ -98,7 +114,7 @@ def install(db):
         watch(db, False)
 
 
-def _listed(parts, *, answers=False):
+def listed(parts, *, answers=False):
     total = Decimal(0)
     for part in parts:
         # A substitute for an absent quote is not an official rate.
@@ -124,7 +140,7 @@ def _answer(db, source):
         USING(day,key_id,model,channel) WHERE day=? AND key_id=? AND model=? AND channel=?""", *json.loads(source))
     if row:
         parts = usage_posting.post_answers(db.conn, row, entry_usage.daily_parts(row))
-        return row["day"], {_vendor(row["adapter"]): _listed(parts.values(), answers=True)}, row["requests"]
+        return row["day"], {_vendor(row["adapter"]): listed(parts.values(), answers=True)}, row["requests"]
 
 
 def _task(db, source):
@@ -134,6 +150,7 @@ def _task(db, source):
     if not t:
         return
     if t.get("internal_job"):
+        db.run("DELETE FROM member_usage_preview WHERE task_id=?", source)
         return None, {}, 0
     if t["kind"] == "media":
         j = db.one("SELECT * FROM media_jobs WHERE task_id=?", source)
@@ -147,8 +164,11 @@ def _task(db, source):
         if price.get("usd") is None:
             return
         return (t["finished_at"] or j["updated_at"])[:10], {"other": Decimal(str(price["usd"]))}, 1
-    if t["finished_at"]:
-        parts = db.all("SELECT adapter,lines,version FROM usage_ledger WHERE task_id=?", source)
+    finished = t["finished_at"]
+    if finished:
+        parts = db.all("""SELECT adapter,lines,version,
+                       EXISTS(SELECT 1 FROM own_source_parts o WHERE o.task_id=l.task_id AND o.part=l.part) own_source
+                       FROM usage_ledger l WHERE task_id=?""", source)
         if not parts or any(p["version"] != usage_lines.VERSION or not p["lines"] for p in parts):
             return  # retain the last good amount through an asynchronous rebuild
     else:
@@ -156,11 +176,19 @@ def _task(db, source):
         if not stamp:
             return
         t["finished_at"] = stamp["ts"]
-        parts = token_usage.preview(db.conn, t)
+        parts = list(token_usage.preview(db.conn, t))
+        # Keep the exact priced lines and their UTC date in the same commit as
+        # the balance. Polls never have to replay this task's event history.
+        db.run("""INSERT OR REPLACE INTO member_usage_preview
+                  SELECT source,member_id,?,? FROM member_usage WHERE source=?""",
+               t["finished_at"][:10], json.dumps(parts, separators=(",", ":")), source)
     totals = defaultdict(Decimal)
     for part in parts:
         for line in json.loads(part["lines"], parse_float=Decimal):
-            totals[_vendor(part["adapter"])] += _listed(line["portions"])
+            # Keep task counts and full receipts even when this part consumes no platform quota.
+            totals[_vendor(part["adapter"])] += Decimal(0) if part["own_source"] else listed(line["portions"])
+    if finished:
+        db.run("DELETE FROM member_usage_preview WHERE task_id=?", source)
     return t["finished_at"][:10], totals, int(bool(totals))
 
 
@@ -200,13 +228,15 @@ def flush(db, member=None, *, batch=False):
     with localcontext() as ctx:
         ctx.prec = 80
         enabled = db.one("SELECT enabled FROM member_quota_settings WHERE id=1")
-        changes = defaultdict(Decimal)
         for row in rows:
             mid, source = row["member_id"], row["source"]
-            if (enabled and enabled["enabled"]) or db.one("SELECT 1 FROM trial_grants WHERE member_id=?", mid):
-                changes[mid] += _update(db, source)
+            wallet = db.one("SELECT 1 FROM referral_wallet WHERE member_id=?", mid)
+            change = 0
+            if wallet or (enabled and enabled["enabled"]) or db.one("SELECT 1 FROM trial_grants WHERE member_id=?", mid):
+                change = _update(db, source)
+                if wallet:
+                    change -= referral_wallet.allocate(db, mid, source, change)
             db.run("DELETE FROM member_usage_dirty WHERE member_id=? AND source=?", mid, source)
-        for mid, change in changes.items():
             if change:
                 old = db.one("SELECT used_usd FROM member_quota WHERE member_id=?", mid)
                 db.run("UPDATE member_quota SET used_usd=? WHERE member_id=?", str(Decimal(old["used_usd"]) + change), mid)
@@ -232,12 +262,13 @@ def rebuild(db, *, reprice=False):
         for mid, claude, gpt, other in db.conn.execute("SELECT member_id,claude,gpt,other FROM member_usage"):
             totals[mid] += Decimal(claude) + Decimal(gpt) + Decimal(other)
         for row in db.all("SELECT member_id,used_usd FROM member_quota"):
-            value = totals[row["member_id"]]
+            wallet = db.one("SELECT spent FROM referral_wallet WHERE member_id=?", row["member_id"])
+            value = totals[row["member_id"]] - (Decimal(wallet["spent"]) if wallet else 0)
             if value != Decimal(row["used_usd"]):
                 db.run("UPDATE member_quota SET used_usd=? WHERE member_id=?", str(value), row["member_id"])
 
 
-def activate(db, today):
+def activate(db, today, member=None):
     watch(db, True)
     ongoing = db.all("""SELECT id source,submitter_member_id member_id FROM tasks
         WHERE status IN ('queued','leased','running') AND kind IN ('run','media') AND internal_job IS NULL
@@ -247,6 +278,10 @@ def activate(db, today):
     with localcontext() as ctx:
         ctx.prec = 80
         for row in ongoing:
+            if member and row["member_id"] != member:
+                continue
+            if not member and db.one("SELECT 1 FROM referral_wallet WHERE member_id=?", row["member_id"]):
+                continue
             if db.one("SELECT 1 FROM trial_grants WHERE member_id=?", row["member_id"]):
                 continue
             db.run("INSERT OR IGNORE INTO member_usage(source,member_id) VALUES(?,?)", row["source"], row["member_id"])

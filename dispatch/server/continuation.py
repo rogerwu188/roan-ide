@@ -1138,6 +1138,8 @@ def session_bound(row):
 
 
 def project(s, row, claimant=None):
+    if row.get("status") == "queued" and row.get("kind") == "run":
+        row = s.member_quota.project(s, row)
     if (row.get("status") == "queued" and row.get("kind") == "run" and "_own_host" not in row
             and own_dispatch.active(s.db)):
         row = own_dispatch.project(s, row)

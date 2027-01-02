@@ -26,7 +26,7 @@ SETTLEMENT_BALANCE = "settlement_balance_v2"
 
 @contextmanager
 def _channel(wait):
-    if ms.remote_accounting():
+    if config.standalone() or ms.remote_accounting():
         raise ConnectionError("no local primary")
     # No site control message changes the attachment diagnostics.
     entry = Path(relay.SOCKET).lstat()

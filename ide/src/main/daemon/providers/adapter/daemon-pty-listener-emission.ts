@@ -6,6 +6,16 @@ export function emitPtyListeners<T>(listeners: readonly T[], emit: (listener: T)
   listeners.slice().forEach(emit)
 }
 
+export function isHostLossExit(exit: Omit<DaemonPtyRouterExitEvent, 'id'>): boolean {
+  return (
+    exit.hostLost === true || (exit.cause?.kind === 'unknown' && exit.cause.reason === 'host_lost')
+  )
+}
+
+export function preserveHistoryOnExit(exit: Omit<DaemonPtyRouterExitEvent, 'id'>): boolean {
+  return exit.cause?.kind === 'signaled' || isHostLossExit(exit)
+}
+
 export function createPtyExitPayload(
   id: string,
   { code, incarnationId, cause, replacedByRestart, hostLost }: Omit<DaemonPtyRouterExitEvent, 'id'>

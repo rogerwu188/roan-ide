@@ -89,6 +89,7 @@ class Hub:
         self.windows = {}
         self.workers = {}
         self.accounts = {}
+        self.local_logins = {}  # Populated only by the embedded launcher, never by a remote frame.
 
     def issue(self, s, request, user, body):
         where = origin(s, request)

@@ -22,6 +22,8 @@ import {
 import { clearChatDrafts } from './roan-chat-drafts'
 import { submitTask } from './roan-client'
 import { reviewOwner } from './roan-review-comments'
+import { trackTransfer } from './roan-transfer-progress'
+import type { RoanTransferProgress } from '../../shared/roan/transfer-types'
 
 // 全部为合成数据：假调度中心、假存储、假账号；不读取任何真实凭据或会话。
 const BASE = 'https://scheduler.example.invalid'
@@ -352,7 +354,8 @@ describe('uploadChatAttachment', () => {
       name: 'notes.txt',
       size: 10,
       sha256: sha(bytesOf('hello roan')),
-      mime: 'text/plain'
+      mime: 'text/plain',
+      part_size: 8 * 1024 * 1024
     })
     const puts = storageCalls()
     expect(puts).toHaveLength(1)
@@ -415,7 +418,7 @@ describe('uploadChatAttachment', () => {
     const out = await upload('0123456789')
     expect(out.ok).toBe(true)
     const puts = storageCalls()
-    expect(puts.map((c) => new URL(c.url).searchParams.get('partNumber'))).toEqual([
+    expect(puts.map((c) => new URL(c.url).searchParams.get('partNumber')).sort()).toEqual([
       '1',
       '2',
       '2',
@@ -431,6 +434,45 @@ describe('uploadChatAttachment', () => {
       ]
     })
     expect(restCalls('POST', `/v1/attachments/${out.id}/parts`).length).toBe(2)
+  })
+
+  async function tracked(text: string) {
+    const events: RoanTransferProgress[] = []
+    const sender = {
+      isDestroyed: () => false,
+      send: (_channel: string, event: RoanTransferProgress) => events.push({ ...event })
+    }
+    const out = await trackTransfer(sender as never, owner(), true, () => upload(text))
+    return { out, events }
+  }
+
+  it.each([
+    ['a single file', 0],
+    ['parts', 4]
+  ])(
+    'confirms %s only once the scheduler accepts it, never going back after a drop',
+    async (_name, partSize) => {
+      server.partSize = partSize
+      const dropped = partSize ? 2 : 1
+      server.storageFault = (_call, n) => (n === dropped ? 'drop' : undefined)
+      const { out, events } = await tracked('0123456789')
+      expect(out.ok).toBe(true)
+      expect(events.some((event) => event.offline)).toBe(true)
+      const sizes = events.map((event) => event.bytes)
+      expect(sizes).toEqual([...sizes].sort((a, b) => a - b))
+      const last = events.pop()
+      expect(last).toMatchObject({ bytes: 10, total: 10, confirmed: true, finished: true })
+      expect(events.at(-1)).toMatchObject({ bytes: 10, total: 10 })
+      expect(events.some((event) => event.confirmed)).toBe(false)
+    }
+  )
+
+  it('never confirms an upload the scheduler refuses after every byte was sent', async () => {
+    server.storageFault = () => new Response(null, { status: 200 })
+    const { out, events } = await tracked('0123456789')
+    expect(out.ok).toBe(false)
+    expect(events.at(-1)).toMatchObject({ bytes: 10, total: 10, finished: true })
+    expect(events.some((event) => event.confirmed)).toBe(false)
   })
 
   it('gives up after repeated storage failures, withdraws the upload and hides the link', async () => {

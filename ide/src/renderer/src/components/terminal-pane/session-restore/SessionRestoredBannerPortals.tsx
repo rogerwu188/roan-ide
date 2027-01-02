@@ -1,3 +1,4 @@
+import { RecoverableRenderErrorBoundary } from '@/components/error-boundaries/RecoverableRenderErrorBoundary'
 import { createPortal } from 'react-dom'
 import { SessionRestoredBanner } from './SessionRestoredBanner'
 import type {
@@ -23,7 +24,13 @@ export function SessionRestoredBannerPortals({
         }
         return createPortal(
           // Put wake markers in pane chrome because resumed TUIs immediately repaint the PTY screen.
-          <SessionRestoredBanner visible reason={reason} />,
+          <RecoverableRenderErrorBoundary
+            boundaryId="terminal.restored"
+            surface="overlay"
+            fallback={() => null}
+          >
+            <SessionRestoredBanner visible reason={reason} />
+          </RecoverableRenderErrorBoundary>,
           pane.container,
           `session-restored-banner-${pane.id}`
         )

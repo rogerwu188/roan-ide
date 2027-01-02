@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { setRendererUiLanguage } from '@/i18n/i18n'
+import { poolSlots } from '../../../../shared/roan/pool-summary'
 import type { RoanTaskDetail, RoanWorker } from '../../../../shared/roan/types'
 import { executorState, poolUsage, poolView, summarizePool, taskInsight } from './roan-pool-view'
 
@@ -179,6 +180,106 @@ it('counts in-use slots separately from unavailable slots and only marks a fully
     { adapter: 'codex', running: 1, total: 3, exhausted: false }
   ])
   expect(poolUsage([]).every((item) => item.total === 0 && !item.exhausted)).toBe(true)
+})
+
+describe('poolView live slots', () => {
+  it('counts running work plus remaining capacity for a single model', () => {
+    const view = poolView([
+      worker('w', 'host', {
+        adapters: ['codex'],
+        usage: [],
+        slot_total: 5,
+        slot_running: 1,
+        slot_available: 1,
+        executor_capacity: [cap('codex', 5, 4, { available: 1 })]
+      })
+    ])
+    expect(view.counts).toEqual({ total: 2, idle: 1 })
+    expect(view.terminals[0]).toMatchObject({ running: 1, total: 2 })
+    expect(view.subscriptions.map((s) => s.idle)).toEqual([0, 1, 0])
+  })
+
+  it('counts shared Claude and GPT slots once across workers on the same terminal', () => {
+    const w = worker('w', 'host', {
+      slot_total: 10,
+      slot_running: 0,
+      slot_available: 2,
+      executor_capacity: [
+        cap('claude_code', 5, 5, { available: 2 }),
+        cap('codex', 5, 5, { available: 2 })
+      ]
+    })
+    const workers = [w, { ...w, id: 'second' }]
+    const slots = poolSlots({ total: 10, running: 0, slot_available: 2 })
+    const view = poolView(workers, { slots })
+    expect(view.counts).toEqual({ total: 2, idle: 2 })
+    expect(view.terminals).toMatchObject([{ running: 0, total: 2 }])
+    expect(view.subscriptions.map((s) => s.idle)).toEqual([2, 2, 0])
+    expect(summarizePool(workers)).toMatchObject({ total: 2, idle: 2 })
+  })
+
+  it('keeps a zero memory allowance even with configured slots and an active task', () => {
+    const machine = {
+      host: 'host',
+      online: true,
+      slot_running: 1,
+      slot_available: 0,
+      mem_status_label: '内存不足'
+    }
+    const slots = poolSlots({
+      total: 10,
+      running: 1,
+      slot_available: 0,
+      machines: [machine]
+    })
+    const view = poolView([worker('w', 'host', { slot_total: 10, slot_available: 2 })], { slots })
+    expect(view.counts).toEqual({ total: 1, idle: 0 })
+    expect(view.terminals[0]).toMatchObject({ running: 1, total: 1 })
+    expect(view.subscriptions.map((s) => s.idle)).toEqual([0, 0, 0])
+  })
+
+  it('excludes offline terminals and counts only online public work in the pool total', () => {
+    const slots = poolSlots({
+      total: 10,
+      running: 3,
+      slot_available: 2,
+      machines: [
+        { host: 'offline', online: false, slot_total: 5, slot_running: 1, slot_available: 0 },
+        { host: 'private', online: true, machine: { pool_state: 'private' }, slot_running: 1 },
+        {
+          host: 'public',
+          online: true,
+          slot_running: 1,
+          slot_available: 2,
+          groups: [{ adapter: 'claude_code', available: 1 }]
+        }
+      ]
+    })
+    const view = poolView(
+      [worker('w1', 'offline', { status: 'offline' }), worker('w2', 'public')],
+      { slots }
+    )
+    expect(view.counts).toEqual({ total: 3, idle: 2 })
+    expect(view.terminals[0]).toMatchObject({ online: false, running: 1, total: 5 })
+    expect(view.subscriptions.map((s) => s.idle)).toEqual([1, 2, 0])
+  })
+
+  it('preserves configured totals and per-model fallbacks on older sites', () => {
+    const old: RoanWorker = {
+      id: 'old',
+      status: 'online',
+      slots: [{ adapter: 'codex', slots: 3, running: 1 }]
+    }
+    const view = poolView([old])
+    expect(view.counts).toEqual({ total: 3, idle: 2 })
+    expect(view.terminals[0]).toMatchObject({ running: 1, total: 3 })
+    expect(view.subscriptions[1]).toMatchObject({ signedIn: 1, idle: 2 })
+    const configured = poolView([{ ...old, slot_total: 5, slot_running: 2 }], {
+      slots: poolSlots({ total: 5, running: 2 })
+    })
+    expect(configured.counts).toEqual({ total: 5, idle: 3 })
+    expect(configured.terminals[0]).toMatchObject({ running: 2, total: 5 })
+  })
 })
 
 describe('taskInsight', () => {

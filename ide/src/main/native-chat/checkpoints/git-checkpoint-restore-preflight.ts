@@ -14,6 +14,7 @@ import {
 import { snapshotDirectoryTree, snapshotPolicyFilesForPath } from './git-checkpoint-file-identity'
 import { chunkPathspecs, listUnionLfsFilteredPaths } from './git-checkpoint-lfs-filters'
 import {
+  assertRewindParents,
   isSafeWslHostPosixPath,
   resolveContainedHostTarget
 } from './git-checkpoint-path-containment'
@@ -83,6 +84,7 @@ export async function preflightRestoreTargets(input: {
     if (!resolved) {
       throw new Error(`Cannot restore checkpoint: unsafe or out-of-workspace path "${relPath}".`)
     }
+    await assertRewindParents(resolved.hostBaseDir, resolved.hostPath)
     let info: Awaited<ReturnType<typeof lstat>>
     try {
       info = await lstat(resolved.hostPath, { bigint: true })
@@ -106,6 +108,9 @@ export async function preflightRestoreTargets(input: {
       ])
       if (!treeSnapshot) {
         throw new Error(`Could not inspect colliding directory before restore: ${relPath}`)
+      }
+      if (treeSnapshot.hasWorktree) {
+        throw new Error(`Cannot restore checkpoint: "${relPath}" contains a nested Git repository.`)
       }
       if (treeSnapshot.hasBareGitRepo) {
         throw new Error(
@@ -243,6 +248,7 @@ export async function preflightRestoreTargets(input: {
     ])
     if (
       !afterSnapshot ||
+      afterSnapshot.hasWorktree ||
       afterSnapshot.hasBareGitRepo ||
       afterSnapshot.digest !== dir.treeSnapshot ||
       afterPolicy !== dir.policySnapshot

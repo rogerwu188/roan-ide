@@ -349,7 +349,9 @@ describe('cold history prompt placement', () => {
       const output = new SessionOutputPlane({
         cols: 10,
         rows: 5,
-        historySeedChunks: inline ? [recovered + seed] : [recovered, seed],
+        historySeedChunks: inline
+          ? [recovered + seed]
+          : [recovered, seed.slice(0, 4), seed.slice(4)],
         historySeedAfterContent: true
       })
       try {

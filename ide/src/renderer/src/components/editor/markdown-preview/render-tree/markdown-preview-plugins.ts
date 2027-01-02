@@ -2,6 +2,7 @@ import type { Options as ReactMarkdownOptions } from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
+import { rehypeMarkdownPreviewColumnWidths } from './markdown-preview-table-layout'
 import rehypeSlug from 'rehype-slug'
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
 import remarkFrontmatter from 'remark-frontmatter'
@@ -153,7 +154,8 @@ export const MARKDOWN_REMARK_PLUGINS: MarkdownPluginList = [
 ]
 export const MARKDOWN_REHYPE_NORMALIZATION_PLUGINS: MarkdownPluginList = [
   [rehypeSanitize, markdownPreviewSanitizeSchema],
-  rehypeSlug
+  rehypeSlug,
+  rehypeMarkdownPreviewColumnWidths
 ]
 export const MARKDOWN_REHYPE_EXPANSION_PLUGINS: MarkdownPluginList = [
   rehypePierreHighlight,

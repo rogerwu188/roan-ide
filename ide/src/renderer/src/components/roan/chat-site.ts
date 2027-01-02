@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import type { ChatSite, RoanAuthStatus } from '../../../../shared/roan/auth-types'
 import { structuredAgentSessionDraftScopeKey } from '../native-chat/drafts/native-chat-draft-scope'
 import { translate } from '@/i18n/i18n'
+import { readQuotaAfterTurn } from './member-quota'
 
 const sites = new Map<string, ChatSite>()
 const checked = new Map<string, string | undefined>()
@@ -55,7 +56,10 @@ export function lookupChatSite(id: string, providerId?: string) {
 const working = new Set<string>()
 export function setLiveActivity(id: string, active: boolean) {
   if (active) working.add(id)
-  else working.delete(id)
+  else if (working.delete(id)) {
+    const owner = sites.get(id)?.owner
+    if (owner) readQuotaAfterTurn(owner)
+  }
 }
 
 export function hasRunningLiveChat(owner: string) {

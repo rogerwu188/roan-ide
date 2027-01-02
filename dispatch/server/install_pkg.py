@@ -28,7 +28,7 @@ CURL_RETRY = "--retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 10"
 INSTALL_CURL = f"curl -fsSL {CURL_RETRY}"
 
 PACKAGE_DIRS = ("worker", "adapters", "common")
-PACKAGE_FILES = ("ar.py", "deploy/install-worker.sh", "deploy/requirements-worker.txt")
+PACKAGE_FILES = ("worker/LICENSE", "ar.py", "deploy/install-worker.sh", "deploy/requirements-worker.txt")
 EXECUTABLE = {"deploy/install-worker.sh", "ar.py"}
 SAFE_URL = re.compile(r"^https?://[A-Za-z0-9.-]+(:\d{1,5})?$")
 
@@ -147,8 +147,8 @@ def windows_setup(server_url: str, brand: str = "") -> bytes:
 
 
 WORKER_SH = r"""#!/usr/bin/env bash
-# Copyright (c) 2026 3 Body Labs. PolyForm Noncommercial 1.0.0: https://polyformproject.org/licenses/noncommercial/1.0.0
-# Roan 多智能体任务调度中心 - worker install, straight from the scheduler (no git, no repository access needed).
+# Copyright (c) 2026 3 Body Labs. AGPL-3.0-only. https://www.gnu.org/licenses/agpl-3.0.txt
+# ROAN OS · 企业私有 Agent 算力池 - worker install, straight from the scheduler (no git, no repository access needed).
 #   @INSTALL_CURL@ @SERVER@/install/worker.sh | bash -s -- --enroll <code from /admin 添加设备>
 # Options: --name NAME (default: short host name)  --dir DIR (default ~/agent-runtime-worker)
 #          --download-only (fetch + verify + unpack, do not install); anything else goes to install-worker.sh

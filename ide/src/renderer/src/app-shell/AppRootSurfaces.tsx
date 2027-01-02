@@ -268,15 +268,19 @@ export const AppRootSurfaces = memo(function AppRootSurfaces({
         </Suspense>
       ) : null}
       <MacosUpdateRequirementHost />
-      <AppNotificationCards
-        activeView={activeView}
-        shouldMountUpdateCard={shouldMountUpdateCard}
-        chatUiHereCornerCardOpen={onboardingGate.chatUiHereCornerCardOpen}
-        onChatUiHereCornerCardClose={() => onboardingGate.setChatUiHereCornerCardOpen(false)}
-        onboardingClosedAt={onboardingGate.onboarding?.closedAt}
-      />
+      <OverlayBoundary boundaryId="overlay.notification-cards" resetKey={activeView}>
+        <AppNotificationCards
+          activeView={activeView}
+          shouldMountUpdateCard={shouldMountUpdateCard}
+          chatUiHereCornerCardOpen={onboardingGate.chatUiHereCornerCardOpen}
+          onChatUiHereCornerCardClose={() => onboardingGate.setChatUiHereCornerCardOpen(false)}
+          onboardingClosedAt={onboardingGate.onboarding?.closedAt}
+        />
+      </OverlayBoundary>
       <OverlayBoundary boundaryId="overlay.native-chat-resume-on-restart" resetKey={activeView}>
         <NativeChatResumeToasts />
+      </OverlayBoundary>
+      <OverlayBoundary boundaryId="overlay.stale-terminal-notice" resetKey={activeView}>
         <McpStaleTerminalsStartupOffer />
       </OverlayBoundary>
       {isSecondaryAppWindow() ? (

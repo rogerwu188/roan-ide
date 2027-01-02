@@ -42,6 +42,7 @@ LINE_LIMIT = 16 * 1024 * 1024
 POLL_WAIT_S = 25
 OLD_SERVER_RETRY_S = 600      # the server has no such route
 UNSAFE_RETRY_S = 600          # an executor that could not be shown to be locked is checked again this often
+MAX_PARTS = 1000              # pieces of a tool answer in one report
 IDLE_BEAT_S = 2.0             # an empty report while nothing is printed: how a cancelled request is noticed
 REPORT_LEASE_S = 10.0         # leave time for CLI teardown before the server considers the worker lost at 15s
 FIRST_EVENT_S = 20.0         # no model event, even if the CLI is chatty
@@ -90,7 +91,8 @@ def cli_error(value):
 class Activity:
     """One turn's clock, independent of both text output and HTTP reports."""
 
-    def __init__(self):
+    def __init__(self, first_s=None):
+        self.first_s = first_s
         self.start()
 
     def start(self):
@@ -116,7 +118,7 @@ class Activity:
         work = asyncio.create_task(answer)
         try:
             while not work.done():
-                left = (EVENT_IDLE_S if self.seen else FIRST_EVENT_S) - self.silent_s()
+                left = (EVENT_IDLE_S if self.seen else self.first_s or FIRST_EVENT_S) - self.silent_s()
                 if left <= 0:
                     raise EntryError("silent")
                 await asyncio.wait([work], timeout=left)
@@ -155,7 +157,9 @@ async def process(argv: list, cwd: Path, *, env=None, trial=None):
                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     if trial:
         from worker.trial_sandbox import Launch
-        proc = await Launch(trial, "", cwd.parent).spawn(argv, cwd, **options)
+        launch = Launch(trial, "", cwd.parent)
+        launch.extra_env = env or {}
+        proc = await launch.spawn(argv, cwd, **options)
     else:
         proc = await asyncio.create_subprocess_exec(*argv, cwd=str(cwd), env=agent_env(env), **options)
     shield.order(proc.pid)
@@ -196,10 +200,12 @@ async def json_lines(proc):
 
 # ------------------------------------------------------------------ claude
 
-def claude_timeouts():
+def claude_timeouts(first_s=None):
     # API_TIMEOUT_MS bounds headers, not the stream. Avoid replaying a broken stream as a second request.
-    first, idle = str(int(FIRST_EVENT_S * 1000)), str(int(EVENT_IDLE_S * 1000))
-    return {"API_TIMEOUT_MS": first, "CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS": first,
+    first, idle = str(int((first_s or FIRST_EVENT_S) * 1000)), str(int(EVENT_IDLE_S * 1000))
+    # Without tools the CLI still reads a file named as @path in a prompt, and adds it to the request.
+    return {"CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
+            "API_TIMEOUT_MS": first, "CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS": first,
             "CLAUDE_STREAM_IDLE_TIMEOUT_MS": idle, "CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS": idle,
             "CLAUDE_CODE_MAX_RETRIES": "0", "CLAUDE_CODE_RETRY_WATCHDOG": "0",
             "CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK": "1"}
@@ -363,7 +369,8 @@ def codex_thread(cwd: str, model: Optional[str], system: str, mcp_names: list) -
 
 class AgentText:
     """Only agentMessage text from the ephemeral thread and its one turn."""
-    def __init__(self, thread):
+    def __init__(self, thread, items=CODEX_ITEMS):
+        self.items = items
         self.thread, self.turn = thread, None
         self.order = {}
         self.hidden = set()
@@ -375,7 +382,7 @@ class AgentText:
         return self.order.setdefault(key, len(self.order)), 0
 
     def agent(self, item, *, started=False):
-        if item.get("type") not in CODEX_ITEMS:
+        if item.get("type") not in self.items:
             raise EntryError("unsafe")
         if item["type"] == "agentMessage":
             if not started and item.get("status", "completed") != "completed":
@@ -416,6 +423,7 @@ class AgentText:
 
 class Codex:
     """One `codex app-server` over stdio: a handful of JSON-RPC calls, strict about anything it did not expect."""
+    ITEMS = CODEX_ITEMS
 
     def __init__(self, proc):
         self.proc, self.n, self.lines = proc, 0, json_lines(proc)
@@ -432,7 +440,8 @@ class Codex:
         async for obj in self.lines:
             method = obj.get("method") or ""
             if method and "id" in obj:   # the server side asks us something: an approval, a tool call, a question
-                raise EntryError("unsafe", "codex asked for " + method)
+                await self.asked(obj)
+                continue
             if method.startswith("mcpServer/startupStatus"):
                 raise EntryError("unsafe", "codex started an MCP server")
             if "error" in obj and "id" in obj:
@@ -444,10 +453,13 @@ class Codex:
                     raise fault
             if method in ("item/started", "item/completed"):
                 kind = ((obj.get("params") or {}).get("item") or {}).get("type")
-                if kind not in CODEX_ITEMS:
+                if kind not in self.ITEMS:
                     raise EntryError("unsafe", f"codex item {kind}")
             return obj
         raise cli_error(self.proc.err_text())
+
+    async def asked(self, obj) -> None:
+        raise EntryError("unsafe", "codex asked for " + obj["method"])
 
     async def call(self, method: str, params: dict) -> dict:
         self.n += 1
@@ -472,9 +484,9 @@ class Codex:
             self.provider = provider
         return list(cfg.get("mcp_servers") or {})
 
-    async def turn(self, cwd: str, model: Optional[str], system: str, prompt: str, mcp_names: list, emit: Emit,
-                   images=(), effort=None, activity=None) -> dict:
-        params = codex_thread(cwd, model, system, mcp_names)
+    async def thread(self, cwd: str, model: Optional[str], system: str, mcp_names: list, activity=None, **more) -> str:
+        """A new thread that was shown to be locked. Returns its id."""
+        params = codex_thread(cwd, model, system, mcp_names) | more
         # The tool probe supplies its entire temporary provider on the command line.
         # A per-thread partial override there would be parsed before that definition.
         if activity and self.provider:
@@ -490,8 +502,13 @@ class Codex:
         if activity:
             activity.start()   # initialize, config/read and thread/start replies precede this turn
             activity.model = started.get("model")
-        await self.call_turn(started["thread"]["id"], prompt, images, effort)
-        usage, output = {}, AgentText(started["thread"]["id"])
+        return started["thread"]["id"]
+
+    async def turn(self, cwd: str, model: Optional[str], system: str, prompt: str, mcp_names: list, emit: Emit,
+                   images=(), effort=None, activity=None) -> dict:
+        thread = await self.thread(cwd, model, system, mcp_names, activity)
+        await self.call_turn(thread, prompt, images, effort)
+        usage, output = {}, AgentText(thread)
         while True:
             obj = await self.next()
             method, p = obj.get("method"), obj.get("params") or {}
@@ -529,9 +546,12 @@ class Codex:
 
     async def call_turn(self, thread: str, prompt: str, images=(), effort=None) -> None:
         # The reply to turn/start may come after the first notifications: do not wait for it.
+        await self.ask(thread, [*(("image", i) for i in images), ("text", prompt)], effort)
+
+    async def ask(self, thread, blocks, effort=None) -> None:
         self.n += 1
-        content = [{"type": "image", "url": f"data:{i['media_type']};base64,{i['data']}"} for i in images]
-        content.append({"type": "text", "text": prompt})
+        content = [{"type": "text", "text": value} if kind == "text" else
+                   {"type": "image", "url": f"data:{value['media_type']};base64,{value['data']}"} for kind, value in blocks]
         await self.send(id=self.n, method="turn/start", params={
             "threadId": thread, "input": content,
             "effort": effort or config.get("AGENT_RUNTIME_OPENAI_ENTRY_CODEX_EFFORT") or "medium"})
@@ -831,6 +851,8 @@ class Lane:
         self.state: dict = {}     # adapter -> {"sig", "at", "ok", "models", "catalog"}
         self.jobs: set = set()
         self.warm = WarmPool(worker)
+        self.waiting = entry_tools.Waiting(self)     # sessions whose tool calls are with the caller
+        self.trying: Optional[asyncio.Task] = None   # the check of the tools
         self.poll_done = asyncio.Event()
         self.poll_done.set()
 
@@ -861,6 +883,7 @@ class Lane:
                 probe = probe_codex if a == "codex" else probe_claude
                 s.update(await asyncio.wait_for(probe(self.binary(a)), 120), ok=True)
                 self.log(f"openai entry: {a} open (no tools, verified)")
+                self.try_tools(a, s)
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -868,8 +891,22 @@ class Lane:
             s["at"] = time.monotonic()
             self.state[a] = s
 
+    def try_tools(self, adapter: str, state: dict) -> None:
+        """Beside the lane: chats without tools do not wait for this."""
+        before = self.trying
+
+        async def work():
+            if before:
+                await asyncio.gather(before, return_exceptions=True)
+            state["tools"] = await entry_tools.check(adapter, self.binary(adapter), state, self.log)
+        self.trying = asyncio.create_task(work())
+
     def open(self) -> dict:
         return {a: self.state[a].get("models") for a in self.names() if (self.state.get(a) or {}).get("ok")}
+
+    def relays(self) -> list:
+        """The executors that were shown to hand on a caller's tools, and only those."""
+        return [a for a in self.open() if self.state[a].get("tools")]
 
     def held(self) -> bool:
         return held(self.worker)
@@ -885,6 +922,7 @@ class Lane:
                     await asyncio.sleep(wait)
                 if self.held():
                     await self.warm.trim(clear=True)
+                    await self.waiting.trim(clear=True)
                     wait = 5.0
                     continue
                 try:
@@ -896,6 +934,7 @@ class Lane:
                     self.poll_done.clear()
                     r = await self.worker.post("/w/openai/lease", {
                         "worker_id": self.worker.worker_id, "checked": enabled, "images": True, "adapters": self.open(),
+                        "tools": self.relays(),
                         "assist": True, "trial_isolation": getattr(self.worker, "trial_ready", False),
                         "warm": [k[0] for k in self.warm.idle]},
                         timeout=POLL_WAIT_S + 15)
@@ -912,6 +951,7 @@ class Lane:
                 finally:
                     self.poll_done.set()
                 await self.warm.trim(clear=not data.get("assist_enabled"))
+                await self.waiting.trim()
                 changed, enabled = enabled != bool(data.get("enabled")), bool(data.get("enabled"))
                 if not data.get("request") and not changed and time.monotonic() - asked < 1:
                     wait = 1.0    # a server that does not hold the poll open must not be asked in a tight loop
@@ -925,13 +965,15 @@ class Lane:
                         job.add_done_callback(lambda _: wake())
         finally:
             self.warm.closed = True
-            for j in list(self.jobs):
+            pending = [*self.jobs, *([self.trying] if self.trying else ())]
+            for j in pending:
                 j.cancel()
-            await asyncio.gather(*self.jobs, return_exceptions=True)
+            await asyncio.gather(*pending, return_exceptions=True)
             await self.warm.trim(clear=True)
+            await self.waiting.close()
 
     async def run(self, req: dict) -> None:
-        report = Report(self.worker, req["id"], restart=req.get("restart", False))
+        report = Report(self.worker, req["id"], restart=req.get("restart", False), tools="tools" in req)
         sender = asyncio.create_task(report.loop())
         work = asyncio.create_task(self.answer(req, report))
         try:
@@ -980,6 +1022,8 @@ class Lane:
             if not await asyncio.to_thread(trial_sandbox.ready):
                 self.worker.trial_ready = False
                 raise EntryError(trial_isolation.UNAVAILABLE)
+        if "tools" in req:
+            return await entry_tools.answer(self.waiting, req, self.binary(a), s, report, trial)
         if req.get("assist") and not trial:
             return await self.warm.answer(req, self.binary(a), s, report.text, activity=report.activity, fresh=fresh)
         if a == "codex":
@@ -991,10 +1035,12 @@ class Lane:
 class Report:
     """Sends what was printed as it comes: whatever piled up during one POST goes with the next."""
 
-    def __init__(self, worker, rid: str, *, restart=False):
+    def __init__(self, worker, rid: str, *, restart=False, tools=False):
         self.worker, self.rid = worker, rid
         self.restart = restart
-        self.activity = Activity()
+        self.activity = Activity(entry_tools.FIRST_S if tools else None)
+        self.parts = [] if tools else None      # of an answer with tools: text, calls and their arguments in order
+        self.more = {}                          # what the last report says beside the usage
         self.buf, self.seq, self.end = [], 0, None
         self.accepted = asyncio.Event()
         self.wake = asyncio.Event()
@@ -1003,8 +1049,16 @@ class Report:
         self.buf.append(t)
         self.wake.set()
 
+    async def part(self, kind: str, value) -> None:
+        if self.parts and kind != "call" and kind in self.parts[-1]:
+            self.parts[-1][kind] += value
+        else:
+            self.parts.append({kind: value})
+        self.wake.set()
+
     def finish(self, usage: Optional[dict] = None, error: Optional[str] = None, category=None) -> None:
-        self.end = {"done": True, "usage": usage or self.activity.usage or None, "error": error}
+        self.end = {"done": True, "usage": usage or self.activity.usage or None, "error": error,
+                    **({} if error else self.more)}
         if category:
             self.end["category"] = category
         self.wake.set()
@@ -1020,6 +1074,13 @@ class Report:
             body = {"seq": self.seq, "text": text, "model_seen": self.activity.seen,
                     "cli_silent_s": round(quiet, 3), "max_event_gap_ms": round(max(quiet, self.activity.max_gap) * 1000),
                     **(end or {})}
+            if self.parts:
+                body["parts"], self.parts = self.parts[:MAX_PARTS], self.parts[MAX_PARTS:]
+                if self.parts:      # the rest, and the end, with the next report
+                    for k in end or ():
+                        body.pop(k)
+                    end = None
+                    self.wake.set()
             if self.restart:
                 body["restart"] = True
             if not end and self.activity.usage:
@@ -1050,3 +1111,6 @@ class Report:
                 return False
             await asyncio.sleep(pause)
         return False
+
+
+from worker import entry_tools  # noqa: E402  (it builds on this module)

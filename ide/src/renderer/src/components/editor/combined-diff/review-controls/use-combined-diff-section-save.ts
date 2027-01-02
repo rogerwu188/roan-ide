@@ -31,6 +31,7 @@ export function useCombinedDiffSectionSave({
   const writtenBySectionRef = useRef(
     new Map<string, { operation: DiffSection['operation']; content: string }>()
   )
+  const confirm = useContext(ConfirmationDialogContext)
   const runSectionSave = useCallback(
     async (
       sectionKey: string,
@@ -94,12 +95,15 @@ export function useCombinedDiffSectionSave({
                     requireLosslessUtf8:
                       mode !== 'convert' &&
                       (utf8DiskSignature !== undefined || loaded.includes('\uFFFD'))
-                  }
+                  },
+              () => operation.assertCurrent(),
+              undefined,
+              confirm ? () => confirmEditorUtf8Conversion(confirm, section.path) : undefined
             )
           }
         )
         if (!writeResult.ok) {
-          if (writeResult.diskConflict === 'not-utf8') {
+          if (writeResult.diskConflict === 'not-utf8' && mode !== 'overwrite') {
             return 'not-utf8'
           }
           markConflict()
@@ -160,10 +164,9 @@ export function useCombinedDiffSectionSave({
       }
       return undefined
     },
-    [file.filePath, sectionsRef, setSections]
+    [confirm, file.filePath, sectionsRef, setSections]
   )
 
-  const confirm = useContext(ConfirmationDialogContext)
   // Build each precondition after that section’s prior save settles.
   const sectionSaveChainsRef = useRef(new Map<string, Promise<void>>())
   const handleSectionSave = useCallback(

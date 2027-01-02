@@ -49,6 +49,25 @@ describe('loading a corrupt workspace directory history (#14016)', () => {
     rmSync(testState.dir, { recursive: true, force: true })
   })
 
+  it('salvages settings siblings before command, proxy and voice migrations', async () => {
+    writeProfileSettings({
+      agentCmdOverrides: 'corrupt',
+      agentYoloDefaultsMigrated: false,
+      sourceControlAi: null,
+      httpProxyUrl: { bad: true },
+      voice: { enabled: 'yes', sttModel: 1234, modelsDir: '/custom/models' },
+      theme: 'dark',
+      futureField: { version: 3 }
+    })
+    const settings = (await createStore()).getSettings()
+    expect(settings.agentCmdOverrides).toEqual({})
+    expect(settings.voice?.modelsDir).toBe('/custom/models')
+    expect(typeof settings.voice?.sttModel).toBe('string')
+    expect(settings.theme).toBe('dark')
+    expect(Reflect.get(settings, 'futureField')).toEqual({ version: 3 })
+    expect(settings.httpProxyUrl).toBe('')
+  })
+
   it('drops malformed entries so worktree list/ps layouts build', async () => {
     writeProfileSettings({
       workspaceDir: 'D:/roan/workspaces',

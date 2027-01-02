@@ -49,6 +49,9 @@ def local_identity(app):
     # A managed deployment must prove its registration. Never interpret an invalid
     # mirror mount as main, even if the HTTP Host header says otherwise.
     # local_site checks the original identity before looking for a new installation's credentials.
+    if config.standalone():
+        from server import site_link_client
+        return site_link_client.local_identity()
     if config.self_managed() or config.ENV_FILE.parent.parent == ms.ROOT:
         return sites.local_site(app.PRIMARY_HOST)
     if app.primary_site() and not config.get("AGENT_RUNTIME_PROJECT").startswith("pool-"):

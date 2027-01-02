@@ -156,7 +156,8 @@ VISIBLE = """FROM inbox_delivery d JOIN tasks t ON t.id=d.ticket_id
              JOIN members u ON u.instance_id=d.member_id
              JOIN projects p ON p.name=COALESCE(t.project,'default')
              WHERE t.status IN ('queued','running') AND p.archived_at IS NULL
-               AND (u.role='admin' OR EXISTS (SELECT 1 FROM member_projects g
+               AND (u.role='admin' OR (d.system=1 AND t.created_by='referral-credit' AND t.target=d.member_id)
+                    OR EXISTS (SELECT 1 FROM member_projects g
                    WHERE g.project=u.project AND g.email=u.email AND g.pname=p.name))"""
 
 
@@ -487,7 +488,7 @@ def act(user, tid, body):
         if not s.cloud_space.mark_notice_seen(s.db, mid, tid, s.now):
             raise HTTPException(404, {"error_code": "NOT_YOUR_INBOX"})
         return {"ok": True}
-    row = s.db.one(f"SELECT d.* {VISIBLE} AND d.ticket_id=? AND d.member_id=?", tid, mid)
+    row = s.db.one(f"SELECT d.*,t.created_by {VISIBLE} AND d.ticket_id=? AND d.member_id=?", tid, mid)
     if not row:
         raise HTTPException(404, {"error_code": "NOT_YOUR_INBOX"})
     t = s.inbox_task(tid)

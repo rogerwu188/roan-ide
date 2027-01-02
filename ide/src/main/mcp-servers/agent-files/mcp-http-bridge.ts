@@ -12,7 +12,7 @@ import {
   neverReachedServer,
   RECONNECT_ID,
   TERMINATE_SESSION_TIMEOUT_MS,
-  terminateSessionWithTimeout,
+  UpstreamSessions,
   waitForShutdown,
   type Connect,
   type HttpConnection,
@@ -27,6 +27,7 @@ export type { Connect, HttpConnection, UpstreamTransport } from './mcp-http-brid
  * handshake on a fresh session and sends the message once more.
  */
 export class HttpBridge {
+  private readonly sessions = new UpstreamSessions(() => this.upstream)
   private upstream: UpstreamTransport | null = null
   private reopeningUpstream: UpstreamTransport | null = null
   private closed = false
@@ -80,17 +81,13 @@ export class HttpBridge {
     const { upstream, reopeningUpstream } = this
     this.upstream = this.reopeningUpstream = null
     const closeError = new Error('The MCP bridge closed.')
-    if (upstream) {
-      this.failPendingFor(upstream, closeError)
+    for (const transport of [upstream, reopeningUpstream]) {
+      if (transport) {
+        this.failPendingFor(transport, closeError)
+        void this.sessions.retire(transport, this.terminateSessionTimeoutMs)
+      }
     }
-    if (reopeningUpstream) {
-      this.failPendingFor(reopeningUpstream, closeError)
-      await reopeningUpstream.close().catch(() => {})
-    }
-    if (upstream) {
-      await terminateSessionWithTimeout(upstream, this.terminateSessionTimeoutMs)
-      await upstream.close().catch(() => {})
-    }
+    await this.sessions.drain()
     await this.stdio.close()
   }
 
@@ -108,7 +105,7 @@ export class HttpBridge {
   private install(upstream: UpstreamTransport): void {
     if (this.closed) {
       this.failPendingFor(upstream, new Error('The MCP bridge closed.'))
-      void upstream.close().catch(() => {})
+      void this.sessions.retire(upstream, this.terminateSessionTimeoutMs)
       return
     }
     const previous = this.upstream
@@ -116,7 +113,7 @@ export class HttpBridge {
     this.generation += 1
     if (previous) {
       this.failPendingFor(previous, new Error('The MCP session was replaced.'))
-      void previous.close().catch(() => {})
+      void this.sessions.retire(previous, this.terminateSessionTimeoutMs)
     }
   }
 
@@ -181,7 +178,9 @@ export class HttpBridge {
     })
     this.sending.add(message.id)
     try {
-      await upstream.send(message)
+      await (isInitialize(message)
+        ? this.sessions.initialize(upstream, message)
+        : upstream.send(message))
     } catch (error) {
       if (this.pending.get(message.id)?.upstream === upstream) {
         this.pending.delete(message.id)
@@ -272,7 +271,7 @@ export class HttpBridge {
     }
     const upstream = await this.create(connection)
     if (this.closed) {
-      await upstream.close().catch(() => {})
+      await this.sessions.retire(upstream, this.terminateSessionTimeoutMs)
       throw new Error('The MCP bridge closed.')
     }
     this.reopeningUpstream = upstream
@@ -282,7 +281,8 @@ export class HttpBridge {
       }
     } catch (error) {
       // The old session stays in place, so the next message fails the same way and tries again.
-      await upstream.close().catch(() => {})
+      // A stalled handshake must not hold the next request through the teardown deadline.
+      void this.sessions.retire(upstream, this.terminateSessionTimeoutMs)
       throw error
     } finally {
       if (this.reopeningUpstream === upstream) {
@@ -290,7 +290,7 @@ export class HttpBridge {
       }
     }
     if (this.closed) {
-      await upstream.close().catch(() => {})
+      await this.sessions.retire(upstream, this.terminateSessionTimeoutMs)
       throw new Error('The MCP bridge closed.')
     }
     this.install(upstream)
@@ -315,7 +315,8 @@ export class HttpBridge {
     // Shutdown rejects this while the send is still in flight, before anything awaits it.
     void answered.catch(() => {})
     try {
-      await Promise.race([upstream.send({ ...handshake, id }), answered, expired])
+      const sent = this.sessions.initialize(upstream, { ...handshake, id })
+      await Promise.race([sent, answered, expired])
       const answer = await Promise.race([answered, expired])
       if ('error' in answer) {
         throw new Error(answer.error.message || 'The server rejected the replayed handshake.')

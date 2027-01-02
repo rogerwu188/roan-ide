@@ -603,14 +603,14 @@ def contains(r, online):
 
 def git_reason(step, why):
     if why.startswith(("no access", "repository not found")):
-        return ("调度中心没有读取仓库的权限，发布记录里也查不到这个提交",
-                "the scheduler has no access to the repository, and the release records do not show this commit")
+        return ("后台没有读取仓库的权限，发布记录里也查不到这个提交",
+                "the server has no access to the repository, and the release records do not show this commit")
     if why.startswith(("network", "timeout")):
-        return "调度中心连接仓库失败或超时", "the connection to the repository failed or timed out"
+        return "后台连接仓库失败或超时", "the connection to the repository failed or timed out"
     if why.startswith("commit not on the remote"):
         return "仓库里找不到线上版本或合并提交", "the repository does not have the online version or the merge commit"
     if why.startswith("disk"):
-        return "调度中心磁盘空间不足", "the scheduler is out of disk space"
+        return "后台磁盘空间不足", "the server is out of disk space"
     return f"读取仓库历史出错（git {step}，{why}）", f"reading the repository history failed (git {step}, {why})"
 
 

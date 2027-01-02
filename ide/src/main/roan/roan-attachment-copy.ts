@@ -8,12 +8,11 @@ import {
 import { reviewOwner } from './roan-review-comments'
 import { isTransferUrl } from '../../shared/roan/transfer-url'
 import { MAX_CHAT_ATTACHMENT_BYTES } from '../../shared/roan/chat-limits'
-import { createHash } from 'node:crypto'
+import { downloadBytes } from './roan-range-download'
 import type { RoanChatInputCopy, RoanChatAttachmentUploadResult } from '../../shared/roan/types'
 import { getTaskWithKey, getMeWithKey, listProjectsWithKey } from './roan-client'
 import { ATTACHMENT_ID_RE, DRAFT_ID_RE, checkDraftForUpload } from './roan-chat-drafts'
 import {
-  TRANSFER_TIMEOUT_MS,
   TASK_ID_RE,
   resolveIdentity,
   stillSameOwner,
@@ -54,11 +53,14 @@ export async function copyChatInput(
       return checked
     }
   }
-  const me = await getMeWithKey(cred.key, cred.baseUrl)
+  const [me, projects, response] = await Promise.all([
+    getMeWithKey(cred.key, cred.baseUrl),
+    listProjectsWithKey(cred),
+    getTaskWithKey(cred, input.taskId)
+  ])
   if (!me.ok || reviewOwner(cred.baseUrl, me.data?.email) !== owner) {
     return unavailable
   }
-  const projects = await listProjectsWithKey(cred)
   if (
     !projects.ok ||
     !Array.isArray(projects.data?.projects) ||
@@ -67,7 +69,6 @@ export async function copyChatInput(
   ) {
     return unavailable
   }
-  const response = await getTaskWithKey(cred, input.taskId)
   const task = response.data
   if (!response.ok || !task || task.id !== input.taskId || !restoreFailure(task, input.project)) {
     return unavailable
@@ -88,37 +89,38 @@ export async function copyChatInput(
   }
 
   try {
-    const res = await fetch(url, {
-      credentials: 'omit',
-      redirect: 'error',
-      signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS)
-    })
-    if (res.status !== 200 || !res.body) {
-      await res.body?.cancel()
-      return unavailable
-    }
-    const reader = res.body.getReader()
-    const chunks: Uint8Array[] = []
-    let size = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) {
-        break
-      }
-      size += value.byteLength
-      if (size > (file.size ?? MAX_CHAT_ATTACHMENT_BYTES)) {
-        await reader.cancel()
-        return unavailable
-      }
-      chunks.push(value)
-    }
-    const bytes = Buffer.concat(chunks, size)
-    if (
-      (file.size != null && size !== file.size) ||
-      (file.sha256 != null &&
-        createHash('sha256').update(bytes).digest('hex') !== file.sha256.toLowerCase()) ||
-      !(await stillSameOwner(cred, owner))
-    ) {
+    const bytes = await downloadBytes(
+      {
+        url,
+        size: file.size ?? undefined,
+        sha256: file.sha256 ?? undefined,
+        refresh: async () => {
+          if (!(await stillSameOwner(cred, owner))) {
+            return
+          }
+          const next = await getTaskWithKey(cred, input.taskId)
+          const fresh = next.data
+          if (!next.ok || !fresh || fresh.id !== task.id || !restoreFailure(fresh, input.project)) {
+            return
+          }
+          const inputs = turnInputs(fresh)
+          const matches = inputs.filter((item) => item.id === file.id)
+          const current = matches[0]
+          if (
+            inputs.length > (initialInputCount(fresh) ?? -1) ||
+            matches.length !== 1 ||
+            current.sha256 !== file.sha256 ||
+            current.size !== file.size ||
+            inputAvailability(current, cred.baseUrl) !== 'available'
+          ) {
+            return
+          }
+          return current.download_url || current.url || undefined
+        }
+      },
+      MAX_CHAT_ATTACHMENT_BYTES
+    )
+    if (!(await stillSameOwner(cred, owner))) {
       return unavailable
     }
 

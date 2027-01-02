@@ -10,6 +10,9 @@ import { ColdRestoreReplayWriter } from './cold-restore-replay-writer'
 import { DurableHistoryReplayEmulator } from './durable-history-replay-emulator'
 import { replayIncrementalLogBatches } from './terminal-history-probe'
 
+// A replayable prefix is not proof that every output record in the last batch reached disk.
+export const CUT_LOG_SEQ = -1
+
 export type ColdRestoreInfo = {
   snapshotAnsi: string
   scrollbackAnsi: string
@@ -139,13 +142,13 @@ export async function coldRestoreInfoFromIncrementalLog(opts: {
     if (!(await replayIncrementalLogBatches(replay, log.batches))) {
       return { restoreInfo: null, readFailed: true }
     }
-    const lastBatch = log.batches.at(-1)!
+    const lastBatchSeq = log.truncatedTail ? CUT_LOG_SEQ : log.batches.at(-1)!.seq
     if (continueLogReplay) {
       continuing = true
       const continued = await continueLogReplay({
         emulator,
         replay,
-        lastBatchSeq: lastBatch.seq,
+        lastBatchSeq,
         cwd: emulator.getCwd() ?? meta.lastProbedCwd ?? checkpoint?.cwd ?? meta.cwd,
         resizeModel: meta.resizeModel
       })
@@ -158,7 +161,7 @@ export async function coldRestoreInfoFromIncrementalLog(opts: {
     const cwd = snapshot.cwd ?? meta.lastProbedCwd ?? checkpoint?.cwd ?? null
     return {
       restoreInfo: coldRestoreInfoFromSnapshot(
-        { ...snapshot, pendingOutputSeq: lastBatch.seq },
+        { ...snapshot, pendingOutputSeq: lastBatchSeq },
         cwd,
         meta
       ),

@@ -171,7 +171,9 @@ def login_routes(s, router):
             here = "/admin/connect/mobile?" + urlencode(params.model_dump())
             return RedirectResponse("/admin?next=" + quote(here, safe=""), status_code=303, headers=NO_STORE)
         html = Template(PAGE.read_text(encoding="utf-8").replace("__I18N_VERSIONS__", s.language_versions(s.CODE_ROOT)))
-        body = html.safe_substitute(params=escape(params.model_dump_json()), email=escape(user["email"]))
+        role = user.get("stored_role") or user["role"]
+        body = html.safe_substitute(params=escape(params.model_dump_json()), email=escape(user["email"]),
+                                    role=escape(role), role_label=escape(s.ROLES[role]))
         return s.ide_page(s.site_brand.runtime_page(body))
 
     @router.post("/v1/connect/mobile/authorize")
@@ -367,7 +369,11 @@ def task_routes(s, router, auth):
         bound = s.key_project(user)
         default = bound if bound in projects else (
             s.DEFAULT_PROJECT if s.DEFAULT_PROJECT in projects else next(iter(projects), None))
-        return {"email": person["email"], "name": person["name"] or person["email"].split("@")[0],
+        with s.db.conn.reading(display=True) as conn:
+            usage = s.usage_display.snapshot(conn, s.now()[:10], 1, s.p_sql(projects), projects,
+                                             member=person["instance_id"])
+        return {"today_usage": usage["today"],
+                "email": person["email"], "name": person["name"] or person["email"].split("@")[0],
                 "role": "admin" if person["role"] == "admin" else "member", "default_project": default,
                 "projects": [{"name": p, "display_name": s.project_display(p) or p} for p in projects]}
 
@@ -455,6 +461,9 @@ def task_routes(s, router, auth):
                     item["download_path"] = view["download_path"].replace("/v1/tasks/", "/v1/mobile/tasks/", 1)
                 outputs.append(item)
         _wait_views(s, [t])
+        if t["kind"] == "run":
+            with s.db.conn.reading(display=True) as conn:
+                t["token_usage"] = s.usage_display.task(conn, task_id, s.now()[:10])
         t["receipt"] = receipt(t)
         t["failure"] = fail_reasons.view(t)
         for key in ("result", "adapter", "stops", "policy_overridden", "task_model", "task_effort",

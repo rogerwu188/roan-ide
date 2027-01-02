@@ -1,7 +1,7 @@
 """direct answers in OpenAI and Anthropic formats (docs/openai-entry.md).
 
   GET  /openai/v1/models             POST /openai/v1/chat/completions      an entry key only
-  POST /anthropic/v1/messages (compat_api routes by key)
+  POST /anthropic/v1/messages, /openai/v1/responses (compat_api routes by key)
   GET  /openai/v1/health             no key, says nothing about the pool
   /v1/admin/openai-entry/*           keys, model names, recent requests, hourly numbers (administrators)
   POST /w/openai/lease, /w/openai/{id}/events                              workers (worker/openai_entry.py)
@@ -35,7 +35,7 @@ from common.entry_output import GPTText, OutputConflict
 from common.entry_prompt import VERBOSITY, split_messages
 from server import retention
 from server import channel_budget, entry_access, release_calls, settlement_admission, site_reset
-from server import (attach, compat_api, compat_formats, dispatch_policy, mirror_models, source_policy, entry_images, entry_usage,
+from server import (attach, compat_api, compat_formats, dispatch_policy, mirror_models, source_policy, entry_images, entry_sessions, entry_usage, entry_wire,
                     model_gateway, model_policy, safety_policy, site_brand, task_models, usage_costs, usage_report)
 
 SCHEMA = """
@@ -78,9 +78,11 @@ LOOK_S = 0.4           # while everything is busy: how often to look again
 IDLE_S = 120.0         # nothing new for this long in the middle of an answer
 TOTAL_S = 900.0        # a whole answer; with high reasoning effort LONG_S: a small game took ten minutes at ultra
 COOLDOWN_S = 300.0     # after an executor said its quota / login is used up, for this lane only
-REFUSED = ("tools", "functions", "tool_choice", "function_call", "audio", "top_logprobs")
-USED = {"model", "messages", "stream", "stream_options", "n", "logprobs", "modalities", "reasoning_effort",
-        "user", "safety_identifier", *REFUSED}
+TOOL_FIRST_S = 120.0   # tool declarations and a whole coding session come in front of every answer
+USED = {"model", "stream", "stream_options", "user", "safety_identifier", "tools", "tool_choice"}
+USED_BY = {entry_wire.CHAT: {"messages", "n", "reasoning_effort", "parallel_tool_calls", "functions", "function_call"},
+           entry_wire.MESSAGES: {"messages", "system", "reasoning_effort"},
+           entry_wire.RESPONSES: {"input", "instructions", "reasoning", "parallel_tool_calls", "store"}}
 OUTPUT_LIMITS = ("max_tokens", "max_completion_tokens", "max_output_tokens")
 CLAUDE_COMPAT = 8192
 # Messages output only. Use the existing API test client's 16k request for the site's
@@ -106,6 +108,7 @@ s = None                      # server.app
 stations: dict = {}           # worker_id -> Station
 jobs: dict = {}               # request id -> Job
 key_load: dict = {}           # key id -> requests in progress
+waiting_sessions = entry_sessions.Sessions()
 cooldown: dict = {}           # (host, adapter) -> monotonic time
 _pruned = 0.0
 
@@ -196,6 +199,7 @@ class Station:
         self.assist = False
         self.warm = set()
         self.images = False
+        self.tools = False               # True or the adapters that hand on a caller's tools
         self.trial_isolation = False
         self.seen = 0.0
         self.used = 0.0
@@ -230,6 +234,15 @@ class Job:
         self.output_limits = {}
         self.daily_remaining = None
         self.stop_reason = "end_turn"
+        self.beat_at = 0.0
+        self.waiting = None     # the station session that made the calls this request brings results for
+        self.tools = None       # entry_wire.Tools where this request needs a source that can relay tools
+
+    def prompt_estimate(self, images=True):
+        size = sum(estimate(entry_wire.message_text(m)) for m in self.messages)
+        if images:
+            size += sum(len(m.get("images", ())) for m in self.messages) * channel_budget.IMAGE_TOKENS
+        return size + (estimate(self.tools.text()) if self.tools else 0)
 
     def claude_max_tokens(self, model):
         if self.assist:
@@ -241,8 +254,7 @@ class Job:
             limit = min(limit, value)
         if self.daily_remaining is not None:
             # As with admission, this is a snapshot. Only the final receipt knows the exact prompt cost.
-            prompt = sum(estimate(m["content"]) + len(m.get("images", ())) * channel_budget.IMAGE_TOKENS
-                         for m in self.messages)
+            prompt = self.prompt_estimate()
             if prompt >= self.daily_remaining:
                 raise daily_token_limit(int(time.time()))
             limit = min(limit, self.daily_remaining - prompt)
@@ -250,7 +262,16 @@ class Job:
 
     @property
     def finish_reason(self):
+        if self.stop_reason == "tool_use":
+            return "function_call" if self.tools and self.tools.legacy else "tool_calls"
         return "length" if self.stop_reason != "end_turn" else "stop"
+
+    def beat(self):
+        """The source is at work without anything to show. Keeps the idle clock of a tool request honest."""
+        now = time.monotonic()
+        if now - self.beat_at > 1:
+            self.beat_at = now
+            self.q.put_nowait({"beat": True})
 
     def provider_block(self, category, origin):
         """Record at receipt, even if the caller disconnects before reading the error."""
@@ -361,7 +382,7 @@ def error_response(e: Refuse, headers: Optional[dict] = None, anthropic=False) -
 
 # ------------------------------------------------------------------ keys
 
-MODEL_KEY_MESSAGE = "该密钥仅用于模型接口。Use this model key at /openai/v1/chat/completions or /anthropic/v1/messages."
+MODEL_KEY_MESSAGE = "该密钥仅用于模型接口。Use this model key at /openai/v1/chat/completions, /openai/v1/responses or /anthropic/v1/messages."
 TASK_KEY_MESSAGE = "该密钥仅用于提交任务。Use this task key at /v1/openai or /v1/anthropic."
 
 
@@ -395,87 +416,43 @@ def enabled() -> bool:
 
 # ------------------------------------------------------------------ the request
 
-def text_of(content: Any, where: str) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        out = []
-        for part in content:
-            kind = part.get("type") if isinstance(part, dict) else None
-            if kind != "text" or not isinstance(part.get("text"), str):
-                raise Refuse(400, "unsupported_parameter",
-                             f"{where}.content: only text is supported (got {str(kind)[:40]}).")
-            out.append(part["text"])
-        return "\n".join(out)
-    raise Refuse(400, "invalid_request_error", f"{where}.content must be text.")
-
-
-def parse(body: Any, anthropic=False) -> dict:
-    """{model, messages, stream, include_usage, ignored} or Refuse(400)."""
+def parse(body: Any, anthropic=False, shape=None) -> dict:
+    """{model, messages, tools, stream, include_usage, ignored} or Refuse(400). Only what would change the answer and
+    cannot be done is refused. Everything else a client sends is listed in X-Roan-Ignored."""
+    shape = shape or (entry_wire.MESSAGES if anthropic else entry_wire.CHAT)
     if not isinstance(body, dict):
         raise Refuse(400, "invalid_request_error", "The request body must be a JSON object.")
-    for name in REFUSED:
-        if body.get(name) is not None:
-            raise Refuse(400, "unsupported_parameter", f"{name} is not supported by this endpoint.")
-    if body.get("logprobs") not in (None, False):
-        raise Refuse(400, "unsupported_parameter", "logprobs is not supported by this endpoint.")
-    if body.get("n") is not None and (type(body["n"]) is not int or body["n"] != 1):
+    n = body.get("n")
+    if shape == entry_wire.CHAT and n is not None and (type(n) is not int or n != 1):
         raise Refuse(400, "unsupported_parameter", "n must be 1.")
-    if body.get("modalities") not in (None, ["text"]):
+    if shape == entry_wire.CHAT and isinstance(body.get("modalities"), list) and "text" not in body["modalities"]:
         raise Refuse(400, "unsupported_parameter", "modalities: only text is supported.")
     if body.get("stream") is not None and not isinstance(body["stream"], bool):
         raise Refuse(400, "invalid_request_error", "stream must be a boolean.")
     model = body.get("model")
     if not isinstance(model, str) or not model:
         raise Refuse(400, "invalid_request_error", "model is required.")
-    raw = body.get("messages")
-    if not isinstance(raw, list) or not raw:
-        raise Refuse(400, "invalid_request_error", "messages must be a non-empty list.")
-    messages = []
-    image_count = 0
-    if anthropic and body.get("system") is not None:
-        messages.append({"role": "system", "content": text_of(body["system"], "system")})
-    for i, m in enumerate(raw):
-        where = f"messages[{i}]"
-        role = m.get("role") if isinstance(m, dict) else None
-        if role not in ("system", "user", "assistant"):
-            raise Refuse(400, "invalid_request_error", f"{where}.role must be system, user or assistant.")
-        for name in ("tool_calls", "function_call", "audio"):
-            if m.get(name):
-                raise Refuse(400, "unsupported_parameter", f"{where}.{name} is not supported.")
-        content, images = m.get("content"), []
-        if role == "user" and isinstance(content, list):
-            parts = []
-            for part in content:
-                if isinstance(part, dict) and part.get("type") in ("image_url", "image"):
-                    image_count += 1
-                    if image_count > attach.MAX_IMAGES:
-                        raise Refuse(400, "invalid_request_error", f"At most {attach.MAX_IMAGES} images per request.")
-                    try:
-                        images.append(entry_images.source(part, anthropic))
-                    except entry_images.InvalidImage:
-                        raise Refuse(400, "unsupported_parameter",
-                                     f"{where}.content: invalid {part['type']}. Use base64 or a public HTTPS URL.") from None
-                    parts.append({"type": "text", "text": f"[Image {image_count}]"})
-                else:
-                    parts.append(part)
-            content = parts
-        message = {"role": role, "content": text_of(content, where)}
-        if images:
-            message["images"] = images
-        messages.append(message)
-    if not any(m["role"] == "user" and m["content"].strip() for m in messages):
+    try:
+        messages, tools = entry_wire.parse(body, shape)
+    except entry_wire.Bad as exc:
+        raise Refuse(400, exc.code, str(exc)) from None
+    if not any(m["role"] == "tool" or m["role"] == "user" and m["content"].strip() for m in messages):
         raise Refuse(400, "invalid_request_error", "messages needs a user message with text.")
     options = body.get("stream_options")
     # Keep only validated integers or an invalid marker. Only a direct Claude route
     # consumes these parameters. Other routes still list them in X-Roan-Ignored.
     limits = {k: n if type(n) is int and 0 < n < 2**53 else None
               for k in OUTPUT_LIMITS if (n := body.get(k)) is not None}
-    ignored = sorted(k for k, v in body.items() if k not in USED and v is not None and not (anthropic and k == "system"))
+    harmless = {k for k in ("logprobs", "modalities") if body.get(k) in (False, ["text"])}
+    ignored = sorted(k for k, v in body.items() if k not in USED | USED_BY[shape] | harmless and v is not None)
     effort = body.get("reasoning_effort")
+    if shape == entry_wire.RESPONSES:
+        effort = body["reasoning"].get("effort") if isinstance(body.get("reasoning"), dict) else None
     return {"model": model, "messages": messages, "stream": bool(body.get("stream")),
+            "tools": tools, "relay": entry_wire.active(messages, tools),
             "effort": effort if isinstance(effort, str) else None, "output_limits": limits,
-            "include_usage": isinstance(options, dict) and options.get("include_usage") is True, "ignored": ignored}
+            "include_usage": isinstance(options, dict) and options.get("include_usage") is True,
+            "ignored": list(dict.fromkeys(tools.ignored)) + ignored}
 
 
 def ignored_header(names: list) -> dict:
@@ -546,6 +523,10 @@ def offers(st: Station, adapter: str, model: Optional[str]) -> bool:
     return models is None or model in models
 
 
+def relays(st: Station, adapter: str) -> bool:
+    return st.tools if isinstance(st.tools, bool) else adapter in st.tools
+
+
 def auto_model(st: Station, adapter: str) -> Optional[str]:
     """What a request that names no model runs on here: the site's default, else the backup. Never another one."""
     models, g = st.adapters[adapter], task_models.group(s, adapter) or {}
@@ -555,7 +536,7 @@ def auto_model(st: Station, adapter: str) -> Optional[str]:
 
 
 def usable(adapter: Optional[str], model: Optional[str] = None, skip: frozenset = frozenset(), *,
-           api_only=False, images=False, assist=None, entry_key=None) -> list:
+           api_only=False, images=False, tools=False, assist=None, entry_key=None) -> list:
     """[(sort key, idle, station, adapter, the executors that could start it now)] for every machine that could answer: online, open for this lane, in
     the public pool, account not used up. Sorted by policy, then the machine's load, then who waited longest."""
     t, out, cache = probe_task(adapter, kind=OTHER if assist else API, entry_key=entry_key), [], {}
@@ -581,7 +562,7 @@ def usable(adapter: Optional[str], model: Optional[str] = None, skip: frozenset 
         # The entry CLI lane does not receive a task lease or a gateway bearer.
         w["_gateway_poll"] = False
         st.host = w["host"]
-        names = [a for a in s.adapters_of(w) if offers(st, a, model)
+        names = [a for a in s.adapters_of(w) if offers(st, a, model) and (not tools or relays(st, a))
                  and (not api_only or s.paid_account(st.host, a))]
         if s.has_feature(w, "slots"):
             slots = s.host_slots(w["host"], names)
@@ -618,7 +599,7 @@ def usable(adapter: Optional[str], model: Optional[str] = None, skip: frozenset 
     return sorted(out, key=lambda x: (x[2].host in demoted, x[0]))
 
 
-def channel_options(adapter=None, model=None, *, full=False, kind=API, hold=True, entry_key=None):
+def channel_options(adapter=None, model=None, *, full=False, kind=API, hold=True, entry_key=None, tools=False):
     """The channels 对外 API (kind "other": 其他任务) may use for a direct answer, best first, without reserving a CLI. `full`: also those
     whose places are all taken, or that had their share (`hold`). adapter None: a request that names no model, so only a type that has a default.
     Gemini has no place in the dispatch policy: only when it is named, in 模型接入 order."""
@@ -626,7 +607,8 @@ def channel_options(adapter=None, model=None, *, full=False, kind=API, hold=True
         # A local API-only model is not a way around a platform-locked split.
         if mirror_models.document(s.db) or mirror_models.rule(s.db, kind):
             return
-        yield from ((0, adapter, ch) for ch in model_gateway.available(s, adapter))
+        yield from ((0, adapter, ch) for ch in model_gateway.available(s, adapter)
+                    if not (tools and model_gateway.talk_only(ch, model)))
         return
     t = probe_task(adapter, kind=kind, entry_key=entry_key) | {"task_model": model}
     st = source_policy.state()
@@ -635,6 +617,7 @@ def channel_options(adapter=None, model=None, *, full=False, kind=API, hold=True
         if hold and not why and plan and st.held_back(plan, source):
             why = source_policy.HOLD
         if (a in PUBLIC and (model or default_model(a))
+                and not (tools and model_gateway.talk_only(ch, model or default_model(a)))
                 and (not why or full and why in (st.capped(source), source_policy.HOLD))):
             yield rank, a, ch
 
@@ -687,8 +670,18 @@ def request_scope(job, auto) -> list:
 
 
 def channel_body(job):
-    """Translate only validated entry messages. Never pass client headers, tools or remote image URLs."""
+    """Translate only validated entry messages. Never pass client headers, hosted tools or remote image URLs."""
     body = dict(model=job.model, stream=True)      # a long answer in one piece can be cut off on the way
+    if job.tools:
+        if job.adapter == "claude_code":
+            return body | entry_wire.claude_body(job.messages, job.tools) | {"max_tokens": job.claude_max_tokens(job.model)}
+        if job.adapter == "gemini":
+            return body | entry_wire.gemini_body(job.messages, job.tools)
+        body |= entry_wire.responses_body(job.messages, job.tools)
+        if job.effort:
+            body |= dict(text={"verbosity": VERBOSITY},
+                         reasoning={"effort": "xhigh" if job.effort == "ultra" else job.effort, "context": "all_turns"})
+        return body
     if job.adapter == "codex" and job.effort:
         # app-server renders baseInstructions as a developer message. Its Astra catalog maps
         # ultra to xhigh for the main model, with delegation disabled on this entry.
@@ -757,6 +750,8 @@ class ResponsesText:
         self.incomplete = False
         self.reasoning_index, self.reasoning_id = -1, None
         self.reasoning_parts = {}
+        self.calls = None           # entry_wire.ResponseCalls where the request has tools
+        self.call_events = []
 
     def replayed(self, event):
         """Sequence numbers cover the whole response, including non-text events."""
@@ -793,6 +788,8 @@ class ResponsesText:
             if record.get("object", "response") != "response":
                 raise OutputConflict
             final = True
+        if self.calls:
+            self.call_events = list(self.calls.feed(event, record, final))
         return record, self.read(event, record, final), final
 
     def reasoning_progress(self, event):
@@ -914,7 +911,8 @@ class ResponsesText:
                 tail = self.text.finish(parts)
             # An id-only delta may have acquired its index from a later snapshot.
             indices = [i["index"] for i in self.items if i["visible"] and "index" in i]
-            if self.text.last is None or indices != sorted(indices):
+            # With tools an answer can be a call alone, or nothing at all after a result.
+            if self.text.last is None and not self.calls or indices != sorted(indices):
                 raise OutputConflict
             return tail
 
@@ -969,6 +967,12 @@ async def direct_answer(job, auto):
     response = None
     usage, sent, complete = {}, False, False
     gpt = ResponsesText() if job.adapter == "codex" else None
+    calls = None
+    if job.tools:
+        grant["entry_tools"] = True      # never a channel whose model only talks
+        calls = entry_wire.ClaudeCalls() if claude else entry_wire.ChatCalls() if gemini else entry_wire.ResponseCalls()
+        if gpt:
+            gpt.calls = calls
 
     async def events():
         if isinstance(response, model_gateway.StreamingResponse):
@@ -982,6 +986,9 @@ async def direct_answer(job, auto):
         if auto and grant.get("target_model"):
             job.model = grant["target_model"]
         if response.status_code != 200:
+            if job.tools and response.status_code in (400, 413, 422) and b"Request rejected" in response.body:
+                raise Refuse(400, "invalid_request_error", "The model provider rejected this request. The conversation may be "
+                                                           "too long, or a tool definition is not valid.")
             job.q.put_nowait({"error": "channel"})
             return
         streaming = isinstance(response, model_gateway.StreamingResponse)
@@ -993,6 +1000,8 @@ async def direct_answer(job, auto):
                 record, text, complete = parsed
                 if streaming and job.entry_key and gpt.reasoning_progress(event):
                     job.direct_progress_at = time.monotonic()
+                if job.tools and not text and not gpt.call_events and not complete:
+                    job.beat()
             else:
                 kind = event.get("type")
                 record = event.get("message") if kind == "message_start" else event.get("response") or event
@@ -1002,6 +1011,9 @@ async def direct_answer(job, auto):
                 details = counts.get("completion_tokens_details" if gemini else "output_tokens_details")
                 if isinstance(details, dict) and type(details.get("reasoning_tokens")) is int:
                     usage["reasoning_tokens"] = details["reasoning_tokens"]
+                details = counts.get("prompt_tokens_details" if gemini else "input_tokens_details")
+                if isinstance(details, dict) and type(details.get("cached_tokens")) is int:
+                    usage["cached_tokens"] = details["cached_tokens"]
             if gpt:
                 if complete and gpt.incomplete:
                     if (record.get("incomplete_details") or {}).get("reason") != "max_output_tokens":
@@ -1009,6 +1021,8 @@ async def direct_answer(job, auto):
                     job.stop_reason = "max_tokens"
                 if text:
                     job.q.put_nowait({"text": text})
+                for call in gpt.call_events:
+                    job.q.put_nowait(call)
                 if complete:
                     break
                 continue
@@ -1031,12 +1045,23 @@ async def direct_answer(job, auto):
             if text and isinstance(text, str):
                 sent = True
                 job.q.put_nowait({"text": text})
+            if calls:
+                found = list(calls.feed(event) if claude else calls.feed(part) if gemini and isinstance(part, dict) else ())
+                for call in found:
+                    job.q.put_nowait(call)
+                if not text and not found:
+                    job.beat()
             if kind in ("message_stop", "response.completed", "response.incomplete", model_gateway.DONE) or not streaming:
                 if not sent and claude:
                     text = "".join(p["text"] for p in record.get("content", [])
                                    if p.get("type") in ("text", "output_text") and isinstance(p.get("text"), str))
                     if text:
                         job.q.put_nowait({"text": text})
+                if calls and claude and not calls.any:
+                    for block in record.get("content") or []:
+                        if isinstance(block, dict) and block.get("type") == "tool_use":
+                            for call in calls.block(block):
+                                job.q.put_nowait(call)
                 complete = True
                 break
         if complete:
@@ -1046,8 +1071,13 @@ async def direct_answer(job, auto):
                 inp = usage["prompt_tokens"]
                 usage = {"input_tokens": inp,
                          "output_tokens": max(usage["completion_tokens"], (usage.get("total_tokens") or 0) - inp)}
-            job.q.put_nowait({"done": True, "usage": {"input": usage.get("input_tokens"),
-                                                     "output": usage.get("output_tokens"), "reasoning": reasoning}})
+            read, write = usage.get("cached_tokens", 0), 0
+            inp = usage.get("input_tokens")
+            if claude and inp is not None:      # Anthropic counts what it read from or wrote to its cache beside the input
+                read, write = usage.get("cache_read_input_tokens", 0), usage.get("cache_creation_input_tokens", 0)
+                inp += read + write
+            job.q.put_nowait({"done": True, "usage": {"input": inp, "output": usage.get("output_tokens"),
+                                                     "reasoning": reasoning, "cache_read": read, "cache_write": write}})
         else:
             job.q.put_nowait({"error": "channel"})
     except OutputConflict:
@@ -1149,6 +1179,11 @@ def hand_over(job: Job, st: Station, adapter: str, model: Optional[str]) -> None
     lease = {"id": job.id, "adapter": adapter, "model": job.model, "messages": job.messages}
     if entry_trial(job.entry_key):
         lease[s.trial_isolation.FEATURE] = True
+    if job.tools:
+        lease["messages"], lease["tools"] = entry_wire.worker_request(job.messages, job.tools)
+        if job.waiting and not job.retry_from and (resume := waiting_sessions.use(
+                job.waiting, (st.wid, adapter, job.model, job.access_account))):
+            lease["resume"] = resume
     if job.retry_from:
         job.retry_kind = "restart" if job.retry_from == st.wid else "worker"
         if job.retry_kind == "restart":
@@ -1216,7 +1251,7 @@ def replace_stalled(job: Job, found: list, api_only: bool) -> Optional[str]:
         if idle and st.host != job.host and (allow_api or cli_source(st, job.adapter) == job.source):
             hand_over(job, st, job.adapter, job.model)
             return
-    if allow_api and (direct := next(channel_options(job.adapter, job.model, entry_key=job.entry_key), None)):
+    if allow_api and (direct := next(channel_options(job.adapter, job.model, entry_key=job.entry_key, tools=bool(job.tools)), None)):
         _, _, ch = direct
         job.retry_kind = "channel"
         job.source = source_policy.channel_source(ch, source_policy.DIRECT[job.adapter])
@@ -1255,7 +1290,7 @@ def _try_place(job, adapter, model, api_only):
         adapter, model = job.adapter, job.model
     skip = {job.retry_from} if job.retry_from and not job.restart_allowed else set()
     found = usable(adapter, model, frozenset(skip), api_only=api_only, entry_key=job.entry_key,
-                   images=any(m.get("images") for m in job.messages), assist=job.assist)
+                   images=any(m.get("images") for m in job.messages), tools=bool(job.tools), assist=job.assist)
     if job.unavailable_hosts:
         # A rejected preflight sent nothing to the provider. Keep the original
         # policy turn and source, without demoting the account for other users.
@@ -1281,7 +1316,11 @@ def _try_place(job, adapter, model, api_only):
         return
     kind = lane(job)
     idle = next((x for x in found if x[1]), None)
-    directs = list(channel_options(adapter, model, kind=kind, entry_key=job.entry_key))
+    if idle and job.waiting:
+        # The policy has chosen the kind of source. Among equals, the station that still has this conversation.
+        wid, kept = job.waiting[0].place[:2]
+        idle = next((x for x in found if x[1] and x[2].wid == wid and x[3] == kept and x[0][:2] == idle[0][:2]), idle)
+    directs = list(channel_options(adapter, model, kind=kind, entry_key=job.entry_key, tools=bool(job.tools)))
     direct = directs[0] if directs else None
     wait = False
     subscription = job.assist and idle and not s.paid_account(idle[2].host, idle[3])
@@ -1291,7 +1330,8 @@ def _try_place(job, adapter, model, api_only):
         job.source = source_policy.channel_source(ch, source_policy.DIRECT[job.adapter])
         count_choice(job, idle, directs, found)
         return "auto" if model is None else "named"
-    if not found and not next(channel_options(adapter, model, full=True, kind=kind, entry_key=job.entry_key), None):
+    if not found and not next(channel_options(adapter, model, full=True, kind=kind, entry_key=job.entry_key,
+                                                 tools=bool(job.tools)), None):
         if not api_only and entry_trial(job.entry_key) and not any(
                 st.trial_isolation and time.monotonic() - st.seen <= SEEN_S
                 and (not adapter or adapter in st.adapters) for st in stations.values()):
@@ -1308,6 +1348,10 @@ def _try_place(job, adapter, model, api_only):
             raise no_route(("仅限 API 通道：" + source_policy.no_source([model]) if model else "仅限 API 通道，暂无可用通道")
                            + "，请在「模型接入」中启用模型并检查每日上限。"
                            " No API channel available. Subscription accounts are disabled for this key.")
+        if job.tools and usable(adapter, model, api_only=api_only, entry_key=job.entry_key):
+            raise no_route("在线工位的程序版本还不支持工具调用，且没有可用的 API 通道，请更新工位后重试。"
+                           " The online stations are too old for tool calls and no API channel is available.",
+                           reason="tools_unsupported")
         raise no_route((source_policy.no_source([model]) + "。" if model else "")
                        + "No executor for this model is available (offline, or its quota is used up).")
     if idle:
@@ -1390,10 +1434,12 @@ class Client(Exception):
 
 class Exchange:
     """One request from the moment its key is accepted to the row that records it."""
+    out = None                  # entry_wire.Output: an answer that is more than one text
 
-    def __init__(self, request: Request, key: dict, anthropic=False):
+    def __init__(self, request: Request, key: dict, anthropic=False, shape=None):
         self.request, self.key = request, key
         self.anthropic = anthropic
+        self.shape = shape or (entry_wire.MESSAGES if anthropic else entry_wire.CHAT)
         self.id = request_id()
         self.at = s.now()
         self.t0 = time.monotonic()
@@ -1407,6 +1453,7 @@ class Exchange:
         self.usage: Optional[dict] = None
         self.reasoning_tokens = None
         self.cache = {}
+        self.cached = 0, 0      # of the input: read from and written to the provider's cache
         self.estimated = False
         self.closed = False
         self.resumable = False
@@ -1515,9 +1562,10 @@ class Exchange:
         if isinstance(body, dict):
             self.asked = body["model"] if isinstance(body.get("model"), str) else ""
             self.stream = body.get("stream") is True
-        p = parse(body, self.anthropic)
-        inline = sum(len(src.get("data", "")) for m in p["messages"] for src in m.get("images", []))
-        if size - inline > MAX_BODY:
+        p = parse(body, self.anthropic, self.shape)
+        if p["relay"] or self.shape == entry_wire.RESPONSES:
+            self.out = entry_wire.Output(p["tools"])
+        if size - p["tools"].inline > MAX_BODY:
             raise Refuse(400, "invalid_request_error", f"Request excluding images exceeds {MAX_BODY >> 20} MiB.")
         allowed = json.loads(self.key["allowed_models"])
         if allowed and p["model"] not in allowed:
@@ -1551,6 +1599,7 @@ class Exchange:
                              "Invalid or oversized image. Use JPEG, PNG, GIF or WebP and public HTTPS only.") from None
         self.job = job = jobs[self.id] = Job(self.id, p["messages"])
         job.quota_member = member
+        job.tools = p["tools"] if p["relay"] else None
         job.assist = assist  # internal keyword only, never taken from the request body
         if assist is not None and self.key.get("member_id"):
             job.entry_key = {"id": self.key["id"], "member_id": self.key["member_id"]}
@@ -1576,11 +1625,16 @@ class Exchange:
                 identity = json.dumps([self.key["id"], user]).encode()
                 job.safety_identifier = hmac.digest(s.db.entry_safety_secret, identity, "sha256").hex()
         job.effort = None if assist else gpt_effort(p["effort"])
+        if job.tools and job.entry_key:
+            job.waiting = waiting_sessions.find(job)
         api_only = self.key["account"] == "api"
         await place(job, adapter, model, self.gone, api_only=api_only)
         self.queue_ms = self.ms()
         effort = job.effort if job.adapter == "codex" else None
-        deadline = time.monotonic() + first_token_s(effort)
+        wait = first_token_s(effort)
+        if job.tools and not config.get("AGENT_RUNTIME_OPENAI_ENTRY_FIRST_TOKEN_SECONDS"):
+            wait = max(wait, TOOL_FIRST_S)
+        deadline = time.monotonic() + wait
         if not assist and not config.get("AGENT_RUNTIME_OPENAI_ENTRY_FIRST_TOKEN_SECONDS"):
             self.thinking_deadline = self.t0 + LONG_S.get(effort, TOTAL_S)
         late = Refuse(504, "first_token_timeout", "The executor did not start answering in time.")
@@ -1606,7 +1660,7 @@ class Exchange:
                 except asyncio.TimeoutError:
                     raise late from None
                 continue
-            if got.get("text") or got.get("done"):
+            if got.get("text") or got.get("call") or got.get("done"):
                 self.first_ms = self.ms()
                 return self.take(got)
 
@@ -1647,8 +1701,16 @@ class Exchange:
                 raise Refuse(503, "server_shutting_down", model_gateway.RETRY_MESSAGE, retry=2)
             return got
 
-    def take(self, got: dict) -> str:
-        if got.get("text"):
+    def take(self, got: dict):
+        """A piece of text, or for an answer with tools the pieces a formatter of entry_wire reads."""
+        pieces = None
+        if self.out:
+            pieces = self.out.add(got)
+            if got.get("done") and self.out.calls and self.job.stop_reason == "end_turn":
+                self.job.stop_reason = "tool_use"
+                if got.get("parked") and not self.out.renamed and self.job.entry_key:
+                    waiting_sessions.add(self.job, [c["id"] for c in self.out.calls])
+        elif got.get("text"):
             self.text.append(got["text"])
         if got.get("done"):
             u = got.get("usage") or {}
@@ -1658,8 +1720,8 @@ class Exchange:
                 inp, out = counts
             self.estimated = inp is None or out is None
             if self.estimated:
-                inp = sum(estimate(m["content"]) for m in self.job.messages)
-                out = estimate("".join(self.text))
+                inp = self.job.prompt_estimate(images=False)
+                out = estimate(self.out.size() if self.out else "".join(self.text))
             elif not self.job.direct:
                 self.cache = u
             elif self.job.adapter == "codex" and self.job.receipt:
@@ -1669,9 +1731,12 @@ class Exchange:
             if not self.estimated and type(reasoning) is int and 0 <= reasoning <= out:
                 self.reasoning_tokens = reasoning
             self.usage = {"prompt_tokens": inp, "completion_tokens": out, "total_tokens": inp + out}
-        return got.get("text") or ""
+            read, write = u.get("cache_read") or 0, u.get("cache_write") or 0
+            if self.out and not self.estimated and read + write <= inp:
+                self.cached = read, write
+        return pieces if self.out else got.get("text") or ""
 
-    async def more(self) -> str:
+    async def more(self):
         """The next piece after the first one."""
         effort = self.job.effort if self.job.adapter == "codex" else None
         limit = min(time.monotonic() + max(IDLE_S, first_token_s(effort)), self.t0 + LONG_S.get(effort, TOTAL_S))
@@ -1703,7 +1768,70 @@ class Exchange:
             "model": self.model_id(), "choices": [{"index": 0, "delta": delta, "finish_reason": finish}], **extra},
             ensure_ascii=False) + "\n\n"
 
+    def chat_usage(self) -> dict:
+        extra = {"x_roan_usage": "estimated"} if self.estimated else {}
+        if self.out and self.cached[0]:
+            extra["prompt_tokens_details"] = {"cached_tokens": self.cached[0]}
+        return self.usage | extra
+
+    def response(self, status="in_progress", error=None) -> dict:
+        """The Responses object, as far as the answer has come."""
+        usage = incomplete = None
+        if u := self.usage:
+            usage = {"input_tokens": u["prompt_tokens"], "input_tokens_details": {"cached_tokens": self.cached[0]},
+                     "output_tokens": u["completion_tokens"],
+                     "output_tokens_details": {"reasoning_tokens": self.reasoning_tokens or 0},
+                     "total_tokens": u["total_tokens"], **({"x_roan_usage": "estimated"} if self.estimated else {})}
+        if status == "completed" and self.job.finish_reason == "length":
+            status, incomplete = "incomplete", {"reason": "max_output_tokens"}
+        out = self.out if status != "in_progress" else None
+        return entry_wire.response(self.id, self.created, self.model_id() if self.job and self.job.adapter else self.asked,
+                                   self.out.tools if self.out else entry_wire.Tools(), status=status, out=out,
+                                   usage=usage, error=error, incomplete=incomplete)
+
+    async def rich(self, first):
+        """The stream of an answer with tools, in the caller's format."""
+        if self.shape == entry_wire.MESSAGES:
+            stream = entry_wire.MessagesStream()
+            write, start = stream.pieces, stream.start(self.message())
+        elif self.shape == entry_wire.RESPONSES:
+            stream = entry_wire.ResponsesStream(self.id, self.response)
+            write, start = (lambda pieces: stream.pieces(pieces, self.out)), stream.start()
+        else:
+            stream = entry_wire.ChatStream(self.out)
+            write, start = (lambda pieces: map(self.chunk, stream.deltas(pieces))), ()
+        for event in start:
+            yield event
+        for event in write(first):
+            yield event
+        async with contextlib.aclosing(self.rest()) as rest:
+            async for pieces in rest:
+                if pieces is None:
+                    yield KEEP
+                    continue
+                for event in write(pieces):
+                    yield event
+        if self.shape == entry_wire.MESSAGES:
+            for event in stream.finish(self.message()):
+                yield event
+        elif self.shape == entry_wire.RESPONSES:
+            for event in stream.finish(self.response("completed")):
+                yield event
+        else:
+            for delta in stream.close():
+                yield self.chunk(delta)
+            for event in self.chat_end():
+                yield event
+
     def message(self) -> dict:
+        if self.out:
+            u, (read, write) = self.usage or {}, self.cached
+            return {"id": "msg_" + self.id, "type": "message", "role": "assistant", "model": self.model_id(),
+                    "content": entry_wire.claude_content(self.out), "stop_reason": self.job.stop_reason, "stop_sequence": None,
+                    "usage": {"input_tokens": u.get("prompt_tokens", 0) - read - write,
+                              "cache_creation_input_tokens": write, "cache_read_input_tokens": read,
+                              "output_tokens": u.get("completion_tokens", 0),
+                              **({"x_roan_usage": "estimated"} if self.estimated else {})}}
         u = self.usage or {}
         return {"id": "msg_" + self.id, "type": "message", "role": "assistant", "model": self.model_id(),
                 "content": [{"type": "text", "text": "".join(self.text)}], "stop_reason": self.job.stop_reason,
@@ -1736,6 +1864,14 @@ class Exchange:
             body["error"]["reason"] = error
         return status, error, body
 
+    def fault_event(self, body) -> str:
+        if self.shape != entry_wire.RESPONSES:
+            return "event: error\ndata: " + json.dumps(body) + "\n\n"
+        # Clients of this format wait for one of its own closing events.
+        error = {"code": body["error"].get("code") or "server_error", "message": body["error"].get("message") or ""}
+        return entry_wire.frame({"type": "response.failed", "sequence_number": 2**31 - 1,
+                                 "response": self.response("failed", error)}, "response.failed")
+
     async def late(self, work):
         """An answer that started without its first word (GPT can think for minutes) or, not streamed, without its last."""
         status, error = 499, "client_closed"
@@ -1758,14 +1894,31 @@ class Exchange:
             pass
         except Exception as e:
             status, error, body = self.fault(e)
-            yield ("event: error\ndata: " + json.dumps(body) + "\n\n") if self.stream else json.dumps(body)
+            yield self.fault_event(body) if self.stream else json.dumps(body)
         finally:
             work.cancel()
             self.close(status, error)     # no effect after the end was recorded
 
-    async def sse(self, first: str):
+    def chat_end(self):
+        # response headers left with the first piece, before the usage was known: the mark goes in the body here
+        if self.include_usage:
+            yield self.chunk({}, self.job.finish_reason)
+            yield "data: " + json.dumps({"id": "chatcmpl-" + self.id, "object": "chat.completion.chunk",
+                                         "created": self.created, "model": self.model_id(), "choices": [],
+                                         "usage": self.chat_usage()}) + "\n\n"
+        else:
+            yield self.chunk({}, self.job.finish_reason, usage=self.chat_usage())
+        yield "data: [DONE]\n\n"
+
+    async def sse(self, first):
         status, error = 499, "client_closed"
         try:
+            if self.out:
+                async with contextlib.aclosing(self.rich(first)) as events:
+                    async for event in events:
+                        yield event
+                status, error = 200, None
+                return
             if self.anthropic:
                 async for event in self.message_events(first):
                     yield event
@@ -1775,22 +1928,14 @@ class Exchange:
             async with contextlib.aclosing(self.rest()) as rest:
                 async for text in rest:
                     yield self.chunk({"content": text}) if text else KEEP
-            # response headers left with the first piece, before the usage was known: the mark goes in the body here
-            usage = self.usage | ({"x_roan_usage": "estimated"} if self.estimated else {})
-            if self.include_usage:
-                yield self.chunk({}, self.job.finish_reason)
-                yield "data: " + json.dumps({"id": "chatcmpl-" + self.id, "object": "chat.completion.chunk",
-                                             "created": self.created, "model": self.model_id(), "choices": [],
-                                             "usage": usage}) + "\n\n"
-            else:
-                yield self.chunk({}, self.job.finish_reason, usage=usage)
-            yield "data: [DONE]\n\n"
+            for event in self.chat_end():
+                yield event
             status, error = 200, None
         except Client:
             pass
         except Exception as e:     # too late for a status code: one error event and no [DONE]
             status, error, body = self.fault(e)
-            yield "event: error\ndata: " + json.dumps(body) + "\n\n"
+            yield self.fault_event(body)
         finally:
             self.close(status, error)
 
@@ -1799,10 +1944,13 @@ class Exchange:
             await self.more()
         if self.anthropic:
             return self.message()
+        if self.shape == entry_wire.RESPONSES:
+            return self.response("completed")
         return {"id": "chatcmpl-" + self.id, "object": "chat.completion", "created": self.created,
-                "model": self.model_id(), "usage": self.usage,
+                "model": self.model_id(), "usage": self.chat_usage() if self.out else self.usage,
                 "choices": [{"index": 0, "finish_reason": self.job.finish_reason, "logprobs": None,
-                             "message": {"role": "assistant", "content": "".join(self.text)}}]}
+                             "message": entry_wire.chat_message(self.out) if self.out else
+                             {"role": "assistant", "content": "".join(self.text)}}]}
 
 
 class Stream(compat_api._CompatStreamResponse):
@@ -1938,9 +2086,9 @@ class TrialPart(compat_api._CompatStreamResponse):
 # ------------------------------------------------------------------ calls from a page on another site
 
 class CrossSite:
-    """A web page of another origin may call these four paths. The key in the request header is the only identity, so
+    """A web page of another origin may call these five paths. The key in the request header is the only identity, so
     no Access-Control-Allow-Credentials. Outermost and pure ASGI: refusals carry the headers too, streams pass as they come."""
-    PATHS = {"/openai/v1/models", "/openai/v1/health", "/openai/v1/chat/completions", "/anthropic/v1/messages"}
+    PATHS = {"/openai/v1/models", "/openai/v1/health", "/openai/v1/chat/completions", "/openai/v1/responses", "/anthropic/v1/messages"}
     HEADERS = [(b"access-control-allow-origin", b"*"),
                (b"access-control-allow-methods", b"GET, POST, OPTIONS"),
                (b"access-control-allow-headers", b"Authorization, Content-Type, X-Api-Key, Anthropic-Version, X-Request-Id"),
@@ -1991,7 +2139,9 @@ _SOURCE_MARKS = re.compile(r"/\* source-marks \*/(.*?)/\* /source-marks \*/", re
 
 @functools.lru_cache(maxsize=2)
 def _source_marks(path, stamp):
-    return tuple(_SOURCE_MARKS.findall(path.read_text(encoding="utf-8")))
+    # The sorts of API channel name suppliers, which a mirror's test page must not: it needs only the two kinds.
+    return tuple(re.sub(r"/\* channel-sorts \*/.*?/\* /channel-sorts \*/", "", part, flags=re.S)
+                 for part in _SOURCE_MARKS.findall(path.read_text(encoding="utf-8")))
 
 
 def source_marks():
@@ -2064,6 +2214,7 @@ class PollIn(BaseModel):
     assist: bool = False
     warm: list[str] = Field(default_factory=list, max_length=4)
     images: bool = False
+    tools: bool | list[str] = False
     adapters: dict[str, Optional[list[str]]] = {}
 
 
@@ -2071,6 +2222,7 @@ class ReportIn(BaseModel):
     worker_id: str
     seq: int
     text: str = ""
+    parts: list[dict] = Field(default_factory=list, max_length=2000)    # a tool request: text and calls in order
     done: bool = False
     usage: Optional[dict] = None
     error: Optional[str] = None
@@ -2079,6 +2231,17 @@ class ReportIn(BaseModel):
     max_event_gap_ms: Optional[int] = Field(default=None, ge=0, lt=2**60)
     restart: bool = False
     category: Optional[str] = None
+    parked: bool = False                    # the session waits on the station for the results of its calls
+    stop: Optional[Literal["max_tokens"]] = None
+
+
+def worker_part(part: dict) -> Optional[dict]:
+    """One piece of a tool answer from a station, with nothing in it but what is passed on."""
+    for name in ("text", "args"):
+        if isinstance(part.get(name), str) and part[name]:
+            return {name: part[name]}
+    if isinstance(c := part.get("call"), dict) and isinstance(c.get("name"), str) and isinstance(c.get("id"), str):
+        return {"call": {"id": c["id"], "name": c["name"]}}
 
 
 def key_view(k: dict) -> dict:
@@ -2164,14 +2327,14 @@ def hourly(rows: list) -> list:
     return out
 
 
-async def answer(request: Request, *, anthropic=False, key=None, body=None, early=None):
+async def answer(request: Request, *, anthropic=False, shape=None, key=None, body=None, early=None):
     try:
         if key is None:  # public entry only, not the admin trial or assistant
             key = entry_key(request, anthropic)
             release_calls.calls.start(request.scope)
     except Refuse as e:
         return error_response(e, request_headers(request), anthropic)
-    x = Exchange(request, key, anthropic)
+    x = Exchange(request, key, anthropic, shape)
     work = asyncio.ensure_future(x.begin(body))
     try:
         while not (await asyncio.wait({work}, timeout=early or EARLY_S))[0]:
@@ -2249,7 +2412,7 @@ def mount(scheduler) -> None:
         w = s.require_worker(body.worker_id)
         st = stations.setdefault(w["id"], Station(w["id"], w["host"]))
         st.adapters = {a: m for a, m in body.adapters.items() if a in CLI}
-        st.images = body.images
+        st.images, st.tools = body.images, body.tools
         st.trial_isolation = body.trial_isolation
         st.assist, st.warm = body.assist, set(body.warm) if body.assist else set()
         st.seen = time.monotonic()
@@ -2318,11 +2481,20 @@ def mount(scheduler) -> None:
                 return {"cancel": False}
             if body.text:
                 job.q.put_nowait({"text": body.text})
+            if job.tools:
+                for part in body.parts:
+                    if got := worker_part(part):
+                        job.q.put_nowait(got)
+                if not body.done:
+                    job.beat()          # this station watches its own model for silence
             if body.done:
                 if job.assist and not body.error and (st := stations.get(job.worker_id)) and st.assist:
                     # The next long poll can have started before the worker cached this process.
                     st.warm.add(job.assist)
-                job.q.put_nowait({"done": not body.error, "usage": job.worker_usage, "error": body.error})
+                if job.tools and body.stop and not body.error:
+                    job.stop_reason = body.stop
+                job.q.put_nowait({"done": not body.error, "usage": job.worker_usage, "error": body.error,
+                                  "parked": body.parked})
         return {"cancel": False}
 
     @app.get("/v1/admin/openai-entry")

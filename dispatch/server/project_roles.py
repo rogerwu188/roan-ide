@@ -181,10 +181,11 @@ def is_lead(user: Optional[dict], project: str) -> bool:
 def require_manager(user: Optional[dict], project: str) -> str:
     """The project's lead or an administrator; anyone else: 403 PROJECT_LEAD_REQUIRED."""
     name = s.project_key(project) or ""
-    s.project_get(name)
     if is_admin(s, user):
+        s.project_get(name)
         return name
     s.project_allowed(user, name)
+    s.project_get(name)
     if not is_lead(user, name):
         raise HTTPException(403, {"error_code": "PROJECT_LEAD_REQUIRED", "error_msg": "只有该项目负责人或管理员可以操作"})
     return name
@@ -197,11 +198,21 @@ def project_member(email: str, project: str) -> bool:
 
 # ---- operations -------------------------------------------------------------------------------------------
 
+def visible_team(user, project):
+    """Previously assigned site members stay private to trials until explicitly shared."""
+    if not (mid := s.trial_caller(user)):
+        return None
+    rows = s.db.all("""SELECT member_id FROM team_shares WHERE pname=?
+                     UNION SELECT instance_id FROM members WHERE project=? AND email=?""",
+                    project, s.project(), lead_email(s.db, project))
+    return {mid, *(r["member_id"] for r in rows)}
+
+
 def op_members(user: Optional[dict], project: str) -> dict:
     name = s.project_key(project) or ""
-    s.project_get(name)
     if not is_admin(s, user):
         s.project_allowed(user, name)
+    s.project_get(name)
     lead = lead_email(s.db, name)
     rows = s.db.all("""SELECT m.email, m.name, m.instance_id FROM member_projects mp JOIN members m
                        ON m.project=mp.project AND m.email=mp.email WHERE mp.project=? AND mp.pname=?
@@ -210,12 +221,10 @@ def op_members(user: Optional[dict], project: str) -> dict:
                 "role": "owner" if r["email"] == lead else "member"} for r in rows]
     if lead and not any(m["role"] == "owner" for m in members):   # an admin may lead without a share row
         members.insert(0, (member_ref(s, lead) or {}) | {"role": "owner"})
-    if mid := s.trial_caller(user):
-        members = [m for m in members if m["member_id"] == mid]
-        if lead != caller_email(user):
-            lead = None
+    if visible := visible_team(user, name):
+        members = [m for m in members if m["member_id"] in visible]
     return {"project": name, "lead": member_ref(s, lead), "lead_missing": lead is None, "members": members,
-            "can_manage": not mid and (is_admin(s, user) or is_lead(user, name))}
+            "can_manage": is_admin(s, user) or is_lead(user, name)}
 
 
 def target_member(member_id: Optional[str] = None, email: Optional[str] = None) -> dict:
@@ -231,50 +240,46 @@ def target_member(member_id: Optional[str] = None, email: Optional[str] = None) 
 
 
 def op_share(user: Optional[dict], project: str, member_id: Optional[str], email: Optional[str]) -> dict:
-    name = require_manager(user, project)
-    if s.trial_caller(user):
-        raise HTTPException(403, {"error_code": "PROJECT_LEAD_REQUIRED"})
-    m = target_member(member_id, email)
-    if not project_member(m["email"], name):
-        s.db.run("INSERT INTO member_projects(project,email,pname,created_at,created_by) VALUES(?,?,?,?,?)",
-                 s.project(), m["email"], name, s.now(), caller_email(user) or (user or {}).get("name"))
-    return op_members(user, name)
+    with s.db.conn.transaction():
+        name = require_manager(user, project)
+        m = target_member(member_id, email)
+        s.team.share(s, m["email"], [name], caller_email(user) or (user or {}).get("name"))
+        return op_members(user, name)
 
 
 def op_unshare(user: Optional[dict], project: str, member_id: str) -> dict:
-    name = require_manager(user, project)
-    if s.trial_caller(user):
-        raise HTTPException(403, {"error_code": "PROJECT_LEAD_REQUIRED"})
-    m = target_member(member_id)
-    if m["email"] == lead_email(s.db, name):
-        raise HTTPException(409, {"error_code": "LEAD_CANNOT_LEAVE", "error_msg": "请先转让项目负责人权限，再移除该成员。"})
-    s.db.run("DELETE FROM member_projects WHERE project=? AND email=? AND pname=?", s.project(), m["email"], name)
-    return op_members(user, name)
+    with s.db.conn.transaction():
+        name = require_manager(user, project)
+        m = target_member(member_id)
+        if not project_member(m["email"], name) or (visible := visible_team(user, name)) and member_id not in visible:
+            raise HTTPException(404, {"error_code": "UNKNOWN_MEMBER", "error_msg": "成员不存在。"})
+        if m["email"] == lead_email(s.db, name):
+            raise HTTPException(409, {"error_code": "LEAD_CANNOT_LEAVE", "error_msg": "请先转让项目负责人权限，再移除该成员。"})
+        s.db.run("DELETE FROM member_projects WHERE project=? AND email=? AND pname=?", s.project(), m["email"], name)
+        s.db.conn.after_commit(s.db.pages.clear)
+        return op_members(user, name)
 
 
 def op_lead(user: Optional[dict], project: str) -> dict:
     name = s.project_key(project) or ""
-    s.project_get(name)
     admin = is_admin(s, user)
     if not admin:
         s.project_allowed(user, name)
+    s.project_get(name)
     lead_here = is_lead(user, name)
     lead = lead_email(s.db, name)
     out = {"project": name, "lead": member_ref(s, lead), "lead_missing": lead is None,
            "my_role": "owner" if lead_here else "member", "can_edit": admin or lead_here,
            "can_resolve": admin or lead_here, "can_reopen": admin,
            "pending": s.db.one("SELECT count(*) n FROM merge_requests WHERE project=? AND state='pending'", name)["n"]}
-    if s.trial_caller(user):
-        if not lead_here:
-            out["lead"] = None
-        out["can_edit"] = False
-        out["candidates"] = []
     if out["can_edit"]:
         rows = s.db.all("""SELECT m.name, m.email, m.instance_id FROM members m
                            WHERE m.project=? AND (m.email=? OR EXISTS(SELECT 1 FROM member_projects mp
                            WHERE mp.project=m.project AND mp.email=m.email AND mp.pname=?)
                            OR (? AND m.role='admin')) ORDER BY m.name, m.created_at""",
                         s.project(), lead or "", name, 1 if admin else 0)
+        if visible := visible_team(user, name):
+            rows = [r for r in rows if r["instance_id"] in visible]
         people = [(r, (r["name"] or r["email"].split("@")[0]).strip()) for r in rows if r["instance_id"]]
         seen = Counter(shown.casefold() for _, shown in people)
         # the email only tells apart candidates who share a name
@@ -286,18 +291,24 @@ def op_lead(user: Optional[dict], project: str) -> dict:
 def op_set_lead(user: Optional[dict], project: str, member_id: str) -> dict:
     """An administrator, or the current lead handing the role on. The new lead must be in the project
     (an administrator may also name another administrator)."""
-    name = s.project_key(project) or ""
-    s.project_get(name)
-    admin = is_admin(s, user)
-    if s.trial_caller(user) or (not admin and not is_lead(user, name)):
-        raise HTTPException(403, {"error_code": "PROJECT_LEAD_REQUIRED", "error_msg": "只有该项目负责人或管理员可以更换负责人"})
-    m = target_member(member_id)
-    if not (project_member(m["email"], name) or (admin and m["role"] == "admin")):
-        raise HTTPException(400, {"error_code": "LEAD_NOT_MEMBER", "error_msg": "负责人须是该项目的成员"})
     with s.db.conn.transaction():
+        name = require_manager(user, project)
+        admin = is_admin(s, user)
+        m = target_member(member_id)
+        if not admin and (not project_member(m["email"], name) or
+                          (visible := visible_team(user, name)) and member_id not in visible):
+            raise HTTPException(404, {"error_code": "UNKNOWN_MEMBER", "error_msg": "成员不存在。"})
+        if not (project_member(m["email"], name) or (admin and m["role"] == "admin")):
+            raise HTTPException(400, {"error_code": "LEAD_NOT_MEMBER", "error_msg": "负责人须是该项目的成员"})
+        previous = lead_email(s.db, name)
+        if previous and previous != m["email"] and project_member(previous, name):
+            # A trial taking over a project must still see the outgoing lead.
+            s.db.run("""INSERT OR IGNORE INTO team_shares SELECT instance_id,? FROM members
+                        WHERE project=? AND email=?""", name, s.project(), previous)
         set_lead(s.db, name, m["email"], (user or {}).get("name"), s.now())
         s.merge_queue.refresh_assignment(name)
-    return op_lead(user, name)
+        s.db.conn.after_commit(s.db.pages.clear)
+        return op_lead(user, name)
 
 
 # ---- HTTP -------------------------------------------------------------------------------------------------

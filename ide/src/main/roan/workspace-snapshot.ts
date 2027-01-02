@@ -220,6 +220,8 @@ export async function createWorkspaceBundle(
       await git('SNAPSHOT_FAILED', top, ['update-ref', WORKSPACE_REF, head])
       const file = join(temp, 'workspace.bundle')
       await git('SNAPSHOT_FAILED', top, [
+        '-c',
+        'pack.compression=6',
         'bundle',
         'create',
         '--quiet',

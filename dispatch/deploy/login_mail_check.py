@@ -19,7 +19,7 @@ s = mailer.settings()
 print(f"SES region {s['region']}, from {s['from']}, credentials file {'present' if s['creds'].is_file() else 'MISSING'}")
 try:
     mid = mailer.send(sys.argv[1], "测试邮件 · " + mailer.BRAND,
-                      "这是调度中心发信测试。收到这封邮件说明登录验证码可以正常送达。\n\n— " + mailer.BRAND)
+                      "这是后台发信测试。收到这封邮件说明登录验证码可以正常送达。\n\n— " + mailer.BRAND)
 except mailer.MailError as e:
     sys.exit(f"FAIL {e.code}: {e}")
 print(f"OK sent to {mailer.mask(sys.argv[1])}, message id {mid}")

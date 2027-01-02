@@ -123,13 +123,18 @@ function downscaleCanvas(source: HTMLCanvasElement, factor: number): HTMLCanvasE
     return source
   }
   const next = createCanvas(source.width * factor, source.height * factor)
-  const ctx = next.getContext('2d')
-  if (!ctx) {
+  try {
+    const ctx = next.getContext('2d')
+    if (!ctx) {
+      releaseCanvas(next)
+      return source
+    }
+    ctx.drawImage(source, 0, 0, next.width, next.height)
+    return next
+  } catch (error) {
     releaseCanvas(next)
-    return source
+    throw error
   }
-  ctx.drawImage(source, 0, 0, next.width, next.height)
-  return next
 }
 
 // Prefer off-thread toBlob encoding to avoid freezing on large PNGs; use synchronous encoding only when it yields no blob.
@@ -158,7 +163,6 @@ export async function composeMarkupDataUrl(
 ): Promise<MarkupComposeResult> {
   const composite = renderComposite(input)
   try {
-    let smallest: MarkupComposeResult | null = null
     for (const step of MARKUP_DOWNSCALE_STEPS) {
       const canvas = downscaleCanvas(composite, step)
       const width = canvas.width
@@ -179,17 +183,12 @@ export async function composeMarkupDataUrl(
         height,
         byteLength
       }
-      if (byteLength <= input.maxBytes) {
+      // Retain only the current encoding, accepting the final size even above budget.
+      if (byteLength <= input.maxBytes || step === MARKUP_DOWNSCALE_STEPS.at(-1)) {
         return result
       }
-      smallest = result
     }
-
-    // Keep the smallest PNG even above the byte target; its dimensions still meet the clipboard pixel limit.
-    if (!smallest) {
-      throw new Error('markup compose: no downscale step produced output')
-    }
-    return smallest
+    throw new Error('markup compose: no downscale step produced output')
   } finally {
     releaseCanvas(composite)
   }

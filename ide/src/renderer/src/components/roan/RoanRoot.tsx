@@ -1,3 +1,4 @@
+import { RoanTransferStatus } from './RoanTransferStatus'
 import { RoanSiteSwitchPrompt } from './RoanSiteSwitchPrompt'
 import { useTranslate } from '@/i18n/use-translate'
 import React, { useEffect } from 'react'
@@ -41,6 +42,7 @@ export function RoanRoot(): React.JSX.Element {
 
   return (
     <>
+      <RoanTransferStatus key={status?.reviewOwner} owner={status?.reviewOwner} />
       <RoanSiteSwitchPrompt />
       {ui.loginOpen ? (
         <div

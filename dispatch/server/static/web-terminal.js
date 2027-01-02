@@ -120,7 +120,7 @@
             }
           } else {
             msg.textContent = step === "install_failed" ? $t`安装失败。请检查终端的网络和安装权限后重试。` :
-              device ? $t`请在 ChatGPT 的「设置」里打开「安全」，开启设备代码登录。团队账号请联系管理员检查工作区权限。` :
+              device && !standalone ? $t`请在 ChatGPT 的「设置」里打开「安全」，开启设备代码登录。团队账号请联系管理员检查工作区权限。` :
                 $t`登录未完成。请重新打开登录页并确认授权。`;
             controls.append(poolButton($t`重试`, reopen));
           }

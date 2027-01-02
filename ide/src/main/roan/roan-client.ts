@@ -1,4 +1,4 @@
-import { overviewCounts, type PoolOverview, type SlotCounts } from '../../shared/roan/pool-summary'
+import { poolSlots, type PoolOverview, type SlotCounts } from '../../shared/roan/pool-summary'
 import { serviceSite, siteCredential } from './roan-service-site'
 import { satisfies } from 'semver'
 import type {
@@ -140,13 +140,12 @@ export async function readPool() {
   ])
   login.assertCurrent()
   const summary = overview.ok ? overview.data : undefined
-  let counts = overviewCounts(summary)
-  if (!counts && workers.ok) {
-    // Earlier versions of the web overview read the shared pool directly from /v1/slots.
-    const slots = await roanRequest<SlotCounts>('GET', '/v1/slots', { ...options, timeoutMs: 5000 })
+  let slots = poolSlots(summary)
+  if (!slots && workers.ok) {
+    const response = await roanRequest<SlotCounts>('GET', '/v1/slots', { ...options, timeoutMs: 5000 })
     login.assertCurrent()
-    if (slots.ok) {
-      counts = overviewCounts(slots.data)
+    if (response.ok) {
+      slots = poolSlots(response.data)
     }
   }
   if (!workers.ok && !summary) {
@@ -157,7 +156,7 @@ export async function readPool() {
     workers: workers.data?.workers ?? [],
     server: workers.data?.server,
     summary: {
-      slots: counts && { total: counts.total, available: counts.idle },
+      slots,
       api_channels: Array.isArray(summary?.api_channels) ? summary.api_channels : undefined,
       terminals: Array.isArray(summary?.terminals) ? summary.terminals : undefined
     }

@@ -158,7 +158,7 @@ def test_member_without_shared_projects(runtime):
 
 def test_member_page():
     page = chinese((Path(__file__).parents[1] / "server/static/admin.html").read_text(encoding="utf-8"))
-    assert "你还没有项目。在「工作台」新建一个，或请管理员把你加进已有项目。" in page
+    assert "暂无项目，可直接新建。" in page and "想加入别人的项目，请项目负责人添加。" in page
     assert 'body.projects = mPicked($("#mProjects"))' in page
     assert 'patch({ role, projects: projs })' in page
     form = page.split('id="mAdd"', 1)[1].split("</form>", 1)[0]

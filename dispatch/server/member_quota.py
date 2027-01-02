@@ -7,7 +7,7 @@ from decimal import Decimal, ROUND_HALF_UP, localcontext
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StrictBool, StrictInt, Field
 
-from server import auto_open, i18n, lease_evidence, mirror_models, member_usage
+from server import referral_wallet, auto_open, i18n, lease_evidence, mirror_models, member_usage, usage_display
 
 EXHAUSTED = "MEMBER_QUOTA_EXHAUSTED"
 EXPIRED = "TRIAL_EXPIRED"
@@ -82,10 +82,13 @@ def settings(db):
 
 
 def install(db):
-    db.conn.executescript(SCHEMA)
+    db.conn.executescript(SCHEMA + referral_wallet.SCHEMA)
     # Keep accounting active for previously granted trials when the general switch is off.
     db.quota_enabled = bool(mirror_models.is_mirror(db) and (
         settings(db)["enabled"] or db.one("SELECT 1 FROM trial_grants LIMIT 1")))
+    from server import app
+    db.quota_enabled |= bool(db.one("SELECT 1 FROM referral_wallet LIMIT 1") and
+                             (mirror_models.is_mirror(db) or app.station_site()))
     member_usage.install(db)
 
 
@@ -133,27 +136,62 @@ def exhausted(row):
     return row["limit_usd"] is not None and Decimal(row["used_usd"]) >= Decimal(row["limit_usd"])
 
 
-def blocked(db, mid):
+def blocked(db, mid, *, tokens=True):
     """The locked decision. Bypass the candidate comparison's read memo."""
     if not mid or not getattr(db, "quota_enabled", False):
         return None
     if not db.conn.owned:
         with db.conn.transaction():
-            return blocked(db, mid)
-    member_usage.flush(db, mid)
-    row = db.conn.execute("""SELECT q.limit_usd,q.used_usd,g.expires_at FROM member_quota q
-            LEFT JOIN trial_grants g ON g.member_id=q.member_id WHERE q.member_id=?
-            AND (g.member_id IS NOT NULL OR (SELECT enabled FROM member_quota_settings WHERE id=1))""", (mid,)).fetchone()
-    if row and expired(row):
-        return EXPIRED
-    return row["limit_usd"] if row and exhausted(row) else None
+            return blocked(db, mid, tokens=tokens)
+    # One indexed read on clean accounts. Recheck after publishing pending usage under the same lock.
+    sql = """SELECT q.limit_usd,q.used_usd,g.expires_at,
+            EXISTS(SELECT 1 FROM member_usage_dirty d WHERE d.member_id=q.member_id) dirty
+            FROM member_quota q LEFT JOIN trial_grants g ON g.member_id=q.member_id WHERE q.member_id=?
+            AND (g.member_id IS NOT NULL OR (SELECT enabled FROM member_quota_settings WHERE id=1))"""
+    row = db.conn.execute(sql, (mid,)).fetchone()
+    if row and row["dirty"]:
+        member_usage.flush(db, mid)
+        row = db.conn.execute(sql, (mid,)).fetchone()
+    if not row:
+        return None
+    denial = EXPIRED if expired(row) else row["limit_usd"] if exhausted(row) else None
+    if denial and tokens:
+        from server import app
+        if referral_wallet.balance(db, mid, app.now()):
+            return None
+    return denial
 
 
-def require(db, mid, lang=None):
-    if limit := blocked(db, mid):
+def require(db, mid, lang=None, *, run=None, tokens=True):
+    if limit := blocked(db, mid, tokens=tokens):
+        if run is not None:
+            from server import app as s
+            if (run.get("own_source") if run.get("status") in ("leased", "running")
+                    else s.member_terminals.has_subscription(s, run)):
+                return True
         if limit == EXPIRED:
             raise HTTPException(402, dict(error_code=EXPIRED, error_msg=word("expired", lang)))
         raise HTTPException(402, dict(error_code=EXHAUSTED, error_msg=word("empty", lang).format(limit)))
+
+
+def restrict(db, tid):
+    # A task admitted without platform credit must never fall back to a paid route.
+    db.run("UPDATE tasks SET quota_own_only=1,subscription_only=1 WHERE id=?", tid)
+
+
+def project(s, task):
+    if (task.get("quota_own_only") or not getattr(s.db, "quota_enabled", False)
+            or not task.get("submitter_member_id") or task.get("internal_job")
+            or not s.member_terminals.hosts(s)):
+        return task
+    row = s.db.one("""SELECT q.limit_usd,q.used_usd,g.expires_at FROM member_quota q
+                   LEFT JOIN trial_grants g ON g.member_id=q.member_id WHERE q.member_id=?
+                   AND (g.member_id IS NOT NULL OR (SELECT enabled FROM member_quota_settings WHERE id=1))""",
+                   task["submitter_member_id"])
+    if (row and (expired(row) or (exhausted(row) and s.member_terminals.has_subscription(s, task)))
+            and not referral_wallet.balance(s.db, task["submitter_member_id"], s.now())):
+        return task | dict(quota_own_only=1, subscription_only=1)
+    return task
 
 
 def waiting_ids(db, queue):
@@ -161,12 +199,16 @@ def waiting_ids(db, queue):
     if not getattr(db, "quota_enabled", False) or not queue:
         return set()
     ids = json.dumps([t["id"] for t in queue])
-    candidates = db.all("""SELECT t.id,q.limit_usd,q.used_usd,g.expires_at FROM json_each(?) j
+    candidates = db.all("""SELECT t.id,t.project,t.adapter,t.submitter_member_id,t.pin_worker,t.client_key_id,
+        q.limit_usd,q.used_usd,g.expires_at FROM json_each(?) j
         CROSS JOIN tasks t ON t.id=j.value CROSS JOIN member_quota q ON q.member_id=t.submitter_member_id
         LEFT JOIN trial_grants g ON g.member_id=q.member_id
-        WHERE t.kind='run' AND t.status='queued' AND t.internal_job IS NULL AND q.limit_usd IS NOT NULL
+        WHERE t.kind='run' AND t.status='queued' AND t.internal_job IS NULL AND (q.limit_usd IS NOT NULL OR g.expires_at IS NOT NULL)
         AND (g.member_id IS NOT NULL OR (SELECT enabled FROM member_quota_settings WHERE id=1))""", ids)
-    held = [t["id"] for t in candidates if expired(t) or exhausted(t)]
+    from server import app as s
+    held = [t["id"] for t in candidates if (expired(t) or exhausted(t))
+            and not referral_wallet.balance(db, t["submitter_member_id"], s.now())
+            and not s.member_terminals.has_subscription(s, t)]
     if not held:
         return set()
     return {r["id"] for r in db.all(f"""SELECT id FROM tasks WHERE id IN (SELECT value FROM json_each(?))
@@ -254,7 +296,8 @@ def configure(s, body, actor):
                 elif apply:
                     db.run("UPDATE member_quota SET limit_usd=? WHERE member_id=?", value, mid)
                     _log(db, mid, at, "set", value, row["limit_usd"], value, actor)
-        tracking = body.enabled or bool(db.one("SELECT 1 FROM trial_grants LIMIT 1"))
+        tracking = body.enabled or bool(db.one("SELECT 1 FROM trial_grants LIMIT 1")
+                                        or db.one("SELECT 1 FROM referral_wallet LIMIT 1"))
         if body.enabled != bool(settings(db)["enabled"]):
             if body.enabled:
                 member_usage.activate(db, at[:10])
@@ -262,6 +305,10 @@ def configure(s, body, actor):
                 member_usage.flush(db)
                 if not tracking:
                     member_usage.watch(db, False)
+                else:
+                    db.run("""DELETE FROM member_usage_preview
+                              WHERE member_id NOT IN (SELECT member_id FROM trial_grants)
+                                AND member_id NOT IN (SELECT member_id FROM referral_wallet)""")
             if mirror := mirror_models.current(db):
                 db.conn.after_commit(mirror.dirty)
         db.run("INSERT OR REPLACE INTO member_quota_settings VALUES(1,?,?)", int(body.enabled), value)
@@ -297,9 +344,9 @@ def adjust(s, mid, body, actor):
         return _public(row | {"limit_usd": new})
 
 
-def mine(s, user, days):
+def mine(s, user, days, token_days=1, *, reader=None, check_dirty=False):
     db = s.db
-    if days not in (7, 30):
+    if days not in (7, 30) or token_days not in (0, 1, 7, 30):
         raise HTTPException(400, dict(error_code="BAD_DAYS"))
     if user.get("via") not in ("session", "client"):
         raise HTTPException(403)
@@ -307,10 +354,15 @@ def mine(s, user, days):
     if not mid or (user.get("via") == "client" and not db.one(
             "SELECT 1 FROM client_keys WHERE id=? AND owner_member_id=?", user["client_id"], mid)):
         raise HTTPException(403)
-    if not db.quota_enabled or (not settings(db)["enabled"] and
-                                not db.one("SELECT 1 FROM trial_grants WHERE member_id=?", mid)):
+    wallet = db.one("SELECT spent FROM referral_wallet WHERE member_id=?", mid)
+    tracked = db.quota_enabled and (settings(db)["enabled"] or
+                                    db.one("SELECT 1 FROM trial_grants WHERE member_id=?", mid))
+    if not wallet and not tracked:
         return {"enabled": False}
-    member_usage.flush(db, mid)
+    if db.conn.owned:
+        member_usage.flush(db, mid)
+    elif check_dirty and db.one("SELECT 1 FROM member_usage_dirty WHERE member_id=? LIMIT 1", mid):
+        return None  # external repricing needs the writer before taking the snapshot
     row = _member(s, mid)
     today = date.fromisoformat(s.now()[:10])
     vendors = member_usage.VENDORS
@@ -328,7 +380,27 @@ def mine(s, user, days):
                 if bucket:
                     bucket[key] += Decimal(item[key])
     labels = dict(claude="Claude", gpt="GPT", other=word("other"))
-    return dict(enabled=True, price_basis="official", **state(row), counted_from=row["counted_from"],
+    display = usage_display.snapshot(reader or db.conn, today.isoformat(), token_days, member=mid)
+    # Image and video charges share the allowance, but never become tokens.
+    media = db.all("""SELECT u.other FROM member_usage u CROSS JOIN media_jobs j ON j.task_id=u.source
+                      WHERE u.member_id=? AND u.day=? AND u.other!='0'""", mid, today.isoformat())
+    if media:
+        display["today"]["media_official"] = format(sum(Decimal(m["other"]) for m in media), "f")
+    summary = state(row)
+    if wallet:
+        at = s.now()
+        reward = referral_wallet.balance(db, mid, at)
+        # Combine the original decimal balances before rounding for display.
+        trial = (Decimal(0) if expired(row) or summary["unlimited"] else
+                 max(Decimal(0), Decimal(row["limit_usd"]) - Decimal(row["used_usd"])))
+        summary.update(used_usd=money(sum(totals.values())), trial_usd=money(trial), referral_usd=money(reward),
+                       referral_debt_usd=money(referral_wallet.debt(db, mid)))
+        if not summary["unlimited"]:
+            summary["remaining_usd"] = money(trial + reward)
+            if reward and summary["state"] in ("expired", "exhausted"):
+                summary["state"] = "ok"
+    return dict(enabled=True, price_basis="official", **summary, counted_from=row["counted_from"],
+                token_display=display,
                 by_vendor=[dict(vendor=k, label=labels[k], usd=money(totals[k])) for k in vendors
                            if k != "other" or totals[k]],
                 days=[dict(day=day, tasks=d["tasks"], total=money(sum(d[k] for k in vendors)),
@@ -336,16 +408,32 @@ def mine(s, user, days):
 
 
 def routes(s):
+
     async def mirror():
         if not mirror_models.is_mirror(s.db):
             raise HTTPException(404)
 
     router = APIRouter(dependencies=[Depends(mirror)])
 
-    @router.get("/v1/me/quota")
-    def personal(days: int = 7, user=Depends(s.api_auth)):
-        with s.db.conn.transaction():
-            return mine(s, user, days)
+    @s.app.get("/v1/me/quota")
+    def personal(days: int = 7, token_days: int = 1, user=Depends(s.api_auth)):
+        if not mirror_models.is_mirror(s.db):
+            raise HTTPException(404)
+        db = s.db
+        if not db.conn.display_since and (not db.path or db.path == ":memory:"):
+            with db.conn.transaction():
+                return mine(s, user, days, token_days)
+        # Only unpublished external price changes need the writer. Reopen the
+        # display snapshot afterwards so the same history window still applies.
+        with db.conn.reading(display=True) as reader:
+            result = mine(s, user, days, token_days, reader=reader, check_dirty=True)
+            if result is not None:
+                return result
+        with db.conn.transaction():
+            if mid := s.member_instance(s.pool_actor(user)):
+                member_usage.flush(db, mid)
+        with db.conn.reading(display=True) as reader:
+            return mine(s, user, days, token_days, reader=reader)
 
     @router.get("/v1/member-quotas")
     def overview(user=Depends(s.admin_auth)):

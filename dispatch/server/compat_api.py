@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteError
 
-from server import compat_formats as fmt, entry_access, safety_policy, task_append
+from server import compat_formats as fmt, entry_access, entry_wire, safety_policy, task_append
 
 WAIT = 600
 FIELDS = ("when_busy", "require_parent_delivery", "require_changes", "task_type", "project", "session",
@@ -29,7 +29,7 @@ def mount(scheduler):
     ops.app.mount("/v1/anthropic/v1", ant)
     ops.app.mount("/v1/anthropic", ant)
     # the first-draft paths, kept as aliases (reachable once the tunnel forwards them)
-    ops.app.mount("/openai/v1", oa)
+    ops.app.mount("/openai/v1", openai_alias)
     # The Anthropic Python SDK appends /v1 even when base_url already ends in it.
     ops.app.mount("/anthropic/v1/v1", ant)
     ops.app.mount("/anthropic/v1", anthropic_alias)
@@ -50,6 +50,17 @@ async def anthropic_alias(scope, receive, send):
             response = await ops.openai_entry.answer(request, anthropic=True)
             return await response(scope, receive, send)
     return await ant(scope, receive, send)
+
+
+async def openai_alias(scope, receive, send):
+    # A model key's Responses request is answered at once. A task key keeps the task API.
+    if (scope["type"] == "http" and scope["method"] == "POST"
+            and scope["path"] == scope["root_path"] + "/responses"):
+        request = Request(scope, receive)
+        if credential(request, True).startswith(ops.openai_entry.KEY_PREFIX):
+            response = await ops.openai_entry.answer(request, shape=entry_wire.RESPONSES)
+            return await response(scope, receive, send)
+    return await oa(scope, receive, send)
 
 
 def api(anthropic):

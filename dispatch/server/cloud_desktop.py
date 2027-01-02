@@ -210,6 +210,20 @@ def available(s, current):
                 and current["seen"] and current["seen"] >= s.now(-90) and settings(s) is not None)
 
 
+def reveal(s, wid, user):
+    with s.db.conn.transaction():
+        current = require(s, wid, user)
+        if not available(s, current):
+            raise HTTPException(409, {"error_code": "DESKTOP_PASSWORD_UNAVAILABLE"})
+        try:
+            value = key_vault.decrypt(s.agent_key_db_path(), site(s), wid, current["generation"],
+                                      key_vault.ALG, current["nonce"], current["cipher"])
+        except key_vault.KeyVaultUnavailable:
+            raise s.key_vault_error() from None
+        audit_events.record(s.db, "desktop.password.show", wid)
+    return value
+
+
 def store(s, data):
     wid = data["worker_id"]
     rid, value = data.get("id"), data.get("password")
@@ -268,16 +282,7 @@ def router(s):
 
     @routes.post(PATH + "/show")
     def show(worker_id: str, user=Depends(s.api_auth)):
-        with s.db.conn.transaction():
-            current = require(s, worker_id, user)
-            if not available(s, current):
-                raise HTTPException(409, {"error_code": "DESKTOP_PASSWORD_UNAVAILABLE"})
-            try:
-                value = key_vault.decrypt(s.agent_key_db_path(), site(s), worker_id, current["generation"],
-                                          key_vault.ALG, current["nonce"], current["cipher"])
-            except key_vault.KeyVaultUnavailable:
-                raise s.key_vault_error() from None
-            audit_events.record(s.db, "desktop.password.show", worker_id)
+        value = reveal(s, worker_id, user)
         return JSONResponse({"password": value}, headers=s.KEY_SECRET_HEADERS)
 
     @routes.post(PATH + "/reset")

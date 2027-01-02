@@ -171,7 +171,7 @@ def test_owned_migration(runtime, tmp_path, monkeypatch, role, projects, expecte
             for args in ({}, {"project": "default"}, {"project": "redalert"}):
                 r = order(**args)
                 assert r.status_code == 400 and r.json()["error_code"] == "CLIENT_PROJECT_UNSET"
-                assert r.json()["error_msg"] == "接入方未关联项目，请联系管理员指定项目。"
+                assert r.json()["error_msg"] == "接入方未关联项目。请改用个人接入密钥，或联系管理员指定项目。"
             assert c.put(url, headers=ADMIN, json={"project": "default"}).status_code == 403
             s.set_member_projects(email, ["redalert"], None)
             restart()

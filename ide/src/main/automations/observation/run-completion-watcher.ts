@@ -45,6 +45,7 @@ export class AutomationRunCompletionWatcher {
   private readonly markDispatchResult: (result: AutomationDispatchResult) => Promise<unknown>
   private readonly watching = new Map<string, AbortController>()
   private readonly isHostQuitting: () => boolean
+  private readonly pendingQuitResume?: () => Promise<void> | undefined
   private readonly reconciler: RetainedRunReconciler
   private disposed = false
 
@@ -54,8 +55,10 @@ export class AutomationRunCompletionWatcher {
     markDispatchResult: (result: AutomationDispatchResult) => Promise<unknown>
     /** True once a quit or update restart is under way, before will-quit disposes us. */
     isHostQuitting?: () => boolean
+    pendingQuitResume?: () => Promise<void> | undefined
   }) {
     this.observer = opts.observer
+    this.pendingQuitResume = opts.pendingQuitResume
     this.readRun = opts.readRun
     this.markDispatchResult = opts.markDispatchResult
     this.isHostQuitting = opts.isHostQuitting ?? (() => false)
@@ -125,19 +128,59 @@ export class AutomationRunCompletionWatcher {
         signal: controller.signal,
         run
       })
+      if (
+        observation.status === 'dispatch_failed' &&
+        !(await this.canReportFailure(run, controller))
+      ) {
+        return
+      }
     } catch (error) {
-      // Electron emits the last window's 'closed', then window-all-closed -> before-quit in the same task; yield so that quit lands, then leave the run to startup.
-      await yieldToEventLoop()
-      if (controller.signal.aborted || this.isHostQuitting()) {
+      if (!(await this.canReportFailure(run, controller))) {
         return
       }
       observation = { status: 'dispatch_failed', error: describeObservationError(error) }
+    }
+    if (controller.signal.aborted) {
+      return
     }
     try {
       await this.finalize(run, observation)
     } catch (error) {
       console.error('[automations] failed to persist watched run completion:', error)
     }
+  }
+
+  // Closing the last window can start a quit later in the same event-loop turn.
+  // If it is cancelled, resume watching the current handle, not the one the window lost.
+  private async canReportFailure(
+    run: AutomationRun,
+    controller: AbortController
+  ): Promise<boolean> {
+    await yieldToEventLoop()
+    let resumed = false
+    while (!controller.signal.aborted && this.isHostQuitting()) {
+      const resume = this.pendingQuitResume?.()
+      if (!resume) {
+        return false
+      }
+      await resume
+      resumed = true
+    }
+    if (controller.signal.aborted || this.disposed) {
+      return false
+    }
+    if (resumed) {
+      const current = this.readRun(run.automationId, run.id)
+      if (!current || isFinalAutomationRunStatus(current.status)) {
+        return false
+      }
+      const handle = this.observer.resolveRunTerminal(current)
+      if (handle) {
+        this.startWatch(current, handle)
+        return false
+      }
+    }
+    return true
   }
 
   forget(runId: string): void {
@@ -175,6 +218,9 @@ export class AutomationRunCompletionWatcher {
     run: AutomationRun,
     observation: AutomationRunCompletionObservation
   ): Promise<void> {
+    if (this.disposed || (observation.status === 'dispatch_failed' && this.isHostQuitting())) {
+      return
+    }
     // Preserve a final result already recorded.
     const current = this.readRun(run.automationId, run.id)
     if (!current || isFinalAutomationRunStatus(current.status)) {

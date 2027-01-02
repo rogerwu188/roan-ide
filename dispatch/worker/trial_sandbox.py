@@ -228,6 +228,7 @@ class Launch:
         self.root = Path(root).resolve(strict=True)
         self.broker = trial_proxy.Broker(task, origin)
         self.stack = contextlib.ExitStack()
+        self.extra_env = {}     # settings of the CLI, never a credential or an address
 
     async def prepare(self, argv, files=()):
         argv, binary = _program(argv)
@@ -249,7 +250,7 @@ class Launch:
         else:
             raise OSError("unsupported sandbox")
         self.stack.callback(self.broker.close)
-        env = _model(argv, _environment(self.root, port), self.broker)
+        env = _model(argv, _environment(self.root, port), self.broker) | self.extra_env
         if platform.system() == "Darwin":
             for item in files:
                 if item.name == "node" and item.is_file():

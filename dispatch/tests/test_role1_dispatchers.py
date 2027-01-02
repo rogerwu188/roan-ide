@@ -169,11 +169,14 @@ def test_my_machines_entries(runtime):
                     expect(page.locator("#wbJoinHere .wbTabs button").first).to_be_visible()   # an earlier change
                 expect(page.locator("#wbHosts")).not_to_contain_text("添加这台电脑")
                 page.close()
-            # a member has no 成员与接入 and cannot bind a position
+            # Members see their own team without administrative position bindings.
             page = browser.new_page(viewport={"width": 1280, "height": 800})
             page.route("**/*", route(c, member))
             page.goto("http://testserver/admin#members")
-            expect(page.locator("#navMembers")).to_be_hidden()
+            expect(page.locator("#navMembers")).to_be_visible()
+            expect(page.locator("#memberTeam")).to_be_visible()
+            expect(page.locator("#clientsCard")).to_be_hidden()
+            expect(page.locator("#navMembers.locked")).to_have_count(0)
             expect(page.locator("#cAssign")).to_be_hidden()
         finally:
             browser.close()

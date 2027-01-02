@@ -6,6 +6,8 @@ import { parseRoanTimestamp } from '../../shared/roan/utc-time'
 import { isTransferUrl } from '../../shared/roan/transfer-url'
 import { isAbsolute, join } from 'node:path'
 import type { RoanChatOutputSaveInput, RoanChatResult } from '../../shared/roan/types'
+import type { DownloadJob } from './roan-download-journal'
+import type { DownloadSource } from './roan-range-download'
 import { getTaskWithKey } from './roan-client'
 import { ATTACHMENT_ID_RE } from './roan-chat-drafts'
 import {
@@ -22,6 +24,7 @@ import {
 import {
   type SaveDialog,
   type Downloads,
+  downloadChanged,
   downloadName,
   downloadTo
 } from './roan-attachment-download'
@@ -129,20 +132,56 @@ export async function authorizeOutput(
   return found.ok ? { ...found, cred: who.cred, owner: who.owner, project } : found
 }
 
+export function outputSource(
+  first: AuthorizedOutput,
+  input: RoanChatOutputSaveInput
+): DownloadSource {
+  const { cred, owner, project, view, url } = first
+  return {
+    url,
+    size: view.size,
+    sha256: view.sha256,
+    refresh: async () => {
+      if (!(await stillSameOwner(cred, owner))) {
+        return
+      }
+      const next = await findOutput(cred, input.taskId, input.id, project)
+      if (next.ok && next.view.size === view.size && next.view.sha256 === view.sha256) {
+        return next.url
+      }
+      return undefined
+    }
+  }
+}
+
 export async function saveChatOutput(
   input: RoanChatOutputSaveInput,
-  chooseTarget: SaveDialog | Downloads
+  chooseTarget: SaveDialog | Downloads,
+  job?: DownloadJob
 ): Promise<RoanChatResult> {
+  const previous = job?.previous
   const first = await authorizeOutput(input)
+  if (
+    previous &&
+    (first.ok
+      ? first.view.sha256 !== previous.sha256 || first.view.size !== previous.size
+      : ['OUTPUT_NOT_FOUND', 'OUTPUT_NOT_READY', 'TASK_NOT_FOUND', 'DOWNLOAD_EXPIRED'].includes(
+          first.errorCode
+        ))
+  ) {
+    await job.discard()
+    return downloadChanged()
+  }
   if (!first.ok) {
     return first
   }
-  const { cred, owner, project } = first
+  const { cred, owner } = first
   const name = safeFileName(first.view.name, 'output')
   const target =
-    typeof chooseTarget === 'function'
+    previous?.target ??
+    (typeof chooseTarget === 'function'
       ? await chooseTarget(name)
-      : join(chooseTarget.directory, downloadName(name))
+      : join(chooseTarget.directory, downloadName(name)))
   if (!target) {
     return fail('CANCELLED', translateMain('roan.saveCanceled', 'Save canceled'))
   }
@@ -161,43 +200,27 @@ export async function saveChatOutput(
       translateMain('roan.accountChangedReopenTheTask', 'Account changed. Reopen the task.')
     )
   }
-  let lookup: OutputFound = first
-  for (let attempt = 1; ; attempt++) {
-    const out = await downloadTo(
-      lookup.url,
-      target,
-      {
-        size: typeof lookup.view.size === 'number' ? lookup.view.size : undefined,
-        sha256: lookup.view.sha256
-      },
-      typeof chooseTarget !== 'function'
-    )
-    if (out.ok) {
-      if (typeof chooseTarget !== 'function') {
-        chooseTarget.saved(out.path)
-      }
-      return { ok: true }
+  const out = await downloadTo(
+    outputSource(first, input),
+    target,
+    () => stillSameOwner(cred, owner),
+    job,
+    name
+  )
+  if (out.ok) {
+    if (typeof chooseTarget !== 'function') {
+      chooseTarget.saved(out.path)
     }
-    if (!out.expired) {
-      return (
-        out.failure ??
-        fail('SAVE_FAILED', translateMain('roan.couldntSaveTryAgain', 'Couldn’t save. Try again.'))
-      )
-    }
-    if (attempt >= 2) {
-      return fail(
-        'DOWNLOAD_EXPIRED',
-        translateMain(
-          'roan.linkExpiredOrConnectionLostTryAgainLater',
-          'Link expired or connection lost. Try again later.'
-        )
-      )
-    }
-    // 链接过期或断线：重新读取任务拿新签发的地址，再试一次。
-    const again = await findOutput(cred, input.taskId, input.id, project)
-    if (!again.ok) {
-      return again
-    }
-    lookup = again
+    return { ok: true }
   }
+  return (
+    out.failure ??
+    fail(
+      'DOWNLOAD_EXPIRED',
+      translateMain(
+        'roan.linkExpiredOrConnectionLostTryAgainLater',
+        'Link expired or connection lost. Try again later.'
+      )
+    )
+  )
 }

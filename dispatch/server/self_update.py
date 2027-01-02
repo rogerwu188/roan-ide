@@ -3,20 +3,55 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 
+import httpx
+
+from common import config
 from server import releases
 
 BASE = Path("/var/lib/roan-self")
 PATH = "/v1/settings/self-update"
 
 
+def github_version():
+    # The desktop client and scheduler have different version numbers in the public repository.
+    repository = urlsplit("https://github.com/example/roan-ide").path
+    url = f"https://raw.githubusercontent.com{repository}/main/dispatch/VERSION"
+    with httpx.stream("GET", url, trust_env=False, follow_redirects=False, timeout=8) as response:
+        response.raise_for_status()
+        raw = bytearray()
+        for block in response.iter_bytes():
+            raw.extend(block)
+            if len(raw) > 64:
+                raise ValueError("version too long")
+    version = releases.clean(raw.decode("ascii").strip())
+    if not version:
+        raise ValueError("invalid version")
+    return version
+
+
 def router(admin_auth, installed=None):
     api = APIRouter(dependencies=[Depends(admin_auth)])
 
+    @api.post(PATH + "/check")
+    def check():
+        if not config.standalone():
+            raise HTTPException(404)
+        try:
+            latest = github_version()
+        except (httpx.HTTPError, ValueError):
+            raise HTTPException(502, {"error_code": "UPDATE_CHECK_FAILED"}) from None
+        current = releases.clean(installed()) if installed else None
+        available = current and tuple(map(int, latest.split("."))) > tuple(map(int, current.split(".")))
+        return dict(latest=latest, current=current, available=available)
+
     @api.get(PATH)
     def current():
+        if config.standalone():
+            return dict(state="current", current=releases.display(installed() if installed else None))
         try:
             info = json.loads((BASE / "status.json").read_text())
         except (OSError, ValueError):

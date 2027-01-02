@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS relay_objects(
 LOCKS = [threading.Lock() for _ in range(32)]
 FIELDS = {"ide_begin": {"size", "sha", "mime"}, "begin": {"size", "sha", "mime"}, "parts": {"numbers"}, "finish": {"parts"},
           "view": set(), "drop": set(), "restore": {"sha", "data"}, "recover": {"sha", "size"}}
+OPTIONAL = {"begin": {"part_size"}}     # a mirror may leave these out: older ones do not know them
 
 
 def require(ok):
@@ -242,12 +243,23 @@ def exchange(message):
 
 class Client:
     def call(self, op, row, **fields):
-        return exchange(dict(op=op, task=row["task_id"], aid=row["id"], name=row["name"], **fields))
+        message = dict(op=op, task=row["task_id"], aid=row["id"], name=row["name"], **fields)
+        try:
+            return exchange(message)
+        except attach.StorageError as exc:
+            # An older main refuses the unknown field before it does anything: ask again the way it knows.
+            # A main that gave no answer is not asked twice.
+            if "part_size" not in message or getattr(exc, "stage", None) != "BEGIN":
+                raise
+        del message["part_size"]
+        return exchange(message)
 
 
 def validate(msg):
     require(type(msg) is dict and type(msg.get("op")) is str and msg["op"] in FIELDS)
-    require(set(msg) == {"op", "task", "aid", "name"} | FIELDS[msg["op"]])
+    require(set(msg) - OPTIONAL.get(msg["op"], set()) == {"op", "task", "aid", "name"} | FIELDS[msg["op"]])
+    if "part_size" in msg:
+        require(type(msg["part_size"]) is int and attach.MIN_PART_SIZE <= msg["part_size"] <= attach.PART_SIZE)
     require(all(isinstance(msg[k], str) for k in ("name", "task", "aid")))
     require(re.fullmatch("t_[0-9a-f]{16}", msg["task"]) and re.fullmatch("a_[0-9a-f]{16}", msg["aid"])
             and re.fullmatch(r"[\w. ()-]{1,120}", msg["name"]) and msg["name"] not in (".", ".."))
@@ -377,18 +389,18 @@ def dispatch(app, identity, msg):
                 require(type(size) is int and size >= 0 and isinstance(msg["mime"], str)
                         and len(msg["mime"]) <= 100 and re.fullmatch(r"[\w.+-]+/[\w.+-]+", msg["mime"]))
             limits = app.attach_settings()
-            require(size <= limits["max_bytes"] and attach.parts_for(size) <= attach.MAX_PARTS)
+            require(size <= limits["max_bytes"] and attach.parts_for(size, msg.get("part_size")) <= attach.MAX_PARTS)
             if op == "ide_begin":
                 # Only the mirror ledger knows which IDE files are still shared. Its reaper sends drop.
                 require(not record and filename in ("ide-artifact.bin", "ide-skill.bin")
                         and msg["mime"] == "application/octet-stream" and size <= 40 * 1024 * 1024)
             if not record:
                 store = app.storage()
-                upload = store.start_multipart(key, msg["mime"]) if op == "begin" and attach.parts_for(size) > 1 else None
+                upload = store.start_multipart(key, msg["mime"]) if op == "begin" and attach.parts_for(size, msg.get("part_size")) > 1 else None
                 expires = 253402300799 if op == "ide_begin" else int(time.time()) + limits["ttl_days"] * 86400
-                db.run("""INSERT INTO relay_objects(mirror,aid,task,name,size,sha,upload,expires,state,store)
-                          VALUES(?,?,?,?,?,?,?,?,'uploading',?)""", mid, aid, task, filename, size, msg["sha"], upload,
-                       expires, attachment_store.place(store))
+                db.run("""INSERT INTO relay_objects(mirror,aid,task,name,size,sha,upload,expires,state,store,part_size)
+                          VALUES(?,?,?,?,?,?,?,?,'uploading',?,?)""", mid, aid, task, filename, size, msg["sha"], upload,
+                       expires, attachment_store.place(store), msg.get("part_size") if upload else None)
                 record = db.one("SELECT * FROM relay_objects WHERE mirror=? AND aid=?", mid, aid)
         require(record)
         upload = record["upload"]
@@ -411,9 +423,11 @@ def dispatch(app, identity, msg):
         elif gone and op == "view":
             raise attach.StorageError("ORIGIN")
         store = attachment_store.of(app, record)
+        step = attach.part_size(record)         # what this upload began with, whatever a repeated begin asks for
+        count = attach.parts_for(record["size"], step)
         if op in ("begin", "ide_begin"):
             if upload:
-                return ({"restarted": True} if moved else {}) | {"deadline": record["expires"], "multipart": True, "part_size": attach.PART_SIZE, "parts": attach.parts_for(size),
+                return ({"restarted": True} if moved else {}) | {"deadline": record["expires"], "multipart": True, "part_size": step, "parts": count,
                         "expires_in": min(left, 900)}
             return {"deadline": record["expires"], "method": "PUT", "url": store.presign("PUT", key, min(left, 900)),
                     "headers": {"Content-Type": msg["mime"]}, "expires_in": min(left, 900)}
@@ -429,7 +443,6 @@ def dispatch(app, identity, msg):
             store.delete(key)
             db.run("UPDATE relay_objects SET state='deleted',upload=NULL,name=NULL,sha=NULL WHERE mirror=? AND aid=?", mid, aid)
             return {}
-        count = attach.parts_for(record["size"])
         if op == "parts":
             nums = msg["numbers"]
             require(upload and record["state"] == "uploading" and type(nums) is list and 0 < len(nums) <= 100

@@ -133,12 +133,7 @@ export function NativeChatComposerWorkspace({
 
   const source =
     hostId === 'local' && agent && !getWslDistroFromPath(path) ? (
-      <ChatExecutionSource
-        agent={agent}
-        structured={hasTransport}
-        working={isWorking}
-        quotaOnly={quotaOnly}
-      />
+      <ChatExecutionSource agent={agent} structured={hasTransport} quotaOnly={quotaOnly} />
     ) : null
   if (quotaOnly) {
     return source
@@ -228,12 +223,10 @@ export function NativeChatComposerWorkspace({
 function ChatExecutionSource({
   agent,
   structured,
-  working,
   quotaOnly
 }: {
   agent: string
   structured: boolean
-  working: boolean
   quotaOnly: boolean
 }): React.JSX.Element | null {
   const t = useTranslate()
@@ -268,7 +261,7 @@ function ChatExecutionSource({
     </Tooltip>
   )
   return source.owner ? (
-    <PoolQuota owner={source.owner} working={working} quotaOnly={quotaOnly} label={label} />
+    <PoolQuota owner={source.owner} quotaOnly={quotaOnly} label={label} />
   ) : quotaOnly ? null : (
     label
   )

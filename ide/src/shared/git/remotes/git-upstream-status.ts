@@ -1,3 +1,4 @@
+import type { GitPushLease } from '../../worktree/types'
 import type { GitUpstreamStatus } from '../status/git-status-types'
 
 export type GitUpstreamDivergedProbeMode = 'exact' | 'fast'
@@ -65,4 +66,12 @@ export function hasUpstreamPatchIdCollision(status: GitUpstreamStatus | undefine
 // Create PR auto-prepare can fast-forward only behind-only branches with no local unique commits; share eligibility with intent resolution.
 export function isBehindOnlyUpstream(status: GitUpstreamStatus | undefined): boolean {
   return status?.hasUpstream === true && status.ahead === 0 && status.behind > 0
+}
+
+export function displayedPushLease(
+  status: Pick<GitUpstreamStatus, 'hasUpstream' | 'upstreamName' | 'upstreamOid'> | null | undefined
+): GitPushLease | undefined {
+  return status?.hasUpstream && status.upstreamName && status.upstreamOid
+    ? { upstreamName: status.upstreamName, upstreamOid: status.upstreamOid }
+    : undefined
 }

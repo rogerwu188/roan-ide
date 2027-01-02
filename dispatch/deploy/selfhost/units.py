@@ -51,7 +51,8 @@ WantedBy=multi-user.target
     }
     for name, cmd in (("check", "check"), ("backup", "backup"), ("upgrade", "upgrade --requested")):
         units[f"roan-{name}.service"] = service(f"{CLI} {cmd}", "Type=oneshot\nTimeoutStartSec=1h",
-                                                ready, root=True)
+                                                ready + (f"\nConditionPathExists={SITE}/activation.json"
+                                                         if name == "check" else ""), root=True)
     for name, calendar in (("backup", "*-*-* 03:00:00"), ("renew", "*-*-* 04,16:00:00"), ("check", "hourly")):
         units[f"roan-{name}.timer"] = f"""[Timer]
 OnCalendar={calendar}

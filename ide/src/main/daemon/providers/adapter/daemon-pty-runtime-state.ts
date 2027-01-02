@@ -205,7 +205,10 @@ export abstract class DaemonPtyRuntimeState {
     this.nonFinalAdmissionDeniedSessionIds.delete(sessionId)
     this.lastFullCheckpointAt.delete(sessionId)
     this.stopCheckpointTimerIfIdle()
-    if (this.historyManager && closeHistory) {
+    if (!closeHistory) {
+      // A later adapter dispose must not mark this recovery clean.
+      this.historyManager?.suspendSession(sessionId)
+    } else if (this.historyManager) {
       void this.historyManager
         .closeSession(sessionId, exitCode)
         .catch((error) => console.warn('[history] closeSession failed:', sessionId, error))

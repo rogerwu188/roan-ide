@@ -351,7 +351,7 @@ def authorize(app, store, method, identifier, params):
     allowed(hmac.compare_digest(store.signature(method, key, signed), params["sig"]))
     if "uploadId" in params:
         chunk = app.db.one("SELECT chunk_bytes FROM kept_transfers WHERE aid=?", identifier)
-        step = (chunk and chunk["chunk_bytes"]) or row.get("chunk_bytes") or attach.PART_SIZE
+        step = (chunk and chunk["chunk_bytes"]) or row.get("chunk_bytes") or attach.part_size(row)
         start = (int(params["partNumber"]) - 1) * step
         allowed(0 <= start < row["size"])
         row["size"] = min(step, row["size"] - start)

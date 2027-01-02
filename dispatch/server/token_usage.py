@@ -57,6 +57,12 @@ def install(conn):
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS token_leases(
             event_id INTEGER PRIMARY KEY, host TEXT, account TEXT);
+        CREATE TABLE IF NOT EXISTS own_source_leases(event_id INTEGER PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS own_source_parts(
+            task_id TEXT, part INTEGER, PRIMARY KEY(task_id,part)) WITHOUT ROWID;
+        CREATE TRIGGER IF NOT EXISTS forget_own_source AFTER DELETE ON token_leases BEGIN
+            DELETE FROM own_source_leases WHERE event_id=OLD.event_id;
+        END;
         CREATE TABLE IF NOT EXISTS site_lease_rates(event_id INTEGER PRIMARY KEY, factor TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS site_part_rates(
             task_id TEXT, part INTEGER, factor TEXT NOT NULL, PRIMARY KEY(task_id,part)) WITHOUT ROWID;
@@ -392,11 +398,21 @@ def preview(conn, task):
     """Same lease deduplication and prepared reconciliation as completion, without publishing."""
     meters = []
     parts = lease_parts(conn, task, meters=meters)
-    for _, _, _, plan in _settlements_for_task(conn, task, meters, parts, prepare=True):
+    for fields, meter, _, plan in _settlements_for_task(conn, task, meters, parts, prepare=True):
         if plan:
             values, compact, projection = plan
             lines = projection[0]  # usage_lines.PUBLISH bindings
-            yield dict(adapter=lines[1], lines=lines[4])
+            # Keep the same channel identity as the eventual ledger line.
+            # The preview is private. Only the authorized channel label is displayed.
+            yield dict(adapter=lines[1], account=lines[2], lines=lines[4],
+                       platform=getattr(meter, "platform", None), lease=meter.lease,
+                       own_source=_own_source(conn, meter, fields[6]))
+
+
+def _own_source(conn, meter, account):
+    # The marker is issued at claim time. A later gateway part can never inherit it.
+    return bool(account == "subscription" and meter.lease and not getattr(meter, "platform", None)
+                and conn.execute("SELECT 1 FROM own_source_leases WHERE event_id=?", (meter.lease,)).fetchone())
 
 
 def record(conn, task_id, cutoff, live_account=None):
@@ -464,6 +480,8 @@ def _publish_task(conn, settlements, cutoff, *, by_lease=None):
         conn.execute("""INSERT INTO task_tokens(task_id,part,project,day,host,adapter,account,
                       input_tokens,output_tokens,cache_read,cache_write,tokens,orders,member_id)
                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", fields)
+        if _own_source(conn, meter, account):
+            conn.execute("INSERT OR IGNORE INTO own_source_parts VALUES(?,?)", (task_id, i))
         usage_threads.record(conn, task_id, meter)
         if audit := getattr(meter, "replay_history", None):
             conn.execute("INSERT OR IGNORE INTO usage_replay_history VALUES(?,?,?,?,?)", audit)
@@ -1022,6 +1040,9 @@ def _members(conn, where, args, since, today, scan, pricing, discounts, only, an
         where, args = f"({where}) AND {_member_sql(conn, 'task_tokens')}=?", [*args, only]
     rows = conn.execute(f"""{_settlements(pricing, where, scan)}
         SELECT {_member_sql(conn, "settlements")} member,day,adapter,SUM(orders) tasks,{_MISSING} missing,
+        SUM(CASE WHEN EXISTS(SELECT 1 FROM own_source_parts o
+            WHERE o.task_id=settlements.task_id AND o.part=settlements.part)
+            THEN COALESCE(tokens,0) END) own_source_tokens,
         SUM(tokens) tokens,MAX(task_id) sample,{_cost_sql("NULL")} cost,{_FINANCE}
         FROM settlements GROUP BY 1,2,3 ORDER BY 1,2 DESC,3""", (today, *args, since, today))
 
@@ -1042,6 +1063,9 @@ def _members(conn, where, args, since, today, scan, pricing, discounts, only, an
             groups.append(by_day[key])
         bucket = usage_costs.BUCKETS.get(row["adapter"], "unknown")
         for g in (m, by_day[key]):
+            if "own_source_tokens" in row.keys() and row["own_source_tokens"] is not None:
+                g["own_source"] = True
+                g["own_source_tokens"] = g.get("own_source_tokens", 0) + row["own_source_tokens"]
             g["details"].append(dict(adapter=row["adapter"], cost=row["cost"], finance=row["finance"]))
             g["tasks"] += row["tasks"] or 0
             g["missing"] += row["missing"]

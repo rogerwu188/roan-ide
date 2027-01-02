@@ -61,6 +61,7 @@ export function useBrowserAnnotateToolSwitch({
 }): BrowserAnnotateToolSwitch {
   // A→B→A and same-URL reloads must not revive a prior document's pending capture or Undo.
   const cancelMarkup = markup.cancel
+  const resumeMarkup = markup.resume
   const documentBase = `${toolTargetId}\n${documentKey}`
   const usable = documentReady && canPickElements
   const [documentGeneration, setDocumentGeneration] = useState({
@@ -101,6 +102,7 @@ export function useBrowserAnnotateToolSwitch({
   const [restoredShapes, setRestoredShapes] = useState<readonly MarkupShape[] | undefined>()
   const undoToastRef = useRef<string | number | null>(null)
   const discardedRef = useRef<{
+    token: symbol
     saved: MarkupResumeSnapshot
     shapes: readonly MarkupShape[]
     owner: string
@@ -142,9 +144,9 @@ export function useBrowserAnnotateToolSwitch({
       setDrawStartingFor(null)
       cancelPendingBrowserCapture()
       setRestoredShapes(shapes)
-      markup.resume(saved)
+      resumeMarkup(saved)
     },
-    [cancelPendingBrowserCapture, markup]
+    [cancelPendingBrowserCapture, resumeMarkup]
   )
 
   const leaveDraw = useCallback((): void => {
@@ -155,10 +157,11 @@ export function useBrowserAnnotateToolSwitch({
     if (!saved || shapes.length === 0) {
       return
     }
-    const discarded = { saved, shapes, owner: drawOwner }
-    discardedRef.current = discarded
+    // Toast history can outlive Undo. Its handlers retain only a token, never the screenshot.
+    const token = Symbol()
+    discardedRef.current = { token, saved, shapes, owner: drawOwner }
     const expire = (): void => {
-      if (discardedRef.current === discarded) {
+      if (discardedRef.current?.token === token) {
         discardedRef.current = null
       }
     }
@@ -167,8 +170,9 @@ export function useBrowserAnnotateToolSwitch({
       // Only while this is still the drawing on offer: re-entering Draw, a newer discard, expiry or a new
       // document consumed it, and a toast still fading out must not bring it back.
       onUndo: () => {
-        if (discardedRef.current === discarded) {
-          reopenDrawing(saved, shapes)
+        const current = discardedRef.current
+        if (current?.token === token) {
+          reopenDrawing(current.saved, current.shapes)
         }
       }
     })

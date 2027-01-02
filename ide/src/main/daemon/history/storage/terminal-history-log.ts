@@ -150,6 +150,11 @@ export function decodeTerminalHistoryLog(buffer: Buffer): TerminalHistoryLogCont
     offset = payloadEnd
   }
 
+  // Writers never append empty batches. A lone batch header cannot advance the durable sequence.
+  if (current?.records.length === 0) {
+    batches.pop()
+    truncatedTail = true
+  }
   return { generation, batches, truncatedTail }
 }
 

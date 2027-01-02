@@ -50,6 +50,22 @@ function ignoreAbsence(error: unknown): undefined {
   return undefined
 }
 
+/** Git for Windows treats junctions as directories, so check each parent before removing a file. */
+export async function isBehindLinkedFolder(
+  worktreePath: string,
+  gitPath: string,
+  options: GitRuntimeOptions
+): Promise<boolean> {
+  const root = resolveWorktreeHostPath(worktreePath, options) ?? worktreePath
+  for (const parent of parentGitPaths(gitPath)) {
+    const stats = await lstat(joinWslUncGitPath(root, parent) ?? path.resolve(root, parent)).catch(
+      ignoreAbsence
+    )
+    if (stats && !stats.isDirectory()) return true
+  }
+  return false
+}
+
 /** Git restore force-removes whatever occupies a tracked path or its parent folders, including ignored files, so refuse unless this discard removes all of it anyway. */
 export function guardTrackedRestore(
   worktreePath: string,

@@ -2,6 +2,7 @@ import { useAppStore } from '@/store'
 import { PluginUpdateReviewHost } from './components/plugins/dialogs/PluginUpdateReviewHost'
 import { useCallback, useEffect, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
+import { RecoverableRenderErrorBoundary } from '@/components/error-boundaries/RecoverableRenderErrorBoundary'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ConfirmationDialogProvider } from './components/dismiss/confirmation/confirmation-dialog'
@@ -191,7 +192,14 @@ function WorkspaceApp(): React.JSX.Element {
           </>
         )}
         {createPortal(
-          <Toaster closeButton toastOptions={{ className: 'font-sans text-sm' }} />,
+          <RecoverableRenderErrorBoundary
+            boundaryId="overlay.toasts"
+            surface="overlay"
+            compact
+            className="fixed right-4 bottom-4 z-50 max-h-[calc(100dvh-2rem)] max-w-sm rounded-lg border bg-popover shadow-md"
+          >
+            <Toaster closeButton toastOptions={{ className: 'font-sans text-sm' }} />
+          </RecoverableRenderErrorBoundary>,
           document.body
         )}
       </TooltipProvider>

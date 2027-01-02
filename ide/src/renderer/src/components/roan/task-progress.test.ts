@@ -1,7 +1,7 @@
 import { beforeAll, expect, it } from 'vitest'
 import { setRendererUiLanguage, translate } from '@/i18n/i18n'
 import { taskHistory } from './task-history'
-import { activity, eventAction, latestFinishing } from './task-progress'
+import { activity, eventAction, latestFinishing, uploadPercent } from './task-progress'
 
 beforeAll(() => setRendererUiLanguage('en'))
 
@@ -138,4 +138,10 @@ it('shows a stall warning only on explicit suspicion regardless of quiet time, s
       translate
     ).stall
   ).toBe('The task may be stuck')
+})
+
+it('keeps a listed upload below 100% until the run moves on', () => {
+  expect(uploadPercent({ stage: 'upload', pct: 43 })).toBe('43%')
+  expect(uploadPercent({ stage: 'upload', pct: 99.6 })).toBe('99%')
+  expect(uploadPercent({ stage: 'upload', done: 50, size: 50 })).toBe('99%')
 })

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>镜像站下载与安装</title>
+<title>ROAN OS</title>
 <style id="marks">
   /* Made by scripts/marks.py from server/static/marks.json. Change it there. */
   :root {
@@ -27,51 +27,50 @@
   <b>ROAN OS</b>
   <select id="lang" aria-label="语言">__LANGUAGES__</select>
 </header>
-<main>
+<main class="download">
   <section class="intro">
-    <div>
-      <div class="eyebrow">LINUX</div>
-      <h1>镜像站下载与安装</h1>
-      <p>在你的服务器上运行调度中心。你管理本站的账号、文件和备份。</p>
-      <div class="actions">
-        <a class="button primary" href="__PACKAGE__" download><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg><span>下载 Linux 安装包</span></a>
-        <a class="button" href="__SOURCE__" rel="noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-source"/></svg><span>查看源码</span></a>
-      </div>
-    </div>
+    <h1>自己部署</h1>
+    <p>独立安装不用激活码，站点默认不向 3 Body Labs 发送任何数据。</p>
+    <a class="button primary" href="__PACKAGE__" download><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-download"/></svg><span>下载 Linux 安装包</span></a>
+  </section>
+  <details class="more">
+    <summary>了解详情</summary>
     <aside class="requirements">
       <h2>服务器要求</h2>
       <ul><li>Ubuntu 22.04 / 24.04</li><li>2 核处理器、4 GB 内存、80 GB 硬盘</li>
-        <li>一个指向本机的公网域名，开放 80 和 443 端口</li><li>激活码、管理员邮箱和可发信的 SMTP 账号</li></ul>
+        <li>一个指向本机的公网域名，开放 80 和 443 端口</li><li>管理员邮箱和可发信的 SMTP 账号</li></ul>
     </aside>
-  </section>
-  <section class="panel">
-    <h2>三步安装</h2>
-    <ol class="steps">
-      <li><h3>准备域名</h3><p>在域名服务商的网站添加 A 记录，填入服务器的公网 IPv4 地址。等域名解析到这个地址后再继续。</p></li>
-      <li><h3>安装调度中心</h3><p>登录服务器运行以下命令。实测安装约半分钟。按安装器提示建立 SSH 转发，用它给出的本机地址打开首次设置。</p>
-        <div class="command"><code>__INSTALL__</code><button type="button">复制命令</button></div></li>
-      <li><h3>激活站点</h3><p>依次填写激活码、域名、管理员邮箱和发信邮箱，再选择文件位置。每一步测试通过后继续。系统会自动申请证书。</p></li>
-    </ol>
-  </section>
-  <details><summary>从源码构建</summary>
-    <p>点击「查看源码」，下载对应版本并解压。在源码根目录运行以下命令，生成与下载版相同的 Linux 安装包。</p>
-    <div class="command"><code>__BUILD__</code><button type="button">复制命令</button></div>
-    <p>源码公开。商用需要授权，激活后可在「设置」里的「授权」查看。</p>
-  </details>
-  <details><summary>升级</summary>
-    <p>实测升级约 20 秒，切换时会短暂停站。升级前自动备份，启动失败时恢复旧版。</p>
-    <div class="command"><code>__UPGRADE__</code><button type="button">复制命令</button></div>
-  </details>
-  <details><summary>备份与恢复</summary>
-    <p>系统每天自动备份到本机硬盘。建议另存一份到自己的 S3 存储桶。要立即备份，请在服务器上运行以下命令。</p>
-    <div class="command"><code>__BACKUP__</code><button type="button">复制命令</button></div>
-    <p>恢复前先保留当前数据，核对备份时间，在单独的服务器上验证备份可用后再恢复。</p>
-  </details>
-  <details><summary>常见问题</summary>
-    <h3>激活码失效怎么办？</h3><p>激活码 7 天内可用一次。请联系开站人员重新生成，新服务器激活后旧服务器将停止接收新任务。</p>
-    <h3>收不到测试邮件怎么办？</h3><p>查看垃圾邮件，核对发信服务器、端口和授权码，确认邮箱已开启 SMTP。</p>
-    <h3>与平台断开后还能使用吗？</h3><p>自上次成功连接起满 24 小时，站点暂停接收新任务。正在运行的任务会继续，重连后自动恢复。</p>
-    <h3>平台能收到什么？</h3><p>发送给平台的只有运营数据：用量、对账凭证、余额与套餐查询、在线台数、版本号、站点域名和品牌名称，以及激活校验和更新检查。任务内容、对话、代码、文件和成员名单不发送给平台。为了让 IDE 按邮箱找到所属站点，站点会发送成员邮箱的加密摘要，不发送邮箱原文。</p><p>在「设置」的「数据与控制」查看发送记录。使用外部模型时，请另行确认服务商的数据处理方式。</p>
+    <section class="panel">
+      <h2>三步安装</h2>
+      <ol class="steps">
+        <li><h3>准备域名</h3><p>把域名的 A 记录指向服务器的公网 IPv4 地址。</p></li>
+        <li><h3>安装 ROAN OS</h3><p>在服务器上运行命令，按提示建立 SSH 转发并打开设置页。</p>
+          <div class="command"><code>__INSTALL__</code><button type="button">复制命令</button></div></li>
+        <li><h3>设置站点</h3><p>独立运行请留空激活码，填写域名和邮箱，再选择文件位置。</p></li>
+      </ol>
+    </section>
+    <details><summary>从源码构建</summary>
+      <a class="sourceLink" href="__SOURCE__" rel="noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-source"/></svg><span>查看源码</span></a>
+      <p>解压源码后，在根目录运行以下命令。</p>
+      <div class="command"><code>__BUILD__</code><button type="button">复制命令</button></div>
+      <p>ROAN OS 按 AGPL-3.0 开源，另有商业授权。</p>
+    </details>
+    <details><summary>升级</summary>
+      <p>升级时站点会短暂停止，启动失败时会恢复到升级前的备份。</p>
+      <div class="command"><code>__UPGRADE__</code><button type="button">复制命令</button></div>
+    </details>
+    <details><summary>备份与恢复</summary>
+      <p>系统每天自动备份到本机硬盘。建议另存一份到自己的 S3 存储桶。要立即备份，请在服务器上运行以下命令。</p>
+      <div class="command"><code>__BACKUP__</code><button type="button">复制命令</button></div>
+      <p>恢复前先保留当前数据，核对备份时间，在单独的服务器上验证备份可用后再恢复。</p>
+    </details>
+    <details><summary>常见问题</summary>
+      <h3>自己部署需要激活码吗？</h3><p>独立站不会因断开连接或欠费而停用。只有管理员主动连接 ROAN 服务后，站点才会发送用量和对账数据，并按服务套餐和余额规则运行。</p>
+      <h3>连接 ROAN 服务时激活码失效怎么办？</h3><p>激活码 7 天内可用一次。请联系开站人员重新生成，新服务器激活后旧服务器将停止接收新任务。</p>
+      <h3>收不到测试邮件怎么办？</h3><p>查看垃圾邮件，核对发信服务器、端口和授权码，确认邮箱已开启 SMTP。</p>
+      <h3>已连接 ROAN 服务的站点断开后还能使用吗？</h3><p>自上次成功连接起满 24 小时，站点暂停接收新任务。正在运行的任务会继续，重连后自动恢复。</p>
+      <h3>连接 ROAN 服务后会发送什么？</h3><p>发送给平台的只有运营数据：用量、对账凭证、余额与套餐查询、在线台数、版本号、站点域名和品牌名称，以及激活校验和更新检查。任务内容、对话、代码、文件和成员名单不发送给平台。为了让 IDE 按邮箱找到所属站点，站点会发送成员邮箱的加密摘要，不发送邮箱原文。</p><p>在「设置」的「数据与控制」查看发送记录。使用外部模型时，请另行确认服务商的数据处理方式。</p>
+    </details>
   </details>
   <span hidden id="copied">已复制</span><span hidden id="manual">已选中，请手动复制</span>
 </main>

@@ -204,22 +204,42 @@ function MemberAccountPreview() {
   return <RailShell height={660} />
 }
 
-export const quotaDetails = defineFixture({
-  width: 330,
-  setup: () => installQuotaPreview(),
-  render: () => <MemberAccountPreview />,
-  interact: async (frame) => {
-    await setRendererUiLanguage('zh')
-    await openMenu(frame)
-    for (let i = 0; i < 100; ++i) {
-      const item = document.querySelector<HTMLElement>('[data-member-quota-account]')
-      if (item) {
-        item.click()
-        await checkPreviewDetails()
-        return
+const quotaMenu = (
+  state: 'ok' | 'unlimited',
+  amounts: string,
+  language: 'zh' | 'en' = 'zh',
+  expand = true
+) =>
+  defineFixture({
+    width: 330,
+    setup: () =>
+      installQuotaPreview(
+        state,
+        { name: 'Alex', role: 'member', email: 'alex@example.com', live_v1: true },
+        'demo.example.com'
+      ),
+    render: () => <MemberAccountPreview />,
+    interact: async (frame) => {
+      await setRendererUiLanguage(language)
+      await openMenu(frame)
+      for (let i = 0; i < 100; ++i) {
+        const item = document.querySelector<HTMLElement>('[data-member-quota-account]')
+        if (item && item.textContent?.match(/\$|不限|Unlimited/)) {
+          if (expand) {
+            item.click()
+            await checkPreviewDetails(amounts)
+          }
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50))
       }
-      await new Promise((resolve) => setTimeout(resolve, 50))
+      throw new Error('Missing member quota in account menu')
     }
-    throw new Error('Missing member quota in account menu')
-  }
-})
+  })
+
+export const quotaDetails = quotaMenu('ok', '$50.00,$31.42,$18.58,$21.10,$10.32')
+export const quotaUnlimited = quotaMenu('unlimited', '不限,$31.42,$21.10,$10.32')
+export const quotaRow = quotaMenu('ok', '', 'zh', false)
+export const quotaUnlimitedRow = quotaMenu('unlimited', '', 'zh', false)
+export const quotaRowEn = quotaMenu('ok', '', 'en', false)
+export const quotaUnlimitedRowEn = quotaMenu('unlimited', '', 'en', false)

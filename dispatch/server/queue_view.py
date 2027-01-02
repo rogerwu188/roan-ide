@@ -46,6 +46,7 @@ TEXT = {
     "reserved_slots": "仅剩预留工位",
     "project_session_unavailable": "等待可用的项目会话",
     "no_matching_executor": "暂无匹配的可用执行器",
+    "local_login": "登录 GPT 或 Claude 后，排队的任务会自动开始。",
     "awaiting_lease": "等待可用工位接收任务",
     "attachments_preparing": "附件准备中",
     "merge_wait": "等前面的任务合并完",
@@ -237,6 +238,8 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
     ranks = {} if summary else positions(s, user, limited)
     workers = s.online_executors() if online is None else online
     online_by_id = {w["id"]: w for w in workers if w["status"] != "offline"}
+    local = (s.db.terminals.local_logins.get(next(iter(online_by_id)))
+             if len(online_by_id) == 1 and s.config.standalone() else None)
     auto, busy = session_state(s, runs)
     # Most orders have no additions. Avoid a compatibility query per worker per
     # order on list/overview requests, including when the original worker is old.
@@ -384,7 +387,7 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
                 continue
             if t.get("pin_os") and s.worker_os(w) != s.os_family(t["pin_os"]):
                 continue  # a released pin stays on the same OS family
-            if "_own_host" in t:
+            if "_own_host" in t or host in s.member_terminals.hosts(s) or s.member_terminals.only(s, t):
                 if not s.pool_access(t, w):
                     continue
             elif not s.pool_allowed(policies[host], t.get("pool_actor"), bool(pin or t.get("psession"))):
@@ -700,6 +703,9 @@ def views(s, tasks, user=None, online=None, heavy_counts=None, *, summary=False,
         fault = code if code in FAULTS else None
         if fault:
             code = "no_matching_executor"
+        if (code == "no_matching_executor" and local and "ready" not in local.values()
+                and not meta.get("notes") and t.get("adapter") != "gemini"):
+            code = "local_login"
         if awaiting is not None:
             awaiting[t["id"]] = tuple(meta.get("awaiting", ()))
         detail = SUBSCRIPTION_FULL if seat else queue_detail(s, t, code, meta, session)

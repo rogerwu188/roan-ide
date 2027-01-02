@@ -52,19 +52,19 @@ KEPT = {
     "rescue_verify": "云端文件读回校验失败。已保留原件，下轮清理时自动重试。",
     "repo_in_use": "其他工作目录仍依赖这个仓库，下轮清理时重新检查。",
     "unsafe_repo": "仓库里有无法自动核对的内容，原件先保留。",
-    "snapshot_pending": "任务中途保存的进度还没有核对，先保留目录。下轮清理时再向调度中心核对，确认不用续做后自动清理。",
+    "snapshot_pending": "任务中途保存的进度还没有核对，先保留目录。下轮清理时再向后台核对，确认不用续做后自动清理。",
 }
 
 # Why a directory is still held for its work snapshot (worker/snapshot_marks.py).
 SNAPSHOT_WHY = {
     "running": "任务仍在运行，中途保存的进度还要用，先保留目录。",
     "waiting": "任务在等待换机续做，中途保存的进度还要用，先保留目录。",
-    "unknown": "调度中心查不到这个任务，无法确认进度是否还要用，先保留目录。",
-    "failed": "没能从调度中心查到任务状态，先保留目录。",
-    "unanswered": "调度中心没有说明是否还有进度等待续做，先保留目录。",
+    "unknown": "后台查不到这个任务，无法确认进度是否还要用，先保留目录。",
+    "failed": "没能从后台查到任务状态，先保留目录。",
+    "unanswered": "后台没有说明是否还有进度等待续做，先保留目录。",
     "unreadable": "进度保护记录无法读取或对不上任务，先保留目录。",
     "stuck": "任务已结束，但进度保护记录没能删除，先保留目录。",
-    "check": "正式清理时会先向调度中心核对进度，再决定是否清理。",
+    "check": "正式清理时会先向后台核对进度，再决定是否清理。",
 }
 
 # What the worker does about it by itself, or who has to.
@@ -95,6 +95,6 @@ NEXT = {
     "unverifiable": "下一轮重新核对。",
     "unknown_task": "下一轮重新查询任务状态。",
     "cloud_full": "先清理其他目录，有空间后重试。",
-    "snapshot_pending": "下一轮重新向调度中心核对，确认任务已结束且不用续做后自动清理。",
+    "snapshot_pending": "下一轮重新向后台核对，确认任务已结束且不用续做后自动清理。",
     "unknown": "下一轮重新检查。",
 }

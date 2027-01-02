@@ -27,8 +27,8 @@ import { openHelpLink } from './help-link-open'
 import type { HelpMenuDividers, SetupMilestones } from './help-menu-controller'
 import { appStoreActions } from '@/store/actions'
 
-const CHANGELOG_URL = 'https://github.com/rogerwu188/roan-ide/releases'
-const GITHUB_URL = 'https://github.com/rogerwu188/roan-ide'
+const CHANGELOG_URL = 'https://github.com/rogerwu188/roan-os/releases'
+const GITHUB_URL = 'https://github.com/rogerwu188/roan-os'
 const NO_UPDATE_CHECK_MODIFIERS = {
   altKey: false,
   ctrlKey: false,

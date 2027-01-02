@@ -593,7 +593,11 @@ class Channel:
                     else:
                         if parsed[1] == "turn" and s.db.quota_enabled:
                             s.require_settlement_balance(s.db)
-                            s.member_quota.require(s.db, s.member_instance(s.pool_actor(self.user)), self.lang)
+                            if row["state"] != "idle":
+                                task = s.get_task(row["active"])
+                                mid = s.member_instance(s.pool_actor(self.user))
+                                if s.member_quota.require(s.db, mid, self.lang, run=task):
+                                    s.member_quota.restrict(s.db, task["id"])
                         incoming(s, row, self.user, data, parsed, ignored)
                 return {"ack": max(seq, self.ack(row))}
         except SelectionDenied:

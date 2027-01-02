@@ -1,3 +1,5 @@
+import { DownloadJournal } from './roan-download-journal'
+import { trackTransfer } from './roan-transfer-progress'
 import { liveChatSite, onChatSite } from './live/live-site'
 import { registerProjectHandlers } from './roan-project-ipc'
 import { currentLiveWait, onLiveWaitChanged, stopLiveWait } from './live/live-wait'
@@ -60,7 +62,9 @@ export function registerRoanIpcHandlers(): void {
   )
   onChatSite((id, site) => {
     for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.webContents.send('roan:chatSiteChanged', id, site)
+      if (!win.isDestroyed()) {
+        win.webContents.send('roan:chatSiteChanged', id, site)
+      }
     }
   })
   registerTaskStreams()
@@ -93,27 +97,43 @@ export function registerRoanIpcHandlers(): void {
   )
 
   ipcMain.handle('roan:prepareWorkspace', (_event, input: RoanPrepareWorkspaceInput) =>
-    prepareWorkspace(input)
+    trackTransfer(_event.sender, input?.expectedOwner, true, () => prepareWorkspace(input))
   )
 
   ipcMain.handle('roan:applyWorkspace', (_event, input: RoanApplyWorkspaceInput) =>
-    applyWorkspace(input)
+    trackTransfer(_event.sender, input?.expectedOwner, false, () => applyWorkspace(input))
   )
 
   ipcMain.handle('roan:uploadChatAttachment', (_event, input: RoanChatAttachmentUploadInput) =>
-    uploadChatAttachment(input)
+    trackTransfer(_event.sender, input?.expectedOwner, true, () => uploadChatAttachment(input))
   )
 
-  ipcMain.handle('roan:copyChatInput', (_event, input: RoanChatInputCopy) => copyChatInput(input))
+  ipcMain.handle('roan:copyChatInput', (_event, input: RoanChatInputCopy) =>
+    trackTransfer(_event.sender, input?.expectedOwner, false, () => copyChatInput(input))
+  )
 
   ipcMain.handle('roan:removeChatAttachment', (_event, input: RoanChatAttachmentRemoveInput) =>
     removeChatAttachment(input)
   )
 
   ipcMain.handle('roan:previewChatOutput', (_event, input: RoanChatOutputSaveInput) =>
-    previewChatOutput(input)
+    trackTransfer(_event.sender, input?.expectedOwner, false, () => previewChatOutput(input))
   )
 
+  const journal = new DownloadJournal(app.getPath('userData'), app.getPath('downloads'))
+  const downloadOwner = () => readAccountSettings().activeOwner ?? currentReviewOwner()
+  ipcMain.handle(
+    'roan:pendingChatDownloads',
+    async (_event, scope: Omit<RoanChatOutputSaveInput, 'id'>) =>
+      scope?.expectedOwner && scope.expectedOwner === (await downloadOwner())
+        ? journal.pending(scope)
+        : []
+  )
+  ipcMain.handle('roan:cancelChatDownload', async (_event, input: RoanChatOutputSaveInput) => {
+    if (input?.expectedOwner && input.expectedOwner === (await downloadOwner())) {
+      return journal.cancel(input)
+    }
+  })
   const downloads = new WeakMap<
     Electron.WebContents,
     Map<string, { path: string; owner: string }>
@@ -132,32 +152,49 @@ export function registerRoanIpcHandlers(): void {
       if (destination === 'downloads') {
         const owner = readAccountSettings().activeOwner
         const revealToken = randomUUID()
-        const result = await saveChatOutput(input, {
-          directory: app.getPath('downloads'),
-          saved(path) {
-            if (!owner) {
-              return
-            }
-            const files =
-              downloads.get(event.sender) ?? new Map<string, { path: string; owner: string }>()
-            if (files.size >= 256) {
-              files.delete(files.keys().next().value!)
-            }
-            files.set(revealToken, { path, owner })
-            downloads.set(event.sender, files)
-          }
-        })
+        const result = await trackTransfer(event.sender, input?.expectedOwner, false, () =>
+          journal.run(input, (job) =>
+            saveChatOutput(
+              input,
+              {
+                directory: app.getPath('downloads'),
+                saved(path) {
+                  if (!owner) {
+                    return
+                  }
+                  const files =
+                    downloads.get(event.sender) ??
+                    new Map<string, { path: string; owner: string }>()
+                  if (files.size >= 256) {
+                    files.delete(files.keys().next().value!)
+                  }
+                  files.set(revealToken, { path, owner })
+                  downloads.set(event.sender, files)
+                }
+              },
+              job
+            )
+          )
+        )
         return result.ok ? { ...result, revealToken } : result
       }
-      return saveChatOutput(input, async (defaultName) => {
-        // 保存位置只来自主进程保存对话框；渲染层不能指定路径。
-        const parent = BrowserWindow.fromWebContents(event.sender)
-        const options = { defaultPath: join(app.getPath('downloads'), defaultName) }
-        const picked = parent
-          ? await dialog.showSaveDialog(parent, options)
-          : await dialog.showSaveDialog(options)
-        return picked.canceled ? undefined : picked.filePath
-      })
+      return trackTransfer(event.sender, input?.expectedOwner, false, () =>
+        journal.run(input, (job) =>
+          saveChatOutput(
+            input,
+            async (defaultName) => {
+              // 保存位置只来自主进程保存对话框；渲染层不能指定路径。
+              const parent = BrowserWindow.fromWebContents(event.sender)
+              const options = { defaultPath: join(app.getPath('downloads'), defaultName) }
+              const picked = parent
+                ? await dialog.showSaveDialog(parent, options)
+                : await dialog.showSaveDialog(options)
+              return picked.canceled ? undefined : picked.filePath
+            },
+            job
+          )
+        )
+      )
     }
   )
 
@@ -197,7 +234,9 @@ export function registerRoanIpcHandlers(): void {
   )
 
   ipcMain.handle('roan:listWorkers', async (_event, view?: 'pool') => {
-    if (view === 'pool') return readPool()
+    if (view === 'pool') {
+      return readPool()
+    }
     const res = await listWorkers()
     if (!res.ok) {
       return { ok: false, errorCode: res.errorCode, errorMsg: res.errorMsg }

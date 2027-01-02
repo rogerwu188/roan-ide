@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from common import config
 from server import i18n, releases
 
-# Expose setup on verified mirrors only. A site without an explicit selection stays shared.
+# A site without an explicit selection stays shared.
 ready = True
 
 SCHEMA = """
@@ -37,7 +37,7 @@ END;
 def available(db):
     # Plan.start sets this only for a verified installation, never from a request header.
     site = getattr(getattr(db, "plan", None), "site", None)
-    return bool(ready and site and site.name != "main")
+    return bool(ready and (config.standalone() or (site and site.name != "main")))
 
 
 def mode(db):
@@ -226,6 +226,8 @@ def legacy_change(s, host, mid, actor):
 def change_owner(s, host, mid, actor, *, expected):
     """Called inside the writer transaction. Compare the owner's instance shown to the admin."""
     db = s.db
+    if db.one("SELECT 1 FROM member_terminals WHERE host=?", host):
+        _fail("UNKNOWN_MACHINE", 404)
     sweep(s)
     row = db.one("SELECT * FROM own_terminal_claims WHERE host=?", host)
     old = row and row["member_id"]

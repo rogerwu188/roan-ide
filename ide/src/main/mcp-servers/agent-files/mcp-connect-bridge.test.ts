@@ -193,6 +193,7 @@ describe('HttpBridge shutdown invariants', () => {
     await clientSide.start()
 
     const replayStarted = deferred<void>()
+    const terminateReopening = vi.fn(async () => {})
     let secondClosed = 0
     let createdCount = 0
 
@@ -230,7 +231,7 @@ describe('HttpBridge shutdown invariants', () => {
             replayStarted.resolve()
             // Never answer the replayed handshake; shutdown must abort without waiting 30s.
           },
-          terminateSession: async () => {},
+          terminateSession: terminateReopening,
           close: async () => {
             secondClosed += 1
           },
@@ -254,7 +255,8 @@ describe('HttpBridge shutdown invariants', () => {
     await runPromise
 
     expect(createdCount).toBe(2)
-    expect(secondClosed).toBeGreaterThanOrEqual(1)
+    expect(terminateReopening).toHaveBeenCalledTimes(1)
+    expect(secondClosed).toBe(1)
     await clientSide.close()
   })
 

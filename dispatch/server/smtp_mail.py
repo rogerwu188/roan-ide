@@ -113,7 +113,7 @@ def save(settings):
         raise Problem("MAIL_CREDS") from None
 
 
-def send(settings, to, subject, text, html=None, *, reply_to=None):
+def send(settings, to, subject, text, html=None, *, reply_to=None, attachments=()):
     if settings is None:
         raise Problem("MAIL_CREDS")
     try:
@@ -126,6 +126,9 @@ def send(settings, to, subject, text, html=None, *, reply_to=None):
         msg.set_content(text)
         if html:
             msg.add_alternative(html, subtype="html")
+        for name, content, kind in attachments:
+            main, _, sub = kind.partition("/")
+            msg.add_attachment(content, maintype=main, subtype=sub, filename=name)
         context = ssl.create_default_context()
         if settings.encryption == "SSL":
             client = smtplib.SMTP_SSL(settings.host, settings.port, timeout=TIMEOUT, context=context)

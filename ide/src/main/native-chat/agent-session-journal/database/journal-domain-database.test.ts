@@ -8,6 +8,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -743,3 +744,16 @@ it('matches v1.4.286 fallback results and index plans for usage-limit and outlin
   expect(outlineSql).not.toContain('journal_items_send_place')
   prepareSpy.mockRestore()
 })
+
+it.skipIf(process.platform === 'win32')(
+  'never creates a blank database through a dangling chat link',
+  async () => {
+    const dir = directory()
+    const file = journalDomainDatabasePath(dir)
+    const target = join(dir, 'missing.db')
+    symlinkSync('missing.db', file)
+    await expect(initializeJournalDomainDatabase(dir)).rejects.toThrow('missing.db')
+    expect(() => openJournalDomainDatabase(file)).toThrow('missing.db')
+    expect(existsSync(target)).toBe(false)
+  }
+)

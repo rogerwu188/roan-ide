@@ -30,3 +30,27 @@ it('shows the bare reason when saving a binding fails across IPC', async () => {
   expect(await screen.findByText('1Password reference must start with op://')).toBeTruthy()
   expect(screen.queryByText(/Error invoking remote method/)).toBeNull()
 })
+
+it('keeps a project secret draft on an outside click but still allows explicit cancellation', async () => {
+  const onOpenChange = vi.fn()
+  render(
+    <ProjectSecretBindingDialog
+      open
+      mode="create"
+      projectId="project-secrets"
+      hostLabel="This device"
+      hasExistingBinding={false}
+      onOpenChange={onOpenChange}
+      onSave={vi.fn()}
+      onRequestProviderSetup={vi.fn()}
+    />
+  )
+  const name = screen.getByLabelText('Name')
+  fireEvent.change(name, { target: { value: 'NEW_KEY' } })
+  // Radix registers the outside pointer listener on the next task.
+  await new Promise((ready) => setTimeout(ready, 0))
+  fireEvent.pointerDown(document.body, { pointerType: 'mouse', button: 0 })
+  expect(onOpenChange).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(onOpenChange).toHaveBeenCalledWith(false)
+})

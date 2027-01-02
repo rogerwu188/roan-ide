@@ -534,8 +534,8 @@ def test_page():
     assert "等待首次连接" not in page and "重置后原密钥立即失效" in page
     assert "overflow-x: auto" in page and "wbQuick pre" in page
     assert 'const MEMBER_VIEWS = new Set(["workbench", "feed", "sessions"])' in page
-    assert 'b.hidden = !mayView(b.dataset.v)' in page
-    assert 'myRole === "admin" ? location.hash.slice(1) : "workbench"' in page
+    assert 'b.hidden = b.disabled || (!mayView(v) && !locked)' in page
+    assert 'myRole === "admin" || lockedRoute(route)' in page and 'showView(direct ? route : "workbench"' in page
     for phrase in ("开始使用", "创建项目", "在已接入的工具中提交任务。", "在工具中提交测试任务", "项目设置", "公共池可借"):   # no 再接一个
         assert phrase in page
     assert 'const rules = $("#wbRules")' in page and 'rules.replaceChildren(' in page

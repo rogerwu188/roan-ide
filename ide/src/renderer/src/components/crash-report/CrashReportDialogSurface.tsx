@@ -197,7 +197,7 @@ export function CrashReportDialogSurface({
         onOpenChange(true)
       }}
     >
-      <DialogContent size="form" busy={submitting}>
+      <DialogContent size="form" scrollable busy={submitting}>
         <DialogHeader>
           <DialogTitle>{getDialogTitle(report, t)}</DialogTitle>
           <DialogDescription>{getDialogDescription(report, t)}</DialogDescription>

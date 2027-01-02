@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from common import config
 from server import cloud_startup, i18n, key_vault, site_link_wire as wire
-from server import site_models, site_relay, site_identity, upgrade_alert
+from server import site_brand, site_models, site_relay, site_identity, upgrade_alert
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cloud_local(
@@ -185,6 +185,8 @@ def tick(s, audit=False):
 
 
 async def run(s):
+    if config.standalone():
+        return
     next_check = 0
     while True:
         try:
@@ -198,54 +200,7 @@ async def run(s):
         await asyncio.sleep(10)
 
 
-class Order(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    batch: str = Field(pattern="^[0-9a-f]{32}$")
-    count: StrictInt = Field(ge=1, le=100)
-
-
-class Stop(BaseModel):
-    until: str = Field(pattern="^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
-    stop: StrictBool
-
-
 def mount(s):
-    @s.app.get(BASE, dependencies=[Depends(s.admin_auth)])
-    def listing():
-        try:
-            result = exchange(s, "list")
-        except Exception:
-            raise HTTPException(503) from None
-        for row in result["hosts"]:
-            detail = s.db.one("""SELECT m.host,m.note FROM cloud_local l JOIN workers w ON w.id=l.worker
-                               JOIN machines m ON w.host=m.host WHERE l.id=? AND l.owner=?""",
-                              row["id"], site_models.owner(local(s)))
-            if detail:
-                row.update(detail)
-        return result
-
-    @s.app.post(BASE, dependencies=[Depends(s.admin_auth)])
-    def order(body: Order):
-        try:
-            if not primary(s):
-                s.db.run("INSERT OR IGNORE INTO meta VALUES('cloud_host_sync','1')")
-            result = exchange(s, "reserve", **body.model_dump())
-            for row in result.get("hosts", []):
-                s.db.run("INSERT OR IGNORE INTO cloud_local(id,owner) VALUES(?,?)",
-                         row["id"], site_models.owner(local(s)))
-            return result
-        except Exception:
-            raise HTTPException(503) from None
-
-    @s.app.put(BASE + "/{ident}", dependencies=[Depends(s.admin_auth)])
-    def stop(ident: str, body: Stop):
-        if not re.fullmatch("[0-9a-f]{32}", ident):
-            raise HTTPException(404)
-        result = exchange(s, "stop", id=ident, **body.model_dump())
-        if result.get("error"):
-            raise HTTPException(404 if result["error"] == "missing" else 409)
-        return result
-
     @s.app.post("/install/cloud-ticket", response_class=PlainTextResponse)
     async def ticket(request: Request):
         try:

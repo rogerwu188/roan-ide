@@ -115,6 +115,15 @@ describe('pairing durability and async sighting flush invariants', () => {
     return rows.map((r) => r.deviceId)
   }
 
+  it('never replaces an unreadable or newer pairing identity on startup', () => {
+    const file = join(dir, 'roan-e2ee-keypair.json')
+    for (const raw of ['{', '{"v":2}', ' '.repeat(9000)]) {
+      writeFileSync(file, raw)
+      expect(() => loadOrCreateE2EEKeypair(dir)).toThrow(/Refusing to regenerate/)
+      expect(readFileSync(file, 'utf8')).toBe(raw)
+    }
+  })
+
   it('degrades EINVAL/ENOTSUP only on pairing compatible writes and keeps strict callers failing', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     for (const code of ['EINVAL', 'ENOTSUP'] as const) {

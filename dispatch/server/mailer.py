@@ -9,16 +9,19 @@ Configuration (scheduler machine only):
   AGENT_RUNTIME_SES_ENDPOINT   tests only (a local fake); default https://email.<region>.amazonaws.com
 The secret never leaves this module: not in a return value, log line or exception.
 """
+import base64
 import hashlib
 import hmac
 import json
 import re
 import unicodedata
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from email.utils import formataddr, parseaddr
 from html import escape
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -38,10 +41,24 @@ class MailError(Exception):
         self.code = code
 
 
+# The primary site also writes to the customers of a mirror. (name, host) of that mirror while it does.
+_behalf = ContextVar("mail_on_behalf", default=None)
+
+
+@contextmanager
+def on_behalf(name: str, host: str):
+    """Mails built and sent inside carry this site's name and host, as if that site had sent them."""
+    token = _behalf.set((name, host))
+    try:
+        yield
+    finally:
+        _behalf.reset(token)
+
+
 def settings() -> dict:
     region = config.get("AGENT_RUNTIME_SES_REGION") or "us-west-2"
     sender = config.get("AGENT_RUNTIME_MAIL_FROM") or deployment.MAIL_FROM
-    if sender and site_brand.current().custom:
+    if sender and (_behalf.get() or site_brand.current().custom):
         sender = formataddr((short_name(), parseaddr(sender)[1]))
     elif sender and mirror_name() and "<" not in sender:
         sender = formataddr((mirror_name(), sender))
@@ -67,11 +84,14 @@ def _creds(path: Path) -> attach.Creds:
         raise MailError("MAIL_CREDS", "mail credential file is missing or incomplete") from None
 
 
-def send(to: str, subject: str, text: str, html: Optional[str] = None, *, reply_to: Optional[str] = None) -> str:
-    """Blocking. Returns a message id. Never propagate a provider's private diagnostics."""
+def send(to: str, subject: str, text: str, html: Optional[str] = None, *, reply_to: Optional[str] = None,
+         attachments: Sequence[tuple[str, bytes, str]] = ()) -> str:
+    """Blocking. Returns a message id. Never propagate a provider's private diagnostics.
+    attachments: (file name, content, "type/subtype")."""
     if smtp_mail.enabled():
         try:
-            return smtp_mail.send(smtp_mail.read(), to, subject, text, html, **({"reply_to": reply_to} if reply_to else {}))
+            return smtp_mail.send(smtp_mail.read(), to, subject, text, html, **({"reply_to": reply_to} if reply_to else {}),
+                                  **({"attachments": attachments} if attachments else {}))
         except smtp_mail.Problem as exc:
             raise MailError(exc.code) from None
     s = settings()
@@ -79,11 +99,14 @@ def send(to: str, subject: str, text: str, html: Optional[str] = None, *, reply_
     if p.scheme != "https" and p.hostname not in ("127.0.0.1", "localhost"):
         raise MailError("MAIL_CONFIG", "mail endpoint must be https")
     creds = _creds(s["creds"])
+    files = [dict(FileName=name, ContentType=kind, ContentDisposition="ATTACHMENT", ContentTransferEncoding="BASE64",
+                  RawContent=base64.b64encode(content).decode()) for name, content, kind in attachments]
     body = json.dumps({"FromEmailAddress": s["from"], "Destination": {"ToAddresses": [to]},
                        **({"ReplyToAddresses": [reply_to]} if reply_to else {}),
                        "Content": {"Simple": {"Subject": {"Data": subject, "Charset": "UTF-8"},
                                               "Body": {"Text": {"Data": text, "Charset": "UTF-8"},
-                                                       **({"Html": {"Data": html, "Charset": "UTF-8"}} if html else {})}}}},
+                                                       **({"Html": {"Data": html, "Charset": "UTF-8"}} if html else {})},
+                                              **({"Attachments": files} if files else {})}}},
                       ensure_ascii=False).encode()
     t = datetime.now(timezone.utc)
     day, stamp = t.strftime("%Y%m%d"), t.strftime("%Y%m%dT%H%M%SZ")
@@ -122,8 +145,8 @@ def mask(email: str) -> str:
     return (user[:1] + "***@" + dom) if dom else "***"
 
 
-BRAND = "Roan 多智能体任务调度中心"
-BRAND_EN = "Roan Multi-Agent Orchestrator"
+BRAND = site_brand.SUBTITLE
+BRAND_EN = "Private Agent Compute Pool"
 COMPANY = "3 Body Labs"
 MAIN = deployment.PRIMARY_HOST
 SITE = MAIN   # with no public host set; "" on a site that started empty (app.use_origin)
@@ -136,6 +159,8 @@ _INK, _BODY, _MUTED, _LINE, _ACCENT = "#111827", "#374151", "#6b7280", "#e5e7eb"
 
 def site() -> str:
     """The host in the footer: this site's own public host. The main site keeps its name among several."""
+    if _behalf.get():
+        return _behalf.get()[1]
     hosts = [h.strip().lower() for h in (config.get("AGENT_RUNTIME_PUBLIC_HOST") or "").split(",") if h.strip()]
     return SITE if not hosts or SITE in hosts else hosts[0]
 
@@ -143,9 +168,14 @@ def site() -> str:
 def mirror_name() -> str:
     """2026-12-25: what a mirror sends carries its own name (its address without our domain) and neither ours nor our
     company's. "" on the main site, whose mails stay as they are."""
+    if _behalf.get():
+        return _behalf.get()[0]
     if site_brand.current().custom:
         return site_brand.current().name
-    host = site()
+    return host_name(site())
+
+
+def host_name(host: str) -> str:
     return "" if host in ("", MAIN) else host.removesuffix("." + MAIN.partition(".")[2])
 
 
@@ -154,7 +184,7 @@ def brand_name(lang: str = "zh") -> str:
 
 
 def short_name() -> str:
-    return mirror_name() or "ROAN"
+    return mirror_name() or site_brand.OURS
 
 
 def _signature() -> str:
@@ -172,9 +202,7 @@ _HTML_LANG = {"zh": "zh-CN", "en": "en", "ja": "ja", "ko": "ko", "es": "es"}
 def _layout(preheader: str, title: str, body_html: str, footnote: str, lang: str = "zh") -> str:
     e, mirror = escape, mirror_name()
     tagline = "" if mirror else (f'\n<span style="font-weight:400;color:{_MUTED};letter-spacing:0">&nbsp;·&nbsp;'
-                                 'Multi-Agent Orchestrator</span>')
-    if lang == "ja" and tagline:
-        tagline = tagline.replace("Multi-Agent Orchestrator", escape(brand_name(lang).removeprefix("ROAN ")))
+                                 f'{e(brand_name(lang))}</span>')
     sender = f"{e(mirror)} · " if mirror else f"{COMPANY} · {_site_link()}"
     return f"""<!DOCTYPE html>
 <html lang="{_HTML_LANG[lang]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -376,3 +404,17 @@ def digest_mail(items: list[dict], lang: str = "zh", *, total: Optional[int] = N
     html = _layout(tr(lang, items[0]["action"]), count if n > 1 else first, body,
                    tr(lang, "你已开启新消息提醒。"), lang)
     return subject, text + "\n\n" + _signature(), html
+
+
+def team_mail(url, by, contact, projects, added, lang):
+    title = tr(lang, "项目邀请")
+    who = _who(by, contact, lang)
+    line = (tr(lang, "{0} 已将你加入以下项目。", who) if added else
+            tr(lang, "{0} 邀请你加入以下项目。", who))
+    intro = tr(lang, "登录时输入本邮箱地址，获取 6 位验证码。")
+    names = ", ".join(projects)
+    body = (_p(escape(line)) + _p(_strong(names)) + _p(intro)
+            + _button(url, tr(lang, "前往登录")) + _fallback(url, lang))
+    return title, f"{line}\n{names}\n\n{intro}\n{url}", _layout(title, title, body, "", lang)
+
+

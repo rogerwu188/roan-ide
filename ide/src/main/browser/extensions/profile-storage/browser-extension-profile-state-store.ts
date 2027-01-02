@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { lstatSync, readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -94,8 +94,8 @@ export class BrowserExtensionProfileStateStore {
     extensionId: string,
     change: (state: BrowserExtensionProfileState) => BrowserExtensionProfileState
   ): BrowserExtensionProfileState {
-    const file = this.load()
-    const next = change(this.read(profileId, extensionId))
+    const file = this.load(true)
+    const next = change(file[profileId]?.[extensionId] ?? emptyBrowserExtensionProfileState())
     file[profileId] = { ...file[profileId], [extensionId]: next }
     this.schedulePersist()
     return next
@@ -103,7 +103,7 @@ export class BrowserExtensionProfileStateStore {
 
   forgetExtension(extensionId: string): void {
     let forgot = false
-    for (const byExtension of Object.values(this.load())) {
+    for (const byExtension of Object.values(this.load(true))) {
       if (extensionId in byExtension) {
         delete byExtension[extensionId]
         forgot = true
@@ -115,7 +115,7 @@ export class BrowserExtensionProfileStateStore {
   }
 
   forgetProfileExtension(profileId: string, extensionId: string): void {
-    const byExtension = this.load()[profileId]
+    const byExtension = this.load(true)[profileId]
     if (byExtension && extensionId in byExtension) {
       delete byExtension[extensionId]
       this.schedulePersist()
@@ -124,7 +124,7 @@ export class BrowserExtensionProfileStateStore {
 
   /** Drops one profile's state of every extension not in `extensionIds`. */
   forgetExtensionsExcept(profileId: string, extensionIds: ReadonlySet<string>): void {
-    const byExtension = this.load()[profileId] ?? {}
+    const byExtension = this.load(true)[profileId] ?? {}
     const forgotten = Object.keys(byExtension).filter((id) => !extensionIds.has(id))
     for (const extensionId of forgotten) {
       delete byExtension[extensionId]
@@ -135,7 +135,7 @@ export class BrowserExtensionProfileStateStore {
   }
 
   forgetProfile(profileId: string): void {
-    const file = this.load()
+    const file = this.load(true)
     if (profileId in file) {
       delete file[profileId]
       this.schedulePersist()
@@ -207,33 +207,52 @@ export class BrowserExtensionProfileStateStore {
     }
   }
 
-  private load(): StateFile {
+  private load(forWrite = false): StateFile {
     if (this.cache) {
       return this.cache
     }
-    const file: StateFile = {}
+    const file: StateFile = Object.create(null)
+    const target = join(this.rootDirectory, STATE_FILE_NAME)
+    let complete = true
     try {
-      const raw: unknown = JSON.parse(
-        readFileSync(join(this.rootDirectory, STATE_FILE_NAME), 'utf8')
-      )
-      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const info = lstatSync(target, { throwIfNoEntry: false })
+      if (info) {
+        if (!info.isFile()) {
+          throw new Error('Invalid extension state file')
+        }
+        const raw: unknown = JSON.parse(readFileSync(target, 'utf8'))
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+          throw new Error('Invalid extension state')
+        }
         for (const [profileId, byExtension] of Object.entries(raw)) {
-          if (!byExtension || typeof byExtension !== 'object') {
+          if (!byExtension || typeof byExtension !== 'object' || Array.isArray(byExtension)) {
+            complete = false
             continue
           }
-          file[profileId] = {}
+          const profile: StateFile[string] = Object.create(null)
+          file[profileId] = profile
           for (const [extensionId, state] of Object.entries(byExtension)) {
             const parsed = extensionStateSchema.safeParse(state)
             if (parsed.success) {
-              file[profileId][extensionId] = parsed.data
+              profile[extensionId] = parsed.data
+            } else {
+              complete = false
             }
           }
         }
       }
-    } catch {
-      // Missing or unreadable: start empty.
+    } catch (error) {
+      if (forWrite) {
+        throw error
+      }
+      return file
     }
-    this.cache = file
+    // Keep readable profiles available, but never replace rows we could not decode.
+    if (complete) {
+      this.cache = file
+    } else if (forWrite) {
+      throw new Error('Cannot overwrite incomplete extension state')
+    }
     return file
   }
 }

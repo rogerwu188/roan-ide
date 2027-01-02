@@ -20,6 +20,12 @@ import { isNativeChatSideChatCommand } from '../../../../../../shared/native-cha
 type PickerArgs = Parameters<typeof useNativeChatPickerState>[0]
 type ResumeArgs = Parameters<typeof useNativeChatResumeCommand>[0]
 
+// The picker can outlive a chat. Capture only the prepared command check, never the
+// hook's other callbacks or the picker they reference.
+function asCommandFilter(acceptsText: (text: string) => boolean): (name: string) => boolean {
+  return (name) => acceptsText(`/${name}`)
+}
+
 export function useNativeChatComposerCommandPicker(
   args: Omit<
     PickerArgs,
@@ -83,8 +89,8 @@ export function useNativeChatComposerCommandPicker(
       ),
     [agent, reported, hostSetsGoals, hostSetsInteractionMode, opensMcpPanel]
   )
-  const commandAvailable = useCallback(
-    (name: string) => mode === undefined || acceptsText(`/${name}`),
+  const commandAvailable = useMemo(
+    () => (mode === undefined ? undefined : asCommandFilter(acceptsText)),
     [mode, acceptsText]
   )
   const onPickerDemand = pickedAgent ? pickedMenu.setOpen : structuredTransport?.setCommandsMenuOpen

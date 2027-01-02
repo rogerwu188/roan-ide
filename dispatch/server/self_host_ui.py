@@ -19,12 +19,13 @@ def enabled():
 
 def admin_mode(primary):
     if config.self_managed():
-        return "self"
+        return "standalone" if config.standalone() else "self"
     return "off"
 
 
 def first_run(db):
-    return config.self_managed() and not db.plan.site and not db.one("SELECT 1 FROM members WHERE role='admin' LIMIT 1")
+    return (config.self_managed() and not config.standalone() and not db.plan.site
+            and not db.one("SELECT 1 FROM members WHERE role='admin' LIMIT 1"))
 
 
 def page(name, lang):
@@ -51,6 +52,10 @@ def setup(app, request):
 
 
 def mount(app):
+    if config.standalone():
+        from server import self_host_switch
+        self_host_switch.customer_routes(app)
+
     @app.app.get("/self-host", include_in_schema=False)
     def downloads(request: Request):
         if not enabled() or not app.public_site(request):
@@ -109,8 +114,13 @@ def mount(app):
         grant = db.plan.cached or {}
         admins = db.all("SELECT email FROM members WHERE project=? AND role='admin' ORDER BY email", app.project())
         attachments = await app.attachment_settings_view(show_local_path=True)
-        return dict(version=app.releases.display(app.current_version()["version"]),
+        info = dict(version=app.releases.display(app.current_version()["version"]),
                     database=str(db.path), export_cli=True, storage=attachments.get("storage"), admins=[row["email"] for row in admins],
                     last_seen=getattr(db.plan, "last_seen", None),
                     license=dict(holder=grant.get("holder") or grant.get("hostname") or grant.get("site"),
                                  quantity=grant.get("quantity"), until=grant.get("until")))
+        if config.standalone():
+            info.pop("license")
+            info.pop("last_seen")
+            info.update(standalone=True, hostname=config.get("AGENT_RUNTIME_PUBLIC_HOST"))
+        return info

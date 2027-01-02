@@ -6,6 +6,9 @@ import { applyLiveCatalog, record, type LiveSetup, type Wire } from './live-prot
 import { codexWire } from './codex-wire.ts'
 import { ClaudeLiveReplay } from './claude-live-replay.ts'
 import { claudeWire } from './claude-wire.ts'
+import { installFetchDispatcher } from '../../network/fetch-dispatcher.ts'
+
+installFetchDispatcher()
 
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity })
 let channel: ReturnType<typeof liveChannel> | undefined

@@ -1,5 +1,5 @@
 // COMPAT(wsl-bridge): removed when WSL runs as an roand host.
-export const ROAN_SKILLS_REPOSITORY_URL = 'https://github.com/rogerwu188/roan-ide'
+export const ROAN_SKILLS_REPOSITORY_URL = 'https://github.com/rogerwu188/roan-os'
 
 // Pin one CLI across install rails: 1.5.x lacks commit fetch and bare npx may reuse stale/wrong binaries (#18687).
 export const SKILLS_CLI_VERSION = '1.7.2'

@@ -1,6 +1,6 @@
-# 任务调度中心 · 统一接口
+# ROAN OS · 企业私有 Agent 算力池 · 统一接口
 
-任何项目照这份文档就能接入，不需要改调度中心的代码。字段名、状态名、错误码都是原样（英文），说明用中文。
+任何项目照这份文档就能接入，不需要改后台的代码。字段名、状态名、错误码都是原样（英文），说明用中文。
 
 - 基址：下文用 `https://<你的实例>` 表示一个实例的地址（本机默认 `http://127.0.0.1:8787`）。
 - 三个入口，同一套操作、同一套数据：REST（`/v1/...`）、MCP（`/mcp`）、命令行（`ar.py`）。
@@ -245,7 +245,7 @@ AI 会话是无人值守的，没有人替它点「允许」。所以取代码�
 - 各站点在可接单的轮询之间比较剩余空间。工作盘心跳在 180 秒内且余量小于预计检出大小的机器排在最后。没有更合适的轮询时仍可接单，不暂停机器或中断运行中的任务。估算采用近 7 天上报的同项目、同仓库、同检出范围的成功任务目录大小，取最小值以减少构建产物的影响。没有样本时，指定范围、默认稀疏检出、扩展检出分别按 64、256、512 MiB 估算。
 - 执行器启动前遇到 `PREP_DISK_FULL`、`ENOSPC` 或磁盘配额不足时，服务端将可迁移任务重新入队，保留 `attempt`，只写重排记录。该任务的 `stops` 按主机记录已尝试的机器，同机其他工位也不再领取这张单。新工位接单后，详情的 `machine_change_note` 显示换机原因及去向。没有可用的其他机器时，最终失败消息列出已尝试的机器。严格指定、本地工作副本和未推送检查点仍受原限制。已启动执行器的任务沿用原处理。旧工位无需新增上报字段。
 - 下列备料错误发生时，AI 不会启动：`BAD_REPO`、`REPO_AUTH`（这台机器没有访问该仓库的 git 凭证，或凭证无权限）、`REPO_CLONE_FAILED`、`REPO_FETCH_FAILED`、`BASE_REF_NOT_FOUND`、`PARENT_COMMIT_UNAVAILABLE`（续单取不到父单交付的提交）、`START_MISMATCH`（检出的代码不含父单交付的提交）、`BAD_BASE_REF`、`REPO_CHECKOUT_FAILED`、`ATTACHMENT_UNPACK`（压缩包坏了，或里面的路径想跑到目录外）、`PREP_TIMEOUT`（备料超过上限，`error_msg` 写明停在哪一步）。
-- `base_ref` 可以填 7–39 位短提交号：调度中心本机有这个仓库的缓存（`AGENT_RUNTIME_GIT_MIRRORS`，不设则为工作目录下的 `.mirrors`）或待合并记录里有这个提交时，派单当场换成 40 位；确定不存在或有歧义时返回 400 `BASE_REF_NOT_FOUND`，不建单；判断不了就原样保留，由工位解析。
+- `base_ref` 可以填 7–39 位短提交号：后台服务器有这个仓库的缓存（`AGENT_RUNTIME_GIT_MIRRORS`，不设则为工作目录下的 `.mirrors`）或待合并记录里有这个提交时，派单当场换成 40 位；确定不存在或有歧义时返回 400 `BASE_REF_NOT_FOUND`，不建单；判断不了就原样保留，由工位解析。
 - 备料不会无声地挂着：
   - git 一律不等人：不出终端提示、不弹密码窗口、ssh 用批处理模式。机器上存好的凭证照常使用；没有凭证就立刻失败（`REPO_AUTH`），不会等输入。连接中途断流 60 秒即放弃。
   - 新镜像默认取本单基线的完整祖先和目录树（`blob:none`），文件内容按检出范围补齐。任务可直接看历史，按需抓取其他分支并合并。旧浅镜像在空闲时补全，失败时仍按旧边界备料。已有副本保持原状。`AGENT_RUNTIME_GIT_DEPTH` 默认 0，显式设为正数可让新镜像使用指定深度并停用后台补全，完整镜像不会截短。详见[镜像历史与回收](managed-sparse.md#镜像历史与回收)。
@@ -569,7 +569,7 @@ POST /v1/tasks/{id}/redirect   {"to_run": true, "adapter": "…"}   转成执行
 - **创建项目**。管理员、登录成员和个人接入密钥用 `POST /v1/projects {name, note}` 创建项目。输入去掉首尾空白后须有 1 到 32 个字符，支持中文，不能包含换行、空字符、`/` 或 `\`。符合 `^[a-z0-9][a-z0-9_-]{0,31}$` 的输入直接作为键，`display_name` 为 `null`。其他输入保留为显示名，键由 `p-` 和 8 位小写十六进制数组成。
 - **创建时的执行权限**。网页、IDE、手机端和 MCP `create_project` 默认返回 `trusted=true`、`access_mode="full"`、`trust_pending=false`。创建请求的旧布尔字段 `trusted` 仅供兼容，省略或传任一布尔值均不影响权限。只有本站管理员登录会话或管理密钥传 `{"name":"demo","access_mode":"sandbox"}` 才会创建沙箱项目。成员、负责人和个人密钥指定沙箱也按完全访问创建。
 - **创建后调整**。只有本站管理员可调用 `PUT /v1/projects/{name}/trusted {"trusted":false}` 关闭完全访问，传 `true` 重新开启。关闭后，创建者或负责人可提交 `POST /v1/projects/{name}/trust-requests {"reason":"需要访问测试设备"}` 或调用 `request_project_trust`，由管理员审批。已经开启时不生成申请。升级和恢复归档项目保留原值。执行时仍检查主机许可和终端模式，权限变更不影响已领取的任务。
-- **显示和改名**。创建回包、`GET /v1/projects` 和 MCP 的 `list_my_projects` 返回 `name` 和 `display_name`。界面优先显示 `display_name`，为空时显示键。`default` 未改名时返回的显示名为 Example Project。员工对象已有同名字段，项目显示名另存于回包的 `project_display_name`。管理员和该项目的管理者可用 `PUT /v1/projects/{name}/display-name {"display_name":"调度中心Coordinator"}` 改名。与其他项目的键或未归档项目的显示名重复时返回 409 `PROJECT_EXISTS`。
+- **显示和改名**。创建回包、`GET /v1/projects` 和 MCP 的 `list_my_projects` 返回 `name` 和 `display_name`。界面优先显示 `display_name`，为空时显示键。`default` 未改名时返回的显示名为 Example Project。员工对象已有同名字段，项目显示名另存于回包的 `project_display_name`。管理员和该项目的管理者可用 `PUT /v1/projects/{name}/display-name {"display_name":"项目管理"}` 改名。与其他项目的键或未归档项目的显示名重复时返回 409 `PROJECT_EXISTS`。
 - **按名称访问**。REST、MCP 和兼容入口的 `project` 参数可传键或唯一精确匹配的未归档项目显示名。服务端先解析为键，再检查成员范围和接入方归属。持久化配置、URL、会话键和目录建议始终用键。
 - **删除预览**。创建者和管理员可在网页登录后预览并删除项目。查看已删除项目和恢复仅管理员可用。`GET /v1/projects/{name}/deletion-info` 返回项目详情，其中 `tasks` 为全部任务数，`clients` 为绑定且未吊销的客户端密钥数，`sessions` 为未关闭的会话数。
 - **删除（归档）**。`DELETE /v1/projects/{name}` 和兼容接口 `POST /v1/projects/{name}/archive` 返回归档后的项目详情。管理页要求完整输入显示名（为空时使用键），通过可选查询参数 `display_name` 传入，名称不一致返回 409 `PROJECT_NAME_CHANGED`。默认项目 `default`（Example Project）不能删除，返回 400 `BAD_PROJECT`。存在 `queued`、`leased` 或 `running` 任务时返回 409 `PROJECT_BUSY`，请等待完成或先取消。
@@ -619,11 +619,12 @@ POST /v1/tasks/{id}/redirect   {"to_run": true, "adapter": "…"}   转成执行
 
 ### 3.6 附件
 
-先上传、再提交（文件直接传到对象存储，不经过调度中心）：
+先上传、再提交（文件直接传到对象存储，不经过后台）：
 
 1. `POST /v1/attachments {"name", "size", "sha256", "mime", "draft_id"}` → `{id, task_id, upload, ...}`。
    `upload` 是 `{method: "PUT", url, headers}`（15 分钟内把字节 PUT 上去），大文件是
    `{multipart: true, part_size, parts}`，各分片地址用 `POST /v1/attachments/{id}/parts` 取。
+   可选 `part_size`（整数字节，8388608 到 33554432）：文件大于它就按它分片，否则单次 PUT。不传时 32 MiB 以内单次 PUT，以上每片 32 MiB。超出范围返回 400 `BAD_PART_SIZE`。分片大小和片数始终以返回的 `upload` 为准，主站尚未升级时可能仍是 32 MiB。
    首个文件省略 `draft_id`。同一次提交的后续文件把第一次返回的 `task_id` 作为 `draft_id` 传入。
 2. `POST /v1/attachments/{id}/complete`（分片上传时带 `{"parts": [{"n", "etag"}]}`）→ 服务器确认文件已在存储里。
 3. `POST /v1/tasks {..., "attachments": [id, ...]}`。
@@ -1022,7 +1023,7 @@ worker 90 秒没有心跳算离线；它手上的单子在租约过期后按 3.3
    - 给同一个名字重新「添加接入方」时，之前生成的、还没连通的命令全部作废（401 `CONNECT_CODE_VOID`），它们留下的没用过的 Key 一并吊销；
      已经连通的 Key 不受影响。以最新那条命令为准。
    - 类型是会话时，脚本最后打印这个会话的标准启动提示词（5.4 节，会话名已填好）。
-4. 重启客户端。它第一次调用调度中心时，后台这一行从「未连通」自动变成「已连通」。
+4. 重启客户端。它第一次调用 ROAN OS 时，后台这一行从「未连通」自动变成「已连通」。
 
 **实例名**是写进客户端配置的名字（`mcpServers` 的键），默认取实例域名的第一段（`agents.example.org` → `agents`），可在表单里改。
 
@@ -1063,7 +1064,7 @@ GET  /install/connect.sh              公开；脚本本身不含任何密钥
 |---|---|
 | `create_project(name, repos?, confirm_similar?, trusted?, access_mode="full")` | 创建项目，默认完全访问。仅本站管理员可选 `sandbox`。忽略旧参数 `trusted`。仓库关联仍单独审批 |
 | `request_project_trust(project, reason?)` | 不传理由时查询执行权限和最近审批结果。完全访问关闭时，创建者或负责人可传理由申请开启 |
-| `list_my_projects()` | 列出可用的未归档项目，绑定密钥只返回绑定项目 |
+| `list_my_projects()` | 列出可用的未归档项目，绑定密钥只返回绑定项目。没有项目时另返回 `next`，按密钥权限说明如何新建，语言跟随密钥所属成员的页面语言，默认中文 |
 | `get_dispatch_policy(project?)` | 只读，返回全局策略、项目覆盖、生效策略、版本与修改信息 |
 | `get_dispatch_rules(project?)` | 只读，返回项目当前的派单方式、偏好和规则文字（自定义时含项目和当前接入方的补充规则） |
 | `submit_task(prompt, title, kind, target, adapter, idempotency_key, session_key, repo, base_ref, push, timeout_s, idle_timeout_s, priority, submitter, client, client_app, attachments, project, task_type, notify, continue_from?, append_if_active=false)` | 下单或按 3.4.1 自动追加。自动模式用 `appended` 判断实际结果 |
@@ -1168,7 +1169,7 @@ ar.py workers                         ar.py drain on|off|status    # on / off �
 
 ### 收件单与合并请求
 
-编程单成功推送改动后，调度中心按续单链维护一条待合并记录。原有的 `merge_pending` 回执写给项目负责人名下未吊销的接入密钥，AI 会话需要主动读 `list_events`、`list_merge_requests` 或 `get_project_board` 才能发现它。发给个人的普通收件单只有指定收件箱会收到，机器不会领取。
+编程单成功推送改动后，后台按续单链维护一条待合并记录。原有的 `merge_pending` 回执写给项目负责人名下未吊销的接入密钥，AI 会话需要主动读 `list_events`、`list_merge_requests` 或 `get_project_board` 才能发现它。发给个人的普通收件单只有指定收件箱会收到，机器不会领取。
 
 负责人会话用 `check_inbox` 查收系统提醒。管理员在「成员与接入 → 接入方」为项目选择派单人 1，收件地址为该接入方的名称。没有绑定时，只采用该项目明确属于负责人的唯一有效会话密钥。没有可用地址时，管理员的「需要处理」提供设置入口。绑定会话仅凭当前有效的接入身份领取系统提醒、查询并回填转交给它的请求。名称、正文自称的身份或确认声明都不能授权。
 
@@ -1177,7 +1178,7 @@ ar.py workers                         ar.py drain on|off|status    # on / off �
 负责人会话按以下流程处理。
 
 1. 只对带服务端字段 `merge_instruction` 的提醒执行合并，用 `ack_ticket` 领取该系统提醒。对照 `list_merge_requests` 返回的 `notice_id`、当前任务编号、分支、完整提交号和 `inbox_requests` 中的留言及发布标记。10 分钟未领取时，系统更新同一提醒并追加一次定向 `merge_pending` 回执。管理员会看到「负责人会话未响应」，领取后提示消失。
-2. 在项目原有环境审核改动，合入最新主分支，跑相关测试。合并前再次核实远端源提交号。没过的测试在最新主分支上单独跑同一条：主分支也不过的算原有失败，不挡合并，回填时在 `note` 写「主分支原有失败 N 条，未新增」；只有主分支能过、合并后不过的才算新增失败。冲突无法解决、有新增失败或提交号不符时停止，用 `resolve_merge_request` 回填 `state="returned"`，在 `note` 写明退回原因，新增失败逐条写测试名。无需管理员确认。调度中心不推主分支，不执行发布。
+2. 在项目原有环境审核改动，合入最新主分支，跑相关测试。合并前再次核实远端源提交号。没过的测试在最新主分支上单独跑同一条：主分支也不过的算原有失败，不挡合并，回填时在 `note` 写「主分支原有失败 N 条，未新增」；只有主分支能过、合并后不过的才算新增失败。冲突无法解决、有新增失败或提交号不符时停止，用 `resolve_merge_request` 回填 `state="returned"`，在 `note` 写明退回原因，新增失败逐条写测试名。无需管理员确认。后台不推主分支，不执行发布。
 3. 合并成功回填 `state="merged"`、核实的完整源提交号 `expected_commit` 和合并后的完整提交号 `merged_commit`。只在明确请求发布且实际发布成功时加 `published=true`，也可在合并后用同一对提交号补报。服务端校验已记录的交付与会话报告，远端操作结果由负责人会话核实。
 4. 同一次交付的留言更新原提醒。新提交复用提醒编号，还没处理完的旧请求因提交号变化退回，发布授权不延续。已因测试或冲突退回的请求按下面的「退回后自动续上」处理。升级不会补发历史提醒。多单关联时，所有结果齐备后原消息才结束，作废不算处理结果。派单人可用 `get_task_result` 或 `list_events` 读取回执。
 
@@ -1267,7 +1268,7 @@ worker 的定时清理和本机低空间清理由独立策略控制。`homecache
 - 会话沿用原 TTL（默认 7 天，项目会话沿用关闭规则）。清理工作根目录顶层超过 1 小时的 .pull-* 和 *.tmp 临时文件、.state 中同样过期的进程状态临时文件，按 deps.prune 保留每个仓库最新的依赖环境。工作盘可用空间低于 20 GiB 时，常规清理会检查 `<工作目录>/.cache/uv`，只清理空闲的工位缓存，跳过软链接。用户目录下可重建的 ~/.cache/pip、~/.cache/uv、~/.npm/_cacache 沿用各自的清理范围和空间限制。
 - 跳过 busy_dirs、locked worktree、指向外部的链接。不全盘扫描家目录。项目清理范围和备份策略见下方 an earlier change。
 - 管理员可在工位工作根目录的 `cleanup-keep.txt` 中点名保留任务。用 UTF-8 每行写一个完整单号（如 `sample_task`），空行忽略。主目录和各次重试目录都受保护，删除前重新读取。清单不存在时只沿用原有保护和部署指定的单号。清单无法读取、是符号链接或单号格式有误时，保留所有任务目录，修正后下轮再检查。
-- Mac 工位按进程核对打开任务目录及其子项的程序。仅有已识别的虚拟机共享程序时，须由调度中心确认任务已结束超过 24 小时，且目录内所有文件在最近 24 小时均无写入，才按原流程核实续单、保存文件并清理。清理前再核对进程和写入时间，无法确认时保留。已结束任务仍被程序打开时，清理明细用 `directory_open` 和程序名说明原因。
+- Mac 工位按进程核对打开任务目录及其子项的程序。仅有已识别的虚拟机共享程序时，须由后台确认任务已结束超过 24 小时，且目录内所有文件在最近 24 小时均无写入，才按原流程核实续单、保存文件并清理。清理前再核对进程和写入时间，无法确认时保留。已结束任务仍被程序打开时，清理明细用 `directory_open` 和程序名说明原因。
 - `POST /w/heartbeat` 可选 `cleanup` 包含 `at`（Unix 秒）、`removed`（项数）、`freed_bytes`（工作盘可用空间净增，最小为 0）、`free_bytes`（清理后剩余）。旧端可忽略或省略。设备页从 `GET /v1/workers` 的 `workers[].machine.cleanup` 取上次结果，从 `server.disk_free_mb` 取云服务器数据库所在盘余量，沿用设备资源访问范围。`/healthz` 不变。
 - 清理步骤抛异常时，`cleanup.notes` 最前面带固定码 `CLEANUP_FAILED`，`detail` 为「清理失败：<步骤名>（<异常类型>）」，`OSError` 另带 errno 名、中文含义和路径（家目录写成 `~`），其他异常不含原文。整轮清理中断时也上报一份最小回执。`list_workers` 的 `machine.cleanup.notes`、机器卡片和关联工单沿用同一内容。出现该码后，下一轮清理在 10 分钟后重试（`AGENT_RUNTIME_CLEANUP_RETRY_SECONDS`，单位秒，最小 60），正常完成仍为 6 小时。
 - an earlier change（2026-12-23）按空间目标淘汰：常规清理后工作盘余量仍低于目标时，已结束任务目录按结束时间从旧到新继续删（不受 3 天保留期限制），再删无检出借用的代码镜像和可重新克隆的其他代码库，达标即停。在跑的、有未结束续单的（`/w/tasks/status` 新增布尔字段 `session_busy`）、产物未上传的、工作没能保全的不删。被淘汰的任务目录只留 `.ar-resume.json`，会话记录不在任务目录内，不受影响。单轮上限 `AGENT_RUNTIME_CLEAN_ROUND_SECONDS`（秒，默认 900），到时下轮继续。余量低于目标时，任务结束后和领新单前也会触发，不影响领单。

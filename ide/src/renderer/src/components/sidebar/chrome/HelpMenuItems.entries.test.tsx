@@ -45,7 +45,7 @@ it('lists the restored Help rows and opens the signed-in site docs', () => {
   }
   expect(openHelpLink.mock.calls.map(([url]) => url)).toEqual([
     'https://second.example/admin#docs',
-    'https://github.com/rogerwu188/roan-ide/releases',
-    'https://github.com/rogerwu188/roan-ide'
+    'https://github.com/rogerwu188/roan-os/releases',
+    'https://github.com/rogerwu188/roan-os'
   ])
 })

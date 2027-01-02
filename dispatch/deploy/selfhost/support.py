@@ -24,9 +24,12 @@ LOCAL = SimpleNamespace(mode="none")
 LANG = os.environ.get("ROAN_LANGUAGE", "zh")
 
 MESSAGES.update({
+    "local_source": ("独立站请使用自己的签名安装包源。", "Use your own signed package source for a standalone site.",
+                     "독립 사이트에는 직접 서명한 패키지 저장소를 사용하세요.", "Usa tu propio repositorio de paquetes firmados para el sitio independiente.",
+                     "独立サイトではご自身の署名済みパッケージの配布元を使ってください。"),
     "test_mail": ("发信设置测试成功。", "Outgoing mail is working.", "발신 메일 테스트에 성공했습니다.", "El correo de prueba se envió correctamente.",
                   "メール送信テストに成功しました。"),
-    "setup": ("设置镜像站", "Set up your site", "내 사이트 설정", "Configure su sitio",
+    "setup": ("设置站点", "Set up your site", "내 사이트 설정", "Configure su sitio",
               "お客様のサイトを設定"),
     "domain": ("网站域名", "Domain", "도메인", "Dominio",
                "サイトのドメイン"),
@@ -99,3 +102,13 @@ def read(path):
 
 def version(root=CURRENT):
     return (root / "VERSION").read_text().strip()
+
+
+def installation(site):
+    """Stable project and backup identity, also after a local site connects."""
+    local = site / "local.json"
+    return read(local if local.exists() else site / "activation.json")
+
+
+def link_settings(site, main):
+    return dict(SITE_LINK_URL=main, SITE_LINK_KEY=site / "site.key", SITE_LINK_FILE=site / "activation.json")

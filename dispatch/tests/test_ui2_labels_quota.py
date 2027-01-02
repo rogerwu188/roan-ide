@@ -267,7 +267,7 @@ def main() -> None:
 
         # ---- rename: display only
         html = c.get("/admin").text
-        assert "<title>ROAN OS · 分布式智能体算力池任务调度中心</title>" in html   # an earlier change title
+        assert "<title>ROAN OS · 企业私有 Agent 算力池</title>" in html   # an earlier change title
         assert '<div class="brand brandIn"><b class="wordmark">ROAN OS</b>' in html   # an earlier change signed-in bar
         assert "Agent Runtime" not in html
         # the four overview cards became one stats line 在线 n/m · 在跑 · 排队 · 今日完成
@@ -279,9 +279,9 @@ def main() -> None:
         assert "USER_AGENT" in (ROOT / f).read_text(), f
     assert "Roan" not in (ROOT / "common" / "version.py").read_text()
     readme = (ROOT / "README.md").read_text()
-    assert readme.startswith("# Roan 多智能体任务调度中心\nRoan Multi-Agent Orchestrator")
-    assert (ROOT / "deploy" / "INSTALL.md").read_text().startswith("# Roan 多智能体任务调度中心")
-    print("rename: /admin title + header + login say Roan 多智能体任务调度中心 / Roan Multi-Agent Orchestrator; "
+    assert readme.startswith("# ROAN OS · 企业私有 Agent 算力池\nROAN OS · Private Agent Compute Pool")
+    assert (ROOT / "deploy" / "INSTALL.md").read_text().startswith("# ROAN OS · 企业私有 Agent 算力池")
+    print("rename: /admin title + header + login say ROAN OS · 企业私有 Agent 算力池 / ROAN OS · Private Agent Compute Pool; "
           "README and INSTALL.md headers too; User-Agent still agent-runtime/<version>")
     print("example-change labels/quota test: ok")
 

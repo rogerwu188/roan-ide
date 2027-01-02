@@ -1489,7 +1489,7 @@ async def route(s, grant, valid, op, data, *, request=None, raw=None):
     refused = asked = False
     outside = unaccepted = None
     started, over = time.monotonic(), None
-    needs_commands = grant.get("task_type") == "coding"
+    needs_commands = grant.get("task_type") == "coding" or bool(grant.get("entry_tools"))
     checked_commands = needs_commands or "lease" not in grant
     # First the sources that have the model asked for. Only when none of them can answer it: the site's backup, and
     # only for an order that named nothing. A source without the model is passed over, never asked for another one.

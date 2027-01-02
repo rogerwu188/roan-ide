@@ -18,7 +18,7 @@ export type UpstreamTransport = Pick<
   | 'terminateSession'
   | 'close'
   | 'setProtocolVersion'
->
+> & { readonly sessionId?: string }
 
 export const createHttpTransport = (connection: HttpConnection): UpstreamTransport =>
   new StreamableHTTPClientTransport(new URL(connection.url), {
@@ -44,15 +44,15 @@ export function deadline(ms: number, message: string): { expired: Promise<never>
   return { expired, cancel: () => clearTimeout(timer) }
 }
 
-export async function terminateSessionWithTimeout(
-  upstream: UpstreamTransport,
+async function terminateSessionWithTimeout(
+  terminate: () => Promise<void>,
   timeoutMs: number
 ): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([
       Promise.resolve()
-        .then(() => upstream.terminateSession())
+        .then(terminate)
         .catch(() => {}),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, timeoutMs)
@@ -61,6 +61,50 @@ export async function terminateSessionWithTimeout(
     ])
   } finally {
     clearTimeout(timer)
+  }
+}
+
+export class UpstreamSessions {
+  private readonly opening = new WeakMap<UpstreamTransport, Promise<void>>()
+  private readonly ending = new WeakMap<UpstreamTransport, Promise<void>>()
+  private readonly pending = new Set<Promise<void>>()
+
+  constructor(private readonly current: () => UpstreamTransport | null) {}
+
+  initialize(upstream: UpstreamTransport, message: JSONRPCMessage): Promise<void> {
+    const sent = upstream.send(message)
+    this.opening.set(upstream, sent)
+    void sent.catch(() => {}).finally(() => this.opening.delete(upstream))
+    return sent
+  }
+
+  // A failed replay can race shutdown. End the server session and close its transport only once.
+  retire(upstream: UpstreamTransport, timeoutMs: number): Promise<void> {
+    const existing = this.ending.get(upstream)
+    if (existing) {
+      return existing
+    }
+    const terminate = async (): Promise<void> => {
+      // The initialize response can carry the session ID after shutdown has begun.
+      if ('sessionId' in upstream && !upstream.sessionId) {
+        await this.opening.get(upstream)?.catch(() => {})
+      }
+      if (upstream.sessionId && upstream.sessionId === this.current()?.sessionId) {
+        return
+      }
+      await upstream.terminateSession()
+    }
+    const cleanup = terminateSessionWithTimeout(terminate, timeoutMs)
+      .then(() => upstream.close())
+      .catch(() => {})
+      .finally(() => this.pending.delete(cleanup))
+    this.ending.set(upstream, cleanup)
+    this.pending.add(cleanup)
+    return cleanup
+  }
+
+  async drain(): Promise<void> {
+    await Promise.all(this.pending)
   }
 }
 

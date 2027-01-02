@@ -1,3 +1,4 @@
+import { RecoverableRenderErrorBoundary } from '@/components/error-boundaries/RecoverableRenderErrorBoundary'
 import { createPortal } from 'react-dom'
 import { focusTerminalTabSurface } from '../input/focus/focus-terminal-tab-surface'
 import CodexRestartChip from '../account-restart/CodexRestartChip'
@@ -8,6 +9,21 @@ import { NewerDaemonHoldBanner } from '../session-restore/newer-daemon/NewerDaem
 import { WorkerAutoCloseBanner } from '../worker-lifetime/WorkerAutoCloseBanner'
 import { WslDistroStoppedHoldCard } from '../session-restore/wsl-distro/WslDistroStoppedHoldCard'
 import type { TerminalPaneController } from './use-terminal-pane-controller'
+
+// Leave the terminal usable even if a notice fails. An inline error card would cover the pane.
+function TerminalNoticeBoundary({
+  boundaryId,
+  children
+}: {
+  boundaryId: string
+  children: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <RecoverableRenderErrorBoundary boundaryId={boundaryId} surface="overlay" fallback={() => null}>
+      {children}
+    </RecoverableRenderErrorBoundary>
+  )
+}
 
 export function TerminalPaneCodexRestartPortals({
   controller
@@ -34,16 +50,18 @@ export function TerminalPaneCodexRestartPortals({
           savedLayout.ptyIdsByLeafId?.[pane.leafId]
         const holdBanner = (
           <>
-            <NewerDaemonHoldBanner
+            <TerminalNoticeBoundary
+              boundaryId="terminal.newer-daemon-hold"
               key={`newer-daemon-hold-${pane.id}-${ptyId}`}
-              tabId={tabId}
-              leafId={pane.leafId}
-            />
-            <WslDistroStoppedHoldCard
+            >
+              <NewerDaemonHoldBanner tabId={tabId} leafId={pane.leafId} />
+            </TerminalNoticeBoundary>
+            <TerminalNoticeBoundary
+              boundaryId="terminal.wsl-distro-stopped-hold"
               key={`wsl-distro-stopped-hold-${pane.id}`}
-              tabId={tabId}
-              leafId={pane.leafId}
-            />
+            >
+              <WslDistroStoppedHoldCard tabId={tabId} leafId={pane.leafId} />
+            </TerminalNoticeBoundary>
           </>
         )
         if (!ptyId) {
@@ -52,42 +70,54 @@ export function TerminalPaneCodexRestartPortals({
         }
         return createPortal(
           <>
-            <CodexRestartChip
+            <TerminalNoticeBoundary
+              boundaryId="terminal.codex-restart"
               key={`codex-restart-${pane.id}-${ptyId}`}
-              isVisible={isVisible}
-              ptyId={ptyId}
-              onReturnFocus={() => {
-                managerRef.current?.setActivePane(pane.id, { focus: false })
-                focusTerminalTabSurface(tabId, pane.leafId)
-              }}
-              shouldFocus={isActive && isVisible && activePane?.id === pane.id}
-            />
-            <CodexSharedServerBanner
+            >
+              <CodexRestartChip
+                isVisible={isVisible}
+                ptyId={ptyId}
+                onReturnFocus={() => {
+                  managerRef.current?.setActivePane(pane.id, { focus: false })
+                  focusTerminalTabSurface(tabId, pane.leafId)
+                }}
+                shouldFocus={isActive && isVisible && activePane?.id === pane.id}
+              />
+            </TerminalNoticeBoundary>
+            <TerminalNoticeBoundary
+              boundaryId="terminal.codex-shared-server"
               key={`codex-shared-server-${pane.id}-${ptyId}`}
-              ptyId={ptyId}
-              tabId={tabId}
-              leafId={pane.leafId}
-            />
-            <ClaudeOldTerminalBanner
+            >
+              <CodexSharedServerBanner ptyId={ptyId} tabId={tabId} leafId={pane.leafId} />
+            </TerminalNoticeBoundary>
+            <TerminalNoticeBoundary
+              boundaryId="terminal.claude-old-terminal"
               key={`claude-old-terminal-${pane.id}-${ptyId}`}
-              ptyId={ptyId}
-              tabId={tabId}
-              leafId={pane.leafId}
-            />
-            <ClaudeDiffPanelNoticeBanner
+            >
+              <ClaudeOldTerminalBanner ptyId={ptyId} tabId={tabId} leafId={pane.leafId} />
+            </TerminalNoticeBoundary>
+            <TerminalNoticeBoundary
+              boundaryId="terminal.claude-diff-panel-notice"
               key={`claude-diff-panel-notice-${pane.id}-${ptyId}`}
-              ptyId={ptyId}
-              tabId={tabId}
-              leafId={pane.leafId}
-              container={pane.container}
-            />
-            <WorkerAutoCloseBanner
+            >
+              <ClaudeDiffPanelNoticeBanner
+                ptyId={ptyId}
+                tabId={tabId}
+                leafId={pane.leafId}
+                container={pane.container}
+              />
+            </TerminalNoticeBoundary>
+            <TerminalNoticeBoundary
+              boundaryId="terminal.worker-auto-close"
               key={`worker-auto-close-${pane.id}`}
-              tabId={tabId}
-              leafId={pane.leafId}
-              worktreeId={worktreeId}
-              isVisible={isVisible}
-            />
+            >
+              <WorkerAutoCloseBanner
+                tabId={tabId}
+                leafId={pane.leafId}
+                worktreeId={worktreeId}
+                isVisible={isVisible}
+              />
+            </TerminalNoticeBoundary>
             {holdBanner}
           </>,
           pane.container,

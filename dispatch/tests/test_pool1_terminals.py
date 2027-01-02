@@ -214,7 +214,8 @@ def test_non_admins_see_only_personal_activity(runtime, role):
         browser, page, errors = open_bench(pw, c, who, DESKTOP)
         try:
             expect(page.locator("#wbTotals strong")).to_have_count(4)
-            expect(page.locator('[data-v="devices"]')).to_be_hidden()
+            expect(page.locator('#menu [data-v="devices"]:not(.locked)')).to_be_visible()
+            expect(page.locator("#mnDev")).to_be_empty()
             assert summary(c, who)["public_usable"] == 0 and not errors
         finally:
             browser.close()

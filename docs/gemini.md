@@ -2,7 +2,7 @@
 
 在装有 `gemini` 和 Node.js 的电脑上，打开管理后台「成员与接入 → 接入方 → 添加这台电脑」，选择「Gemini CLI」，复制生成的一键接入命令到终端运行。缺少 `gemini` 时脚本会在兑换接入码前退出。
 
-已有个人接入密钥时，也可把下面的 `<实例地址>` 换成调度中心地址，运行后按提示粘贴密钥（输入隐藏）。
+已有个人接入密钥时，也可把下面的 `<实例地址>` 换成后台地址，运行后按提示粘贴密钥（输入隐藏）。
 
 ```sh
 curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 10 '<实例地址>/install/connect.sh' | bash -s -- --client gemini --instance roan-agent

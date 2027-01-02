@@ -1,3 +1,4 @@
+import { ellipsizeCodeUnits } from '../../../shared/text/surrogate-safe-text-slice'
 import {
   admitBrowserPageAttach,
   isBrowserPageAttachMarker,
@@ -106,6 +107,32 @@ function associateCreatedGuest(_event: Electron.Event, guest: Electron.WebConten
   }
   associateBrowserPageAttach(guest)
   associateBrowserExtensionSidePanelGuestIfLoaded(guest)
+}
+
+// Electron forwards guest console text to the host uncapped; hundreds of MB abort the app on Windows (#75736).
+const MAX_WEBVIEW_CONSOLE_TEXT_CHARS = 64 * 1024
+
+function capConsoleText<T>(value: T): T | string {
+  return typeof value === 'string'
+    ? ellipsizeCodeUnits(value, MAX_WEBVIEW_CONSOLE_TEXT_CHARS)
+    : value
+}
+
+/** Caps what listeners already on the guest get; Electron attaches its forwarder before `did-attach-webview`. */
+function capForwardedConsoleText(guest: Electron.WebContents): void {
+  const forwarders = guest.rawListeners('console-message')
+  if (forwarders.length === 0) {
+    return
+  }
+  guest.removeAllListeners('console-message')
+  guest.on('console-message', (details, ...args) => {
+    details.message = capConsoleText(details.message)
+    details.sourceId = capConsoleText(details.sourceId)
+    const capped = [details, ...args.map(capConsoleText)]
+    for (const forwarder of forwarders) {
+      Reflect.apply(forwarder, guest, capped)
+    }
+  })
 }
 
 export function installMainWindowWebviewSecurity(mainWindow: BrowserWindow): void {
@@ -277,6 +304,7 @@ export function installMainWindowWebviewSecurity(mainWindow: BrowserWindow): voi
   })
 
   mainWindow.webContents.on('did-attach-webview', (_event, guest) => {
+    capForwardedConsoleText(guest)
     if (attachPluginFrameGuest(guest, mainWindow.webContents)) {
       return
     }

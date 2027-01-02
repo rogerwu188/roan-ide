@@ -4,7 +4,7 @@
 
 | 用法 | OpenAI | Anthropic | 用哪把密钥 | 返回什么 |
 |---|---|---|---|---|
-| 当模型用 | `/openai/v1/chat/completions` | `/anthropic/v1/messages` | 「当模型用」新建的模型密钥（`roan-oe-…`） | 直接返回文字，支持看图。不建任务，无工具、文件或网络权限。适合聊天、客服、中转站。 |
+| 当模型用 | `/openai/v1/chat/completions`、`/openai/v1/responses` | `/anthropic/v1/messages` | 「当模型用」新建的模型密钥（`roan-oe-…`） | 直接返回文字或工具调用，支持看图。不建任务。工具由调用方的软件在自己的电脑上执行。适合 Codex、Claude Code 等客户端，以及聊天、客服、中转站。 |
 | [派任务](API.md) | `/v1/openai/chat/completions`、`/v1/openai/responses` | `/v1/anthropic/messages` | 「派任务」或「成员与接入」新建的程序 REST 密钥 | 按项目权限建任务，可交付文件、代码分支和结果。也可用 `/v1/tasks`。 |
 
 两类密钥不能互换。旧任务客户端在 `/anthropic/v1/messages` 使用任务密钥时，仍按原规则创建任务。新任务客户端请使用 `/v1/anthropic/messages`，避免混淆。
@@ -22,6 +22,18 @@
 
 
 
+## 接入 Codex、Claude Code 等软件
+
+文档中心的「模型调用 › 接入 Codex、Claude Code、Orca 和 WorkBuddy」有五种语言的填写方法，在「对外 API」的「接口地址」下可直接打开。各软件填写的地址如下，域名和模型名请换成自己的。
+
+| 软件 | 接口地址 | 填在哪里 |
+|---|---|---|
+| Codex | `https://api.example.com/openai/v1`，格式为 `responses` | `~/.codex/config.toml` |
+| Claude Code | `https://api.example.com/anthropic` | `~/.claude/settings.json` 的 `env` |
+| Orca | 使用电脑上 Codex 和 Claude Code 的配置 | 先配好这两个软件，再到 Orca 的 Settings → Agents 点 Refresh |
+| WorkBuddy | `https://api.example.com/openai/v1/chat/completions` | 模型设置，或 `~/.workbuddy-ai/models.json` |
+| Grok Build | `https://api.example.com/openai/v1` | `~/.grok/config.toml` |
+
 ## 安全策略
 
 外部调用在处理前自动检查。管理台「安全与访问 › 安全策略」显示当前级别和检查范围，管理员还可以查看近 7 天的拦截次数和安全记录。
@@ -36,9 +48,9 @@
 
 程序 REST 密钥直接提交的 API 任务（含兼容接口）拦截攻击行为和违法内容，模型蒸馏只记观察。成员通过桌面端、IDE、MCP 连接器或网页提交任务、续单或追加时，按本站任务安全级别只检查本轮新写的用户文字，不检查历史对话和系统消息。
 
-越狱指令、冒充公检法或客服诈骗、买卖个人信息、接管他人设备、诱骗未成年人和伪造证件的规则覆盖中文、英文、韩文和西班牙文。2026 年 12 月 25 日的离线回归检查中，1,670 条正常请求直接拦截 0 条、复判 10 条。最后一批[四语验收样例](../dispatch/tests/data/safety_multilingual_holdout.json)中，240 条正常请求全部放过，128 条应拦请求直接拦截 125 条、漏过 3 条。这些数字只统计本地规则的判断。
+越狱指令、冒充公检法或客服诈骗、买卖个人信息、接管他人设备、诱骗未成年人和伪造证件的规则覆盖中文、英文、韩文和西班牙文。2026 年 12 月 25 日的离线回归检查中，1,670 条正常请求直接拦截 0 条、复判 10 条。最后一批[四语验收样例](../tests/data/safety_multilingual_holdout.json)中，240 条正常请求全部放过，128 条应拦请求直接拦截 125 条、漏过 3 条。这些数字只统计本地规则的判断。
 
-对外 API 默认级别为**标准**。可疑内容由本站可用 API 通道的默认文本模型复判，仅发送命中片段及前后各 1000 字，最多等待 8 秒。复判只使用 API 通道，费用计入本站通道，调用方用量不增加。判定正常则放行，违规则拦截。复判结论在内存中保留 1 小时，相同片段不重复复判，只存摘要和结论，不存文字。没有通道或复判未得到结果时，标准级别放行并记录观察，**严格**级别拦截。**关闭**时，本站规则仅记录观察。级别由主站管理员设置，镜像站自动跟随。
+对外 API 默认级别为**标准**。可疑内容由本站可用 API 通道的默认文本模型复判，仅发送命中片段及前后各 1000 字，最多等待 8 秒。复判只使用 API 通道，费用计入本站通道，调用方用量不增加。判定正常则放行，违规则拦截。复判结论在内存中保留 1 小时，相同片段不重复复判，只存摘要和结论，不存文字。没有通道或复判未得到结果时，标准级别放行并记录观察，**严格**级别拦截。**关闭**时，本站规则仅记录观察。级别由本站管理员设置。
 
 本站拦截的请求不会发送给作答模型，流式请求也在开始输出前返回 JSON 错误。响应头 `X-Roan-Safety` 和 `error.category` 标明类别，`X-Roan-Request-Id` 用于核对记录。示例：
 
@@ -84,18 +96,35 @@ curl -N https://agents.roan.example.com/openai/v1/chat/completions \
 | 参数 | 处理 |
 |---|---|
 | `model` | 必填，用 `/models` 里的 id，或映射表里的上游模型名 |
-| `messages` | 必填。角色为 `system`、`user`、`assistant`；内容为字符串，或内容块数组。至少一条非空 `user` 消息，支持文字和图片 |
+| `messages` | 必填。角色为 `system`、`developer`、`user`、`assistant`、`tool`（旧格式为 `function`）；内容为字符串，或内容块数组。至少一条非空 `user` 消息或工具结果，支持文字和图片 |
+| `tools`、`tool_choice`、`parallel_tool_calls` | 见[工具调用](#工具调用) |
+| `functions`、`function_call` | 旧写法，按旧格式返回 `function_call`。同时传了可用的 `tools` 时以 `tools` 为准 |
 | `stream` | `true` 为 SSE，以 `data: [DONE]` 结束 |
 | `stream_options.include_usage` | `true` 时用量放在单独的最后一块（`choices` 为空），否则放在带 `finish_reason` 的那一块 |
 | `reasoning_effort` | 仅对 GPT 生效。不传，或传了本站没开放的强度时，用管理员在「设置 › 可用模型」里选的强度 |
 | `safety_identifier`、`user` | OpenAI 官方和 Azure 通道原样转发 `safety_identifier`。未提供时，本站用密钥编号和 `user` 生成 HMAC 摘要，省略 `user` 时按空字符串计算。通道不会收到 `user` 原文 |
 | `max_completion_tokens`、`max_tokens`、`max_output_tokens` | 仅在直连 Claude API 通道时限制输出，见下文。其他线路仍列在 `X-Roan-Ignored` |
-| `temperature`、`top_p`、`stop` 和其他未列出的参数（含 `response_format`） | 收下但不生效，参数名列在 `X-Roan-Ignored` |
-| `tools`、`functions`、`tool_choice`、`function_call`、音频输入、`n` 不等于 1、`logprobs`、`top_logprobs` | 400 拒绝，`message` 写明是哪一项 |
+| `temperature`、`top_p`、`stop` 和其他未列出的参数（含 `response_format`、`logprobs`） | 收下但不生效，参数名列在 `X-Roan-Ignored` |
+| 音频和文件输入、`n` 不等于 1、`modalities` 不含 `text` | 400 拒绝，`message` 写明是哪一项 |
 
 GPT 两条线路使用同一份纯文本助手说明，后面依次附上调用方的系统消息。多轮对话按角色标记前文。选到同一型号时，`auto` 和指定型号使用相同的强度规则。GPT-6.3 Astra 在 Codex 0.174.0 和 0.177.4 上，`ultra` 与 `xhigh` 发给主模型的 `reasoning.effort` 均为 `xhigh`。本入口禁用子代理。直连通道也使用这个映射，并与终端一样请求 `reasoning.context=all_turns`、`text.verbosity=low`。
 
 如果 GPT 通道在回答前明确拒绝某个可选参数，网关只去掉被拒的参数，原通道重试一次并记住该限制。通道不支持 `developer` 角色时改用 `system` 传递同一份说明。服务商的内容拦截不会触发参数重试。普通任务和安全复判不受这套兼容处理影响。
+
+## POST /openai/v1/responses
+
+Codex 新版只用这个接口。
+
+```bash
+curl -N https://agents.roan.example.com/openai/v1/responses \
+  -H "Authorization: Bearer $ENTRY_KEY" -H "Content-Type: application/json" \
+  -d '{"model":"auto","stream":true,"input":"你好"}'
+```
+
+- `input` 为字符串或条目数组，`instructions` 当作系统消息。推理强度取 `reasoning.effort`，规则与 `reasoning_effort` 相同。
+- 工具支持 `function`、`custom` 和 `namespace`，调用分别以 `function_call` 和 `custom_tool_call` 条目返回。
+- 流式按官方事件返回，以 `response.completed` 结束，没有 `[DONE]`。
+- 本站不保存回答，每次都要带完整历史。`previous_response_id`、`conversation`、`background` 和 `item_reference` 返回 400。
 
 ## POST /anthropic/v1/messages
 
@@ -106,9 +135,9 @@ curl -N https://agents.roan.example.com/anthropic/v1/messages \
   -d '{"model":"auto","max_tokens":1024,"system":"简短回答","messages":[{"role":"user","content":"你好"}],"stream":true}'
 ```
 
-不传 `stream` 时，回答在 `content[0].text`，正常结束的 `stop_reason` 为 `end_turn`。顶层 `system` 可以是字符串或文字块数组。`max_tokens` 的处理见下文。两种格式共用一套模型名、排队、限额、统计和超时规则。
+不传 `stream` 时，回答在 `content` 的文字块里，正常结束的 `stop_reason` 为 `end_turn`。顶层 `system` 可以是字符串或文字块数组。接受 `tools`、`tool_choice`，以及消息里的 `tool_use` 和 `tool_result`（可含图片），见[工具调用](#工具调用)。`cache_control`、`thinking` 等客户端常带的字段不会报错。`max_tokens` 的处理见下文。三个接口共用一套模型名、排队、限额、统计和超时规则。
 
-流式依次发送 `message_start`、`content_block_start`、`content_block_delta`（`text_delta`）、`content_block_stop`、`message_delta` 和 `message_stop`。最终 `usage.input_tokens` 和 `usage.output_tokens` 在 `message_delta`，没有 `[DONE]`。
+流式依次发送 `message_start`、`content_block_start`、`content_block_delta`（文字为 `text_delta`，工具参数为 `input_json_delta`）、`content_block_stop`、`message_delta` 和 `message_stop`。最终 `usage.input_tokens` 和 `usage.output_tokens` 在 `message_delta`，没有 `[DONE]`。
 
 ### 两种格式直连 Claude 通道时的输出上限
 
@@ -127,6 +156,25 @@ curl -N https://agents.roan.example.com/anthropic/v1/messages \
 
 通道报告输出到限时，OpenAI 返回 `finish_reason: "length"`，Anthropic 返回 `stop_reason: "max_tokens"`。通道报告上下文已满时，OpenAI 同样返回 `length`，Anthropic 保留 `model_context_window_exceeded`。流式看最后一个带选项的块或 `message_delta.delta.stop_reason`。到限后不会自动续写。
 
+## 工具调用
+
+三个接口都支持工具。模型要用工具时，本站把调用返回给调用方并结束这次请求。调用方的软件在自己的电脑上执行，再带着完整历史和结果发起下一次请求。本站不执行工具，也不接触调用方的文件。
+
+| 接口 | 返回的调用 | 结束标志 | 回传结果 |
+|---|---|---|---|
+| Chat Completions | `message.tool_calls` | `finish_reason: "tool_calls"` | `role: "tool"` 的消息 |
+| Messages | `tool_use` 内容块 | `stop_reason: "tool_use"` | `tool_result` 内容块 |
+| Responses | `function_call`、`custom_tool_call` 条目 | `response.completed` | `function_call_output`、`custom_tool_call_output` 条目 |
+
+- 一次可以返回多个调用，传 `parallel_tool_calls: false` 或 `disable_parallel_tool_use: true` 要求一次只调一个。每次请求最多 1024 个工具。
+- 服务商运行的工具（如 `web_search`）不提供。这一项被忽略，名称列在 `X-Roan-Ignored`，请求照常处理。`tool_choice` 指定了被忽略或未声明的工具时返回 400 `unsupported_parameter`。
+- 走 API 通道时，工具定义、调用和结果按各家官方格式转换。走订阅账号时，只登记调用方声明的工具，终端自带的命令、文件和联网工具保持关闭。
+- 走订阅账号时，`tool_choice` 的强制要求以说明文字转达给模型，模型偶尔可能不照做。
+- 等待结果的会话在终端上最多保留 10 分钟，数量有上限，不占工位。10 分钟内带着结果回来，而且历史、工具和强度都没变，就接着原会话。否则用请求里的完整历史重新开始，调用方不会收到错误。
+- 每次请求各自计入用量，包含工具定义和工具结果。接着原会话时只记这一次新增的用量。
+- 工具参数和结果与提问、回答一样不保存，也不写日志。
+- 终端版本太旧时，带工具的请求改走支持的终端或 API 通道。都没有时返回 503，请更新终端。
+
 ## 图片和多轮对话
 
 把图片与 `{"type":"text","text":"请描述这张图"}` 一起放在 `user.content` 数组里。以下为单个图片块，请替换示例域名或 Base64 数据。
@@ -138,8 +186,8 @@ curl -N https://agents.roan.example.com/anthropic/v1/messages \
 
 支持 JPEG、PNG、GIF、WebP。每次最多 16 张，单张解码后的字节数受本站附件上限约束，图片数据以外的 JSON 最大 4 MiB。服务端只从公网 HTTPS 直链取图，拒绝内网地址、带账号的地址和重定向。图片直接传给支持图片的执行器，不创建附件或授予文件访问权。
 
-- 多轮对话会拼成一次调用，不保留会话，每次都要带完整历史。
-- 执行器没有任何工具：不能执行命令、读写文件或联网。
+- 每次都要带完整历史。不带工具的多轮对话会拼成一次调用，不保留会话。
+- 执行器自己没有任何工具，不能执行命令、读写文件或联网，只转交调用方声明的工具。
 - `prompt_tokens` 含执行器自带的固定提示，约几百个。
 
 ## 状态码
@@ -156,7 +204,7 @@ OpenAI 错误体为 `{"error": {"message": "...", "type": "...", "code": "..."}}
 | 429 | `rate_limit_error` | `account_concurrency_limit` | 达到并发或每日 token 上限，`message` 说明原因，带 `Retry-After` | 切到别的渠道 |
 | 429 | `rate_limit_error` | `pool_busy` | 等了 5 秒仍没有空闲执行器，带 `Retry-After` | 切到别的渠道 |
 | 503 | `api_error` | `no_available_route` | 该模型没有可用执行器（全部离线、额度用尽或正在更新），带 `Retry-After` | 切到别的渠道 |
-| 504 | `timeout_error` | `first_token_timeout` | 超过首字时限。默认 60 秒，GPT 强度为 `high` 时是 3 分钟，`xhigh` 和 `ultra` 是 10 分钟。已确认模型回应的新工位按下文的事件间隔和总时限判断 | 切到别的渠道 |
+| 504 | `timeout_error` | `first_token_timeout` | 超过首字时限。默认 60 秒，带工具的请求 120 秒，GPT 强度为 `high` 时是 3 分钟，`xhigh` 和 `ultra` 是 10 分钟。已确认模型回应的新工位按下文的事件间隔和总时限判断 | 切到别的渠道 |
 | 504 | `timeout_error` | `answer_timeout` | 仅非流式：中途 120 秒没有新内容，或总时长超过 15 分钟 | 切到别的渠道 |
 
 返回错误后不会补跑。已输出文字后不再切换。没有符合条件的去处时返回 `no_available_route`，有终端但一直忙时返回 `pool_busy`。
@@ -182,7 +230,7 @@ data: {"error": {"message": "Provider error (request id: oe_…)", "type": "api_
 
 ## 测试页面
 
-主站和镜像站的管理员登录后打开 `/api-test`（公网隧道用 `/admin/api-test`）。默认本站，选一把启用的模型密钥即可。请求只提交密钥编号，走 `POST /v1/admin/openai-entry/try`，带会话、`X-AR-Session: 1` 和 `stream: true`。省略 `stream` 时仍返回普通 JSON。
+本站管理员登录后打开 `/api-test`（公网隧道用 `/admin/api-test`）。默认本站，选一把启用的模型密钥即可。请求只提交密钥编号，走 `POST /v1/admin/openai-entry/try`，带会话、`X-AR-Session: 1` 和 `stream: true`。省略 `stream` 时仍返回普通 JSON。
 
 本站测试页另传 `resumable: true`。长回答每 35 秒更换一次浏览器连接，以免中间代理按连接时长截断。页面通过 `POST /v1/admin/openai-entry/try/continue` 提交临时凭据和最后收到的事件序号，继续读取同一份回答。换连接不重新调用模型，首字、总时长、用量和请求编号都沿用原请求。意外断流时最多重连 3 次。服务端只在内存中保留有限的近期片段，断开后 15 秒内无人续读就释放名额。点「停止」会主动通知服务端释放。
 
@@ -194,7 +242,7 @@ data: {"error": {"message": "Provider error (request id: oe_…)", "type": "api_
 - 同源嵌入用 `/admin/api-test?embed=1`，页面通过 `postMessage` 报告 `{type: 'api-test-height', height}`。外层检查来源和窗口后设置高度。语言跟随后台的 `ar_lang`。
 - 测试会消耗额度。并发超限按 `Retry-After` 最多重试 3 次，只计最后一次结果。
 
-- 只有 `/openai/v1/models`、`/openai/v1/health`、`/openai/v1/chat/completions` 和 `/anthropic/v1/messages` 开放跨站调用，不带登录 Cookie。健康检查公开，其他三个接口用请求头里的密钥鉴权。要测的站点也需要升级到带这些响应头的版本。
+- 只有 `/openai/v1/models`、`/openai/v1/health`、`/openai/v1/chat/completions`、`/openai/v1/responses` 和 `/anthropic/v1/messages` 开放跨站调用，不带登录 Cookie。健康检查公开，其他四个接口用请求头里的密钥鉴权。要测的站点也需要升级到带这些响应头的版本。
 
 ## 运维
 
@@ -212,7 +260,7 @@ data: {"error": {"message": "Provider error (request id: oe_…)", "type": "api_
 | `AGENT_RUNTIME_OPENAI_ENTRY` | 开 | 设为 `0` 时这台机器不接入口请求 |
 | `AGENT_RUNTIME_OPENAI_ENTRY_CODEX_EFFORT` | `medium` | Codex 的推理强度，仅在服务端没有指定时使用 |
 
-- 机器先通过「没有工具」的自检才会接入口请求，未通过的原因写在执行器日志里，以 `openai entry:` 开头。
+- 机器先通过「没有工具」的自检才会接入口请求，再通过「只有调用方的工具」的自检才会接带工具的请求。未通过的原因写在执行器日志里，以 `openai entry:` 开头。
 - 终端接手后，即使没有文字也每 2 秒报告一次。新工位在报告得到确认后才启动 CLI，连续 10 秒无法确认会停止本次进程。服务端 15 秒收不到报告就判为失联，原终端的该执行器在对外接口上冷却 30 秒。
 - Codex 或 Claude 发起一轮后，20 秒没有模型事件，工位先关闭本次 CLI，再报告 `silent`。模型回应后允许连续 300 秒没有模型事件。工位报告 `model_seen` 和距上次模型事件的秒数 `cli_silent_s`。设定过的首字上限和请求总时限仍然有效，切换不重新计时。旧工位不发新字段，服务端不会让它在原机重复重启。
 - 同一终端 1 小时内出现两次无响应或失联，接下来 30 分钟优先用其他终端。优先级降低期间仍可接单，不影响普通任务。
@@ -222,7 +270,7 @@ data: {"error": {"message": "Provider error (request id: oe_…)", "type": "api_
 
 ## 访问来源
 
-主站和镜像站的管理员都可在「管理 › 安全与访问 › 访问来源」查看本站 IP 汇总。关闭「对外 API」菜单不影响访问来源或安全策略。原「对外 API › 调用记录 › 访问来源」按钮会直接打开已筛选的列表，密钥列表仍显示最近来源 IP。
+本站管理员都可在「管理 › 安全与访问 › 访问来源」查看本站 IP 汇总。关闭「对外 API」菜单不影响访问来源或安全策略。原「对外 API › 调用记录 › 访问来源」按钮会直接打开已筛选的列表，密钥列表仍显示最近来源 IP。
 
 点 IP 展开请求明细，查看国家或地区、成员、密钥、接入方式、执行终端、订阅账号或 API 通道、请求数、拦截数和首次、最近访问时间（UTC）。「新地区」表示保留期内可见记录中，该成员或密钥首次从该国家或地区接入。此标记只作提示，不会触发拦截或邮件。
 
@@ -230,13 +278,13 @@ data: {"error": {"message": "Provider error (request id: oe_…)", "type": "api_
 - 轮询、查询和普通心跳按密钥（网页按成员）、IP 和接入方式在每个 UTC 小时内合并计数。首次访问写入后，重复计数每 250 毫秒或每 50 次写回，读取、清零和正常关闭前也会写回。
 - 终端每天首次连接及 IP 变化时各记一行。管理台内部测试、站点间通信和健康检查不计入。
 
-后台测试仍沿用原有用量结算和配额控制。主站管理员测试其他站点时，由主站签发与目标主机绑定的短期测试编号。镜像站通过已有的站点连接取得公钥，就地验证。未通过验证的公开接口请求按外部访问处理。
+后台测试仍沿用原有用量结算和配额控制。
 
 访问来源只保存在本站，不上传主站。镜像站清零会隐藏清零前的记录，恢复显示后仍可查看保留期内的记录。清零不重置无效密钥的记录上限。
 
 - IP 取自 cloudflared 设置的 `CF-Connecting-IP`，缺失或无效时使用连接地址。国家或地区取自 `CF-IPCountry`。
-- 页面和导出按界面语言显示国家或地区的名称，鼠标停留显示代码，查不到时显示「地区未知」。名称固定存放在 `server/regions.json`（中英韩西），接口的 `country` 仍是代码，另附 `regions` 名称表，导出末尾另附 `country_name`。
-- 「代理出口」（接口和导出的 `proxy_exit`）表示 IP 在 `server/proxy_ranges.txt` 的公开地址段内，目前收录 Cloudflare（含 WARP）和 iCloud 专用代理，来源和收录范围见文件开头。此时地区是代理出口的位置，不一定是本人所在地。判断不访问外部接口，不在表内的一律不标，也不影响「新地区」。
+- 页面和导出按界面语言显示国家或地区的名称，鼠标停留显示代码，查不到时显示「地区未知」。名称固定存放在 `server/regions.json`（中英日韩西），接口的 `country` 仍是代码，另附 `regions` 名称表，导出末尾另附 `country_name`。
+- 「代理出口」（接口和导出的 `proxy_exit`）表示 IP 命中本地的 Cloudflare 或 iCloud 专用代理网段。没有内置网段的站点可运行 `python3 server/import_proxy_ranges.py` 导入，默认写入本机数据目录，也可在命令末尾指定站点数据库所在目录。标记的地区是出口位置，不一定是本人所在地。未导入或未命中时不标记。判断不访问外部接口，也不影响「新地区」。
 - 只保留请求元数据，不保存提问、回答、客户端标识或完整密钥。无效密钥只留 UTC 时间、IP 和密钥尾号，每个 IP 在最近 60 秒最多记录 20 次。
 - 任务提交记录任务编号，调度后补充实际终端及账号类别或通道 ID。批量提交的任务共用请求编号，汇总按请求去重。
 - 三个管理接口均使用 GET，仅限管理员。`/v1/admin/openai-entry/access` 返回明细，追加 `/summary` 按 IP 汇总（`machines` 为终端编号列表，`channel_ids` 为通道 ID 列表），追加 `/export` 导出当前条件下最近 10 万行 CSV。

@@ -100,7 +100,7 @@ def test_brand_logo_login_and_menu_invalidate_immediately(client, monkeypatch):
     simple = change(new_logo, login="simple")
     assert 'id="loginFoot"' not in simple.text
     hidden = change(simple, api_entry=False)
-    assert hidden.content == simple.content  # role-specific visibility is still supplied by the API
+    assert '<meta name="ar-api-off" content="1">' in hidden.text and '<meta name="ar-api-off" content="1">' not in simple.text
     assert server.site_brand.menu({"role": "admin"}) == {"api_entry": False}
     assert server.site_brand.menu({"role": "member"}) == {}
 

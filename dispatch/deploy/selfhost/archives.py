@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from support import BACKUPS, ETC, LOCAL, SITE, Problem, cloudctl, read, write
+from support import BACKUPS, ETC, LOCAL, SITE, Problem, cloudctl, installation, link_settings, read, write
 
 DATA = SITE / "data"
 ENV = SITE / "server.env"
@@ -51,7 +51,7 @@ def backup(kind):
                     raise Problem("archive")
                 hashes[name] = checksum(path)
                 tar.add(path, name, recursive=False)
-            metadata = dict(format=1, full=full, site=read(SITE / "activation.json")["site"], files=hashes)
+            metadata = dict(format=1, full=full, site=installation(SITE)["site"], files=hashes)
             blob = json.dumps(metadata).encode()
             info = tarfile.TarInfo("index.json")
             info.size = len(blob)
@@ -78,7 +78,7 @@ def daily(days):
 def upload(path, cfg):
     from common.object_store import Creds, S3
     store = S3(cfg["endpoint"], cfg["bucket"], Creds(cfg["access"], cfg["secret"]), cfg["region"], timeout=120)
-    key = "roan-self/" + read(SITE / "activation.json")["site"] + "/" + path.name
+    key = "roan-self/" + installation(SITE)["site"] + "/" + path.name
     upload_id = store.start_multipart(key, "application/gzip")
     parts = []
     try:
@@ -114,11 +114,11 @@ def extract(stream, tmp, full, main, source_domain=None):
     meta = read(tmp / "index.json")
     if (meta["format"] != 1 or meta["full"] is not full or meta["files"] != hashes
             or not {"server.env", "runtime.db"} <= hashes.keys()
-            or meta["site"] != read(SITE / "activation.json")["site"]):
+            or meta["site"] != installation(SITE)["site"]):
         raise Problem("archive")
     # A failed migration can destroy the live server.env completely. Validate against
     # the local registration and the installer layout, never the failed version.
-    link = read(SITE / "activation.json")
+    link = installation(SITE)
     project = ("pool-" if (SITE / "move-origin.json").exists() else "self-") + link["site"]
     expected = dict(PUBLIC_HOST=source_domain if full and source_domain else link["hostname"],
                     PROJECT=project, SITE_MODE="self",
@@ -128,9 +128,16 @@ def extract(stream, tmp, full, main, source_domain=None):
         if env["AGENT_RUNTIME_" + key] != value:
             raise Problem("archive")
     # The target keeps its registered domain, endpoint and private identity.
-    env.update(AGENT_RUNTIME_PUBLIC_HOST=link["hostname"],
-               AGENT_RUNTIME_SITE_LINK_URL=main, AGENT_RUNTIME_SITE_LINK_KEY=SITE / "site.key",
-               AGENT_RUNTIME_SITE_LINK_FILE=SITE / "activation.json")
+    env["AGENT_RUNTIME_PUBLIC_HOST"] = link["hostname"]
+    for key in ("STANDALONE", "SITE_LINK_URL", "SITE_LINK_KEY", "SITE_LINK_FILE"):
+        env.pop("AGENT_RUNTIME_" + key, None)
+    if (SITE / "activation.json").exists():
+        target = link["main"] if link.get("connected") else main
+        env.update({"AGENT_RUNTIME_" + k: v for k, v in link_settings(SITE, target).items()})
+    elif link.get("connected"):
+        raise Problem("archive")
+    else:
+        env["AGENT_RUNTIME_STANDALONE"] = "1"
     write(tmp / "server.env", "".join(f"{k}={v}\n" for k, v in env.items()))
 
 

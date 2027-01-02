@@ -77,7 +77,7 @@ export class RecoverableRenderErrorBoundary extends React.Component<Props, State
     return (
       <div
         className={cn(
-          'flex flex-col items-center justify-center gap-3 px-6 text-center text-sm text-muted-foreground',
+          'flex flex-col items-center justify-center-safe gap-3 overflow-y-auto px-6 text-center text-sm text-muted-foreground [&>*]:shrink-0',
           this.props.compact ? 'min-h-9 py-2' : 'h-full min-h-0 py-8',
           this.props.className
         )}

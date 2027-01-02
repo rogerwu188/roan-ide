@@ -1,3 +1,4 @@
+import { MarkdownPreviewTable } from './MarkdownPreviewTable'
 import React, { useContext, useMemo } from 'react'
 import type { Components } from 'react-markdown'
 import type { MarkdownDocument } from '../../../../../../shared/file-listing/file-document'
@@ -122,12 +123,14 @@ const annotatedBlockComponents = {
       )
     )
   },
-  table: function MarkdownPreviewTable({ node, children, ...props }) {
+  table: function MarkdownPreviewAnnotatedTable({ node, children, ...props }) {
     const { wrapAnnotatedBlock } = useMarkdownPreviewAnnotations()
     return wrapAnnotatedBlock(
       'table',
       node as MarkdownPreviewPositionNode,
-      <table {...props}>{children}</table>
+      <MarkdownPreviewTable node={node} {...props}>
+        {children}
+      </MarkdownPreviewTable>
     )
   },
   li: function MarkdownPreviewListItem({ node, children, ...props }) {

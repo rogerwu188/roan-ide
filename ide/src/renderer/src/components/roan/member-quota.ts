@@ -1,8 +1,15 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { MemberQuota } from '../../../../shared/roan/member-quota'
 
+/** What to show for the signed-in member. Loading and failed never stand for an allowance. */
+export type QuotaReading = MemberQuota | { state: 'loading' } | { state: 'failed' }
+const LOADING: QuotaReading = { state: 'loading' }
+const FAILED: QuotaReading = { state: 'failed' }
+
 type Balance = {
   owner: string
+  failures: number
+  retrying?: boolean
   quota: MemberQuota | null
   nextRead: number
   rejectedAt?: number
@@ -27,19 +34,36 @@ async function read(current: Balance, afterTurn: boolean) {
   current.pending = true
   try {
     const result = await window.api.roan.getMemberQuota(current.owner, afterTurn)
-    if (!result || balance !== current) {
+    if (balance !== current) {
+      return
+    }
+    if (!result) {
+      current.failures++
+      notify()
       return
     }
     current.nextRead = result.nextRead
+    if (!result.quota) {
+      current.failures = result.failures
+      notify()
+      return
+    }
     if (current.rejectedAt === rejectedAt && (!rejectedAt || result.updatedAt >= rejectedAt)) {
       current.quota = result.quota
       current.rejectedAt = undefined
+      current.failures = 0
       notify()
     }
   } catch {
     // Reads are display only. Keep the last good snapshot.
+    current.failures++
+    notify()
   } finally {
     current.pending = false
+    if (current.retrying) {
+      current.retrying = false
+      notify()
+    }
     const queued = current.queued
     current.queued = undefined
     if (balance === current && queued && listeners.size) {
@@ -48,7 +72,7 @@ async function read(current: Balance, afterTurn: boolean) {
   }
 }
 
-// One read for every open chat and the account menu. A turn supersedes an ordinary cooldown.
+// One read for the status bar, every open chat and the account menu. A turn supersedes an ordinary cooldown.
 function refresh(afterTurn = false) {
   const current = balance
   if (!current) {
@@ -114,17 +138,41 @@ export function markQuotaExhausted(owner: string) {
   refresh(true)
 }
 
+/** A turn in any open chat ended, even if that chat is off screen. */
+export function readQuotaAfterTurn(owner: string) {
+  if (balance?.owner === owner && listeners.size) {
+    refresh(true)
+  }
+}
+
+export function retryMemberQuota(owner: string) {
+  if (balance?.owner !== owner) {
+    return
+  }
+  balance.retrying = true
+  notify()
+  refresh(true)
+}
+
+function currentReading(owner: string): QuotaReading {
+  if (balance?.owner !== owner) {
+    return LOADING
+  }
+  // One miss can be a blip. A second in a row is worth telling the member about.
+  return balance.quota ?? (balance.failures > 1 && !balance.retrying ? FAILED : LOADING)
+}
+
 function inactive() {
   return () => {}
 }
 
-export function useMemberQuota(owner: string | undefined, working = false) {
+export function useMemberQuota(owner: string | undefined, working = false): QuotaReading | null {
   const previous = useRef<{ owner?: string; working: boolean } | null>(null)
   useEffect(() => {
     if (owner) {
       if (balance?.owner !== owner) {
         clearTimeout(balance?.timer)
-        balance = { owner, quota: null, nextRead: 0 }
+        balance = { owner, failures: 0, quota: null, nextRead: 0 }
         refresh()
       } else if (previous.current?.owner === owner && previous.current.working && !working) {
         refresh(true)
@@ -139,6 +187,6 @@ export function useMemberQuota(owner: string | undefined, working = false) {
     previous.current = { owner, working }
   }, [owner, working])
   return useSyncExternalStore(owner ? subscribe : inactive, () =>
-    balance && balance.owner === owner ? balance.quota : null
+    owner ? currentReading(owner) : null
   )
 }

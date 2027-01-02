@@ -132,7 +132,11 @@ def test_smtp_login_invite_reminder_and_test(smtp, runtime, mode):
         sent = server.messages[-1]
         assert sent["From"] == settings["sender"] and sent["To"] == TO and sent["Subject"] == parts[0]
         assert sent.get_body(preferencelist=("html",)) and PASSWORD not in str(sent)
-    assert len(server.messages) == 5
+    assert mailer.send(TO, "receipt", "text", "<p>html</p>", attachments=[("receipt-1.pdf", b"%PDF-1.7", "application/pdf")])
+    [file] = server.messages[-1].iter_attachments()
+    assert (file.get_filename(), file.get_content_type(), file.get_content()) == ("receipt-1.pdf", "application/pdf", b"%PDF-1.7")
+    assert server.messages[-1].get_body(preferencelist=("html",)) and server.messages[-1].get_body(preferencelist=("plain",))
+    assert len(server.messages) == 6
     assert not s.db.one("SELECT 1 FROM meta WHERE value LIKE ?", "%" + PASSWORD + "%")
 
 

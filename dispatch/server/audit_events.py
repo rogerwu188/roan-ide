@@ -180,8 +180,11 @@ def install(conn):
           "(SELECT state FROM pool_audit WHERE host=NEW.host AND id<NEW.id ORDER BY id DESC LIMIT 1)", "NEW.state")
 
     # Sensitive settings are never selected. Even names, notes, URLs and credential prefixes are excluded.
+    watch("site_brand_audit", "INSERT", "settings.brand", "NEW.site", new="'modified'",
+          when="NEW.fields NOT LIKE 'device_sales:%'")
+    watch("site_brand_audit", "INSERT", "settings.device_sales", "NEW.site", new="substr(NEW.fields,14)",
+          when="NEW.fields IN ('device_sales:all','device_sales:admin','device_sales:off')")
     for table, target, action in (
-        ("site_brand_audit", "NEW.site", "settings.brand"),
         ("cloud_audit", "coalesce(NEW.site,'storage')", "settings.storage"),
     ):
         watch(table, "INSERT", action, target, new="'modified'")

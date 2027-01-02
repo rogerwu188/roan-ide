@@ -144,6 +144,9 @@ export const GitPush = lazyZodSchema(() =>
   WorktreeSelector.extend({
     publish: z.boolean().optional(),
     forceWithLease: z.boolean().optional(),
+    pushLease: z
+      .object({ upstreamName: z.string().min(1), upstreamOid: FullGitObjectId })
+      .optional(),
     pushTarget: GitPushTargetParam.optional()
   })
 )

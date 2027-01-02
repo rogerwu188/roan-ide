@@ -18,8 +18,14 @@ export function buildActiveOpenFileSignature(
   diffSource: DiffSource | undefined,
   relativePath: string,
   branchCompare?: BranchCompareSnapshot,
-  branchSummary?: GitBranchCompareSummary | null
+  branchSummary?: GitBranchCompareSummary | null,
+  commitId?: string,
+  openCommitId?: string
 ): string | null {
+  // A commit diff cannot select a branch row or the same path in a different revision.
+  if (Boolean(commitId) !== (diffSource === 'commit') || (commitId && openCommitId !== commitId)) {
+    return null
+  }
   if (
     diffSource === 'branch' &&
     (!branchCompare ||
@@ -59,6 +65,11 @@ export function buildActiveOpenRowKeys(
       ROW_AREAS.some((area) => availableRowKeys.has(`${area}${SIGNATURE_SEPARATOR}${spelling}`)),
     foldsUnicodeSpellings
   )
+
+  if (diffSource === 'commit') {
+    // The commit section reuses branch row keys in both the tree and flat list.
+    return filterAvailableRowKeys([`branch::${path}`], availableRowKeys)
+  }
 
   if (diffSource === 'staged' || diffSource === 'branch') {
     return filterAvailableRowKeys([`${diffSource}::${path}`], availableRowKeys)

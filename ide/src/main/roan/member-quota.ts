@@ -1,8 +1,15 @@
-import { parseMemberQuota, type QuotaSnapshot } from '../../shared/roan/member-quota'
+import {
+  parseMemberQuota,
+  type MemberQuota,
+  type QuotaSnapshot
+} from '../../shared/roan/member-quota'
 import { serviceSite, siteCredential } from './roan-service-site'
 import { siteUrl } from './site-account'
 
-type Entry = QuotaSnapshot & { pending?: Promise<void> }
+type Entry = QuotaSnapshot & { pending?: Promise<void>; turnReadAt?: number }
+
+// Every window reports the same finished turn, a few milliseconds apart.
+const SAME_TURN_MS = 100
 
 // Share the read budget across windows and providers. Never accept a site URL from the renderer.
 const accounts = new Map<string, Entry>()
@@ -16,13 +23,20 @@ export async function getMemberQuota(
     return null
   }
   const id = JSON.stringify([baseUrl, owner])
-  const entry: Entry = accounts.get(id) ?? { quota: null, nextRead: 0, updatedAt: 0 }
+  const entry: Entry = accounts.get(id) ?? {
+    quota: null,
+    nextRead: 0,
+    updatedAt: 0,
+    failures: 0
+  }
   accounts.set(id, entry)
   // A turn that ended during a read needs a newer snapshot. Other windows share it.
-  if (afterTurn && entry.pending) {
+  const sameTurn = Date.now() - (entry.turnReadAt ?? 0) < SAME_TURN_MS
+  if (afterTurn && entry.pending && !sameTurn) {
     await entry.pending
   }
   if (!entry.pending && (afterTurn || Date.now() >= entry.nextRead)) {
+    entry.turnReadAt = afterTurn ? Date.now() : undefined
     entry.pending = readQuota(baseUrl, owner, entry).finally(() => {
       entry.pending = undefined
     })
@@ -32,7 +46,8 @@ export async function getMemberQuota(
   if (current.baseUrl !== baseUrl || current.activeOwner !== owner) {
     return null
   }
-  return { quota: entry.quota, nextRead: entry.nextRead, updatedAt: entry.updatedAt }
+  const { quota, nextRead, updatedAt, failures } = entry
+  return { quota, nextRead, updatedAt, failures }
 }
 
 async function readQuota(baseUrl: string, owner: string, entry: Entry): Promise<void> {
@@ -50,18 +65,22 @@ async function readQuota(baseUrl: string, owner: string, entry: Entry): Promise<
       cache: 'no-store',
       signal: AbortSignal.timeout(5000)
     })
-    const quota =
+    // Sites older than the quota feature have no such route.
+    const quota: MemberQuota | undefined =
       response.status === 404
-        ? null
+        ? { state: 'disabled' }
         : response.ok
           ? parseMemberQuota(await response.json())
           : undefined
     login.assertCurrent()
-    if (quota !== undefined) {
+    if (quota) {
       entry.quota = quota
       entry.updatedAt = started
+      entry.failures = 0
+      return
     }
   } catch {
     // A display-only read cannot invalidate a login or gate a send.
   }
+  entry.failures++
 }

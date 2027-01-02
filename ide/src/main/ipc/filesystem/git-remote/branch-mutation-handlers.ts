@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import type { IpcHandleRegistrar } from '../../lazy-ipc-handle-group'
-import type { GitPushTarget } from '../../../../shared/worktree/types'
+import type { GitPushLease, GitPushTarget } from '../../../../shared/worktree/types'
 import { gitFastForward, gitPull, gitPush } from '../../../git/remotes/remote'
 import { gitPullRebaseFromBase } from '../../../git/remotes/remote-rebase'
 import type {
@@ -33,6 +33,7 @@ export function registerGitRemoteBranchMutationHandlers(
         worktreeId?: string
         publish?: boolean
         forceWithLease?: boolean
+        pushLease?: GitPushLease
         connectionId?: string
         pushTarget?: GitPushTarget
       }
@@ -64,6 +65,7 @@ export function registerGitRemoteBranchMutationHandlers(
       }
       await gitPush(worktreePath, publish, materializedPushTarget, {
         forceWithLease: args.forceWithLease === true,
+        pushLease: args.pushLease,
         ...gitOptions,
         admissionTier: 'interactive'
       })

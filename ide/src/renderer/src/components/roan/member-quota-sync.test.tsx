@@ -24,6 +24,7 @@ function site(owner: string) {
     return {
       quota: { remaining, state: remaining === '0.00' ? 'exhausted' : 'ok' },
       updatedAt: Date.now(),
+      failures: 0,
       nextRead: Date.now() + 30_000
     }
   }
@@ -54,11 +55,11 @@ it('shares a single balance in simultaneous chats and updates both when either f
   api.set('9.50')
   claude.rerender(false)
   await api.advance(1)
-  expect(gpt.result.current?.remaining).toBe('9.50')
+  expect(gpt.result.current).toMatchObject({ remaining: '9.50' })
   api.set('0.00')
   gpt.rerender(false)
   await api.advance(1)
-  expect(claude.result.current?.remaining).toBe('0.00')
+  expect(claude.result.current).toMatchObject({ remaining: '0.00' })
   expect(api.reads).toHaveLength(3)
 })
 
@@ -67,10 +68,10 @@ it('sees a web top-up within a foreground minute, suspends in the background and
   api.set('0.00')
   const view = api.chat()
   await api.advance(1)
-  expect(view.result.current?.remaining).toBe('0.00')
+  expect(view.result.current).toMatchObject({ remaining: '0.00' })
   api.set('16.25')
   await api.advance(59_999)
-  expect(view.result.current?.remaining).toBe('16.25')
+  expect(view.result.current).toMatchObject({ remaining: '16.25' })
   api.focus.mockReturnValue(false)
   api.set('32.00')
   await api.advance(120_000)
@@ -80,7 +81,7 @@ it('sees a web top-up within a foreground minute, suspends in the background and
     window.dispatchEvent(new Event('focus'))
   })
   await api.advance(1)
-  expect(view.result.current?.remaining).toBe('32.00')
+  expect(view.result.current).toMatchObject({ remaining: '32.00' })
 })
 
 it('lets the site decide a new chat and a continuation independently of stale balances in both directions', async () => {
@@ -113,7 +114,7 @@ it('lets the site decide a new chat and a continuation independently of stale ba
       }
     }
   }
-  expect(view.result.current?.remaining).toBe('18.58')
+  expect(view.result.current).toMatchObject({ remaining: '18.58' })
   await Promise.all([first.send(remote, () => 'a'), followUp.send(remote, () => 'b')])
   expect(first.snapshot().quotaRefusal).toBe(reason)
   expect(followUp.snapshot().quotaRefusal).toBe(reason)
@@ -121,7 +122,7 @@ it('lets the site decide a new chat and a continuation independently of stale ba
   act(() => markQuotaExhausted('stale'))
   await api.advance(1)
   toppedUp = true
-  expect(view.result.current?.remaining).toBe('0.00')
+  expect(view.result.current).toMatchObject({ remaining: '0.00' })
   expect((await followUp.send(remote, () => 'c'))?.id).toBe('next')
   expect(requests).toEqual(['new', 'previous', 'previous'])
   expect(first.snapshot().text).toBe('First turn')

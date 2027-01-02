@@ -12,6 +12,7 @@ from time import monotonic, time as utc_now
 
 from fastapi import HTTPException
 
+from common import config
 from server import mirror_storage, site_identity as sites
 from server.ha_gate import uptime
 
@@ -459,7 +460,7 @@ def bind(app, policy: RefreshPolicy | None = None, *, clock=uptime):
     old = getattr(db, "settlement_admission", None)
     if old is not None:
         old.close()
-    if type(site) is sites.Site and site == sites.Site("main", app.PRIMARY_HOST, "main"):
+    if config.standalone() or (type(site) is sites.Site and site == sites.Site("main", app.PRIMARY_HOST, "main")):
         if old is not None:
             del db.settlement_admission
         return None

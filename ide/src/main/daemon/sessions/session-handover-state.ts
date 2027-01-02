@@ -139,21 +139,37 @@ export function createSeededHeadlessEmulator(params: {
   })
   const chunks = params.historySeedChunks
   const legacyPosition = buildFreshShellViewportSequence(params.rows, false)
-  const replacePosition = params.historySeedAfterContent && chunks?.at(-1)?.endsWith(legacyPosition)
+  // The cursor sequence may straddle transfer chunks.
+  let end = chunks?.length ?? 0
+  let trim = 0
+  if (params.historySeedAfterContent && chunks) {
+    let remaining = legacyPosition
+    while (end > 0 && remaining) {
+      const chunk = chunks[--end]
+      trim = Math.min(chunk.length, remaining.length)
+      if (!remaining.endsWith(chunk.slice(chunk.length - trim))) {
+        break
+      }
+      remaining = remaining.slice(0, remaining.length - trim)
+    }
+    if (remaining) {
+      trim = 0
+    }
+  }
   let historySeeded: boolean | undefined
   let historySeedShellPosition: string | undefined
   if (chunks) {
     let seeded = true
     for (let i = 0; i < chunks.length && seeded; i += 1) {
-      const chunk =
-        replacePosition && i === chunks.length - 1
-          ? chunks[i].slice(0, -legacyPosition.length)
-          : chunks[i]
-      seeded = emulator.writeSync(chunk)
+      if (trim > 0 && i === end) {
+        seeded = emulator.writeSync(chunks[i].slice(0, -trim))
+        break
+      }
+      seeded = emulator.writeSync(chunks[i])
     }
     historySeeded = seeded
   }
-  if (historySeeded && replacePosition) {
+  if (historySeeded && trim > 0) {
     const position = emulator.freshShellAfterHistorySequence()
     historySeeded = emulator.writeSync(position)
     if (historySeeded) {

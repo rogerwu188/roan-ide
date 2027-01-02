@@ -21,7 +21,7 @@ export const ROAN_UPDATE_FEED_OPTIONS = {
 } as const
 
 export function getRoanDownloadPageUrl(): string {
-  return 'https://github.com/rogerwu188/roan-ide/releases'
+  return 'https://github.com/rogerwu188/roan-os/releases'
 }
 
 function roanInstallerArch(platform: string, arch: string, translated: boolean) {

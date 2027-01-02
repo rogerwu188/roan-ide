@@ -122,7 +122,8 @@ HARNESS = """
   window.stats = async projects => {
     window.report = {daily:{"2026-01-01":12}, projects};
     await loadUsage();
-    board = {need:[],run:[],done:[],activity:[],data:{stats:{running:0,queued:0,done_since:0},projects:[]},tokens:12,access:[],merges:[]};
+    board = {need:[],run:[],done:[],activity:[],expired:[],returned:[],
+             data:{stats:{running:0,queued:0,done_since:0},projects:[]},tokens:12,access:[],merges:[]};
     view = "workbench"; renderBoard();
     newUi = true; view = "overview"; ovLoadExtra = () => {};
     const counts = {today_projects:projects.map(p => ({...p, tokens:tokenSum([p])})), daily:{"2026-01-01":tokenSum(projects)}};
@@ -270,10 +271,10 @@ def test_status_and_choices(page):
     assert "gemini-test" in page.locator("#slotRows").text_content()
     assert page.locator("#slotRows button").count() == 1
     assert "剩余 12.5%" in page.evaluate("info({windows:[{pct:12.5,label:'primary'}]})")
-    assert "额度未知" in page.evaluate("info({pct:100,stale:true})")
-    assert "额度未知" in page.evaluate("info({pct:100,source:'manual'})")
+    assert "额度读取中" in page.evaluate("info({pct:100,stale:true})")
+    assert "额度读取中" in page.evaluate("info({pct:100,source:'manual'})")
     assert "恢复时间未知" in page.evaluate("info({health:'quota',reset:'2099-01-01T00:00:00Z'})")
-    assert page.evaluate("info({})") == "额度未知"
+    assert page.evaluate("info({})") == "额度读取中"
     assert "剩余 0%" not in page.evaluate("info({pct:0})")
     page.locator('#wbPrefs [value="gemini"]').click(timeout=2000)
     assert page.evaluate("saved.default_adapter") == "gemini"
@@ -527,7 +528,7 @@ def test_quota_windows_and_reset(page):
     for data in [expired, dict(pct=0, reset="invalid"), dict(windows=[expired]),
                  dict(pct=0, reset_passed=True, usable=False), dict(pct=None), dict(pct=0, stale=True)]:
         result = page.evaluate("diagnostic", {**base, **data})
-        assert not result[1] and "额度未知" in result[0]
+        assert not result[1] and "额度读取中" in result[0]
         assert all("额度已用完" not in x for x in result if isinstance(x, str))
     mixed = dict(**base, **expired, windows=[expired, current])
     page.evaluate("p => draw(true,true,'ok',true,p)", mixed)

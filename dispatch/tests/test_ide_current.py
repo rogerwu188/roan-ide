@@ -1,6 +1,7 @@
 """official complete older ROAN_IDE_DOWNLOADS follow each platform's current download version (synthetic configs)."""
 import copy
 import json
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -39,8 +40,8 @@ def client(monkeypatch, tmp_path):
 
 
 def test_current_versions_per_platform():
-    assert (MAC_VERSION, WIN_VERSION) == ("0.1.39", "0.1.39")
-    assert CURRENT_VERSION == "0.1.39"  # the newer of the two
+    assert (MAC_VERSION, WIN_VERSION) == ("0.1.43", "0.1.43")
+    assert CURRENT_VERSION == "0.1.43"  # the newer of the two
 
 
 @pytest.mark.parametrize("version", sorted({MAC_VERSION, WIN_VERSION}))
@@ -56,7 +57,7 @@ def test_current_versions_have_release_notes_in_every_language(version):
             assert own.get(text, "").strip(), f"{lang}.json: no translation of the {version} note: {text}"
 
 
-@pytest.mark.parametrize("old", ["0.1.37", "0.1.36", "0.1.33", "0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.0.9"])  # 发布前的 0.1.6、更早的主站 0.1.5、0.1.4、samplesite 镜像 0.1.3
+@pytest.mark.parametrize("old", ["0.1.40", "0.1.39", "0.1.37", "0.1.36", "0.1.33", "0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.0.9"])  # 发布前的 0.1.6、更早的主站 0.1.5、0.1.4、samplesite 镜像 0.1.3
 def test_older_official_follows_current(old):
     cfg = official(old, version=old, note="keep-me")
     cfg["mac"]["sha"] = "synthetic"
@@ -76,9 +77,9 @@ def test_without_version_fields_only_links_move():
 
 
 def _bad_configs():
-    yield "equal", official("0.1.39")
+    yield "equal", official("0.1.43")
     yield "already-split", {"mac": official("0.1.7")["mac"], "win": official("0.1.8")["win"]}
-    yield "higher", official("0.1.40")
+    yield "higher", official("0.1.44")
     yield "higher-major", official("1.0.0")
     yield "empty", {}
     yield "not-dict", ["x"]
@@ -118,7 +119,7 @@ def test_everything_else_unchanged(name, cfg):
     assert ide_current.follow_current(cfg) == before
 
 
-@pytest.mark.parametrize("old", ["0.1.37", "0.1.36", "0.1.33", "0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.8", "0.1.7", "0.1.6", "0.1.4", "0.1.3"])
+@pytest.mark.parametrize("old", ["0.1.40", "0.1.39", "0.1.37", "0.1.36", "0.1.33", "0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.8", "0.1.7", "0.1.6", "0.1.4", "0.1.3"])
 @pytest.mark.parametrize("host", ["agents.example", "samplesite.example"])
 def test_scheduler_json_html_and_connect_line(client, monkeypatch, old, host):
     monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(official(old)))
@@ -133,15 +134,16 @@ def test_scheduler_json_html_and_connect_line(client, monkeypatch, old, host):
     assert CUR["win"]["url"] in line and CUR["mac"]["url"] in line and f"{old}-win" not in line
 
 
-@pytest.mark.parametrize("old", ["0.1.37", "0.1.36", "0.1.33", "0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.4"])
+@pytest.mark.parametrize("old", ["0.1.40", "0.1.39", "0.1.37", "0.1.36", "0.1.33", "0.1.24", "0.1.23", "0.1.21", "0.1.20", "0.1.4"])
 def test_official_site(client, monkeypatch, old):
     monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(official(old)))
     page = client.get("/", headers={"Host": "ide.roan.example.com"}).text
     assert f'href="{CUR["mac"]["url"]}"' in page and f'href="{CUR["win"]["url"]}"' in page
-    assert f"下载 {MAC_VERSION}" in page and f"下载 {WIN_VERSION}" in page and old not in page
+    assert f"下载 {MAC_VERSION}" in page and f"下载 {WIN_VERSION}" in page
+    assert not re.search(re.escape(old) + r"(?!\d)", page)   # 0.1.4 is not 0.1.40
 
 
-@pytest.mark.parametrize("cfg", [official("0.1.40"), {"mac": {"url": "https://dl.example/a.dmg", "version": "0.1.3"},
+@pytest.mark.parametrize("cfg", [official("0.1.44"), {"mac": {"url": "https://dl.example/a.dmg", "version": "0.1.3"},
                                                       "win": {"url": "https://dl.example/w.exe", "version": "0.1.3"}}])
 def test_custom_or_newer_served_as_configured(client, monkeypatch, cfg):
     monkeypatch.setenv("ROAN_IDE_DOWNLOADS", json.dumps(cfg))
@@ -266,8 +268,8 @@ def test_versions_compare_by_number_not_text(monkeypatch):
     assert ide_current.follow_current(official("0.1.11")) == official("0.1.11")  # never back to 0.1.8
 
 
-REPO = "https://github.com/rogerwu188/roan-ide"
-SOURCE_LABEL, LICENCE = "源代码 · GitHub", "MIT 许可"
+REPO = "https://github.com/rogerwu188/roan-os"
+SOURCE_LABEL, LICENCE = "开源代码 · GitHub", "MIT 许可"
 IDE_SITE = {"Host": "ide.roan.example.com"}
 
 

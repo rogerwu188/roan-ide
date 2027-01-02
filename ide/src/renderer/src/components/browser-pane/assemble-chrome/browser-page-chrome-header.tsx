@@ -1,3 +1,4 @@
+import { RecoverableRenderErrorBoundary } from '@/components/error-boundaries/RecoverableRenderErrorBoundary'
 import type { MutableRefObject, RefObject } from 'react'
 import type { BrowserPage as BrowserPageState } from '../../../../../shared/browser/workspaces/browser-workspace-types'
 import type { ShareableBrowserArtifactFile } from '../describe-page/browser-artifact-upload'
@@ -113,32 +114,46 @@ export function BrowserPageChromeHeader({
         currentBrowserUrl={currentBrowserUrl}
         onOpenExternal={resolveOpenExternal(liveBrowserUrl)}
       />
-      <BrowserPageDownloadList
-        visibleDownloads={nav.visibleDownloads}
-        onOpenDownloadedFile={nav.handleOpenDownloadedFile}
-        onShowDownloadedFile={nav.handleShowDownloadedFile}
-        onDismissDownload={nav.dismissBrowserDownload}
-      />
-      <BrowserPageChromeBanners
-        browserPageId={browserTab.id}
-        pageUrl={liveBrowserUrl}
-        resolveOpenExternal={resolveOpenExternal}
-        showGrabBanner={false}
-        resourceNotice={resourceNotice}
-        setResourceNotice={setResourceNotice}
-        onReloadPage={() => reload.reloadWebviewOrRecoverGuest(false)}
-        signInImport={{
-          profileId: sessionProfileId,
-          onImported: ({ site, browserLabel, summary }) =>
-            setResourceNotice({
-              kind: 'cookies-imported',
-              count: summary.importedCookies,
-              fromSignIn: { site, browserLabel }
-            })
-        }}
-        tools={{ grab, grabAnnotations, annotationSend }}
-        worktreeId={worktreeId}
-      />
+      <RecoverableRenderErrorBoundary
+        boundaryId="browser.downloads"
+        surface="overlay"
+        compact
+        resetKey={browserTab.id}
+      >
+        <BrowserPageDownloadList
+          visibleDownloads={nav.visibleDownloads}
+          onOpenDownloadedFile={nav.handleOpenDownloadedFile}
+          onShowDownloadedFile={nav.handleShowDownloadedFile}
+          onDismissDownload={nav.dismissBrowserDownload}
+        />
+      </RecoverableRenderErrorBoundary>
+      <RecoverableRenderErrorBoundary
+        boundaryId="browser.banners"
+        surface="overlay"
+        compact
+        resetKey={browserTab.id}
+      >
+        <BrowserPageChromeBanners
+          browserPageId={browserTab.id}
+          pageUrl={liveBrowserUrl}
+          resolveOpenExternal={resolveOpenExternal}
+          showGrabBanner={false}
+          resourceNotice={resourceNotice}
+          setResourceNotice={setResourceNotice}
+          onReloadPage={() => reload.reloadWebviewOrRecoverGuest(false)}
+          signInImport={{
+            profileId: sessionProfileId,
+            onImported: ({ site, browserLabel, summary }) =>
+              setResourceNotice({
+                kind: 'cookies-imported',
+                count: summary.importedCookies,
+                fromSignIn: { site, browserLabel }
+              })
+          }}
+          tools={{ grab, grabAnnotations, annotationSend }}
+          worktreeId={worktreeId}
+        />
+      </RecoverableRenderErrorBoundary>
     </div>
   )
 }

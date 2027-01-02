@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { chmod, copyFile, lstat, mkdir, readlink, rename, rm, symlink } from 'node:fs/promises'
+import { lstat, mkdir, readlink, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
+import {
+  rollbackWorkspaceEntries,
+  type EntryLocation,
+  type BackupEntry
+} from './git-checkpoint-rollback'
+import { assertRewindParents } from './git-checkpoint-path-containment'
 import { isAbsentFsError } from './git-checkpoint-attributes-guard'
 import {
   assertParentContainedInRoot,
-  canSafelyOverwriteForRollback,
   copyFileNoFollow,
   filesHaveSameBytes,
   pathStatFingerprint,
@@ -20,23 +25,6 @@ export type ApprovedDirectorySnapshot = {
   gitInfoExcludePath?: string | null
   extraPolicyFiles?: readonly string[]
 }
-
-type EntryLocation = {
-  baseDir: string
-  hostBaseDir: string
-  relPath: string
-  hostPath: string
-  wslDistro?: string | null
-  commitOid?: string
-  expectedBlobOid?: string
-  blockingAncestor?: boolean
-}
-
-type BackupEntry =
-  | (EntryLocation & { kind: 'absent' })
-  | (EntryLocation & { kind: 'file'; backupPath: string; mode: number; preFingerprint: string })
-  | (EntryLocation & { kind: 'moved'; backupPath: string })
-  | (EntryLocation & { kind: 'symlink'; target: string; preFingerprint: string })
 
 /**
  * Byte-for-byte working-tree backup taken right before files are overwritten or cleaned.
@@ -55,7 +43,8 @@ export class RawWorkspaceBackup {
   static async create(parentDir: string, operationId: string): Promise<RawWorkspaceBackup> {
     const safeOp = operationId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32)
     const dir = path.join(parentDir, `roan-rewind-backup-${safeOp}-${randomUUID().slice(0, 8)}`)
-    await mkdir(dir, { recursive: true })
+    await mkdir(parentDir, { recursive: true })
+    await mkdir(dir, { mode: 0o700 })
     // Stamp the start with the workspace's own filesystem clock (same device): Windows file times
     // run ~1 ms ahead of Date.now(), which flagged files written just before rewind as edited.
     return new RawWorkspaceBackup(dir, (await lstat(dir, { bigint: true })).mtimeNs)
@@ -79,6 +68,7 @@ export class RawWorkspaceBackup {
       return
     }
     const { hostBaseDir, hostPath } = resolved
+    await assertRewindParents(hostBaseDir, hostPath)
     const loc: EntryLocation = {
       baseDir,
       hostBaseDir,
@@ -103,9 +93,10 @@ export class RawWorkspaceBackup {
     try {
       info = await lstat(hostPath, { bigint: true })
     } catch (error) {
-      if (isAbsentFsError(error)) {
-        await this.captureBlockingAncestor(baseDir, relPath, wslDistro)
+      if (!isAbsentFsError(error)) {
+        throw error
       }
+      await this.captureBlockingAncestor(baseDir, relPath, wslDistro)
       this.entries.set(hostPath, {
         ...loc,
         kind: 'absent',
@@ -195,10 +186,14 @@ export class RawWorkspaceBackup {
       return 'invalid'
     }
     const { hostBaseDir, hostPath } = resolved
+    await assertRewindParents(hostBaseDir, hostPath)
     let info: Awaited<ReturnType<typeof lstat>>
     try {
       info = await lstat(hostPath, { bigint: true })
-    } catch {
+    } catch (error) {
+      if (!isAbsentFsError(error)) {
+        throw error
+      }
       return 'missing'
     }
     if (
@@ -210,6 +205,13 @@ export class RawWorkspaceBackup {
     if (!expectedBlobOid && info.isFile() && info.mtimeNs > this.startedAtNs) {
       throw new Error(`Untracked file was modified after rewind started: ${relPath}`)
     }
+    if (info.isDirectory() && !approvedDir) {
+      const tree = await snapshotDirectoryTree(hostPath)
+      if (!tree || tree.hasWorktree || tree.hasBareGitRepo) {
+        throw new Error(`Cannot safely clean possible nested Git repository: ${relPath}`)
+      }
+    }
+    await assertRewindParents(hostBaseDir, hostPath)
     await assertParentContainedInRoot(hostBaseDir, hostPath)
     const backupPath = path.join(this.backupDir, `clean-${++this.counter}`)
     await rename(hostPath, backupPath)
@@ -238,6 +240,7 @@ export class RawWorkspaceBackup {
       if (
         currentPolicy !== approvedDir.policySnapshot ||
         !movedSnapshot ||
+        movedSnapshot.hasWorktree ||
         movedSnapshot.hasBareGitRepo ||
         movedSnapshot.digest !== approvedDir.treeSnapshot
       ) {
@@ -262,6 +265,7 @@ export class RawWorkspaceBackup {
         continue
       }
       this.verified.add(hostPath)
+      await assertRewindParents(entry.hostBaseDir, hostPath)
       if (entry.kind === 'moved') {
         continue
       }
@@ -276,42 +280,8 @@ export class RawWorkspaceBackup {
     }
   }
 
-  /** Best-effort per-entry rollback (LIFO); enforces workspace containment and byte-exact ownership. */
   async rollback(): Promise<{ failed: number; errors: unknown[] }> {
-    const errors: unknown[] = []
-    for (const entry of [...this.entries.values()].toReversed()) {
-      try {
-        const verdict = await canSafelyOverwriteForRollback(entry)
-        if (verdict === 'already-original') {
-          continue
-        }
-        if (verdict === 'conflict') {
-          errors.push(
-            new Error(`Skipped rollback for unproven/concurrently modified path: ${entry.hostPath}`)
-          )
-          continue
-        }
-        await assertParentContainedInRoot(entry.hostBaseDir, entry.hostPath)
-        if (entry.kind === 'absent') {
-          await rm(entry.hostPath, { recursive: true, force: true })
-          continue
-        }
-        await mkdir(path.dirname(entry.hostPath), { recursive: true })
-        await assertParentContainedInRoot(entry.hostBaseDir, entry.hostPath)
-        await rm(entry.hostPath, { recursive: true, force: true })
-        if (entry.kind === 'moved') {
-          await rename(entry.backupPath, entry.hostPath)
-        } else if (entry.kind === 'symlink') {
-          await symlink(entry.target, entry.hostPath)
-        } else {
-          await copyFile(entry.backupPath, entry.hostPath)
-          await chmod(entry.hostPath, entry.mode)
-        }
-      } catch (error) {
-        errors.push(error)
-      }
-    }
-    return { failed: errors.length, errors }
+    return rollbackWorkspaceEntries(this.backupDir, this.entries)
   }
 
   async cleanup(): Promise<void> {

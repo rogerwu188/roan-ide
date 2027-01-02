@@ -12,14 +12,22 @@
 <main class="setup">
 <form class="panel" autocomplete="off" novalidate>
   <div><div class="eyebrow" id="count"><span>首次设置站点</span> · <span id="step"></span> / 5</div>
-    <h1 tabindex="-1">设置你的镜像站</h1></div>
+    <h1 tabindex="-1">设置你的站点</h1></div>
   <ol class="progress">
-    <li>激活码</li><li>域名</li><li>管理员</li><li>发信邮箱</li><li>文件存储</li>
+    <li>运行方式</li><li>域名</li><li>管理员</li><li>发信邮箱</li><li>文件存储</li>
   </ol>
   <fieldset id="code">
-    <p>输入开通时收到的激活码。测试不会使用这次激活机会。</p>
-    <label>激活码<input type="password" name="code" autocomplete="off" required maxlength="512" spellcheck="false" autocapitalize="off" placeholder="粘贴激活码"></label>
-    <small>激活码 7 天内有效，只能用一次。</small>
+    <div class="localIntro">
+      <h2>独立运行</h2>
+      <p>独立安装不用激活码，站点默认不向 3 Body Labs 发送任何数据。</p>
+    </div>
+    <details>
+      <summary>了解详情</summary>
+      <p>使用自己的工位、订阅账号和官方密钥。不限工位数量，不设到期日。</p>
+      <p>本站不会向 ROAN 发送数据。以后可以在设置中连接服务。</p>
+      <label>激活码（选填）<input type="password" name="code" autocomplete="off" maxlength="512" spellcheck="false" autocapitalize="off" placeholder="留空即可独立运行"></label>
+      <small>需要连接 ROAN 服务时再填。测试不会消耗激活码。</small>
+    </details>
     <span hidden class="problem">请检查激活码是否完整。如果已使用或已过期，请联系开站人员重新生成。</span>
   </fieldset>
   <fieldset id="domain" hidden>
@@ -29,11 +37,11 @@
     <span hidden class="problem">请检查域名拼写和 DNS 记录是否指向本服务器。刚修改过记录时，请稍后再试。</span>
   </fieldset>
   <fieldset id="admin" hidden>
-    <p>输入开通时登记的首位管理员邮箱。以后用这个邮箱登录后台。</p>
+    <p>填写首位管理员的邮箱，以后用它登录后台。</p>
     <!--email_off-->
     <label>管理员邮箱<input type="email" name="email" required maxlength="254" placeholder="admin@example.com" pattern=".+@.+\..+"></label>
     <!--/email_off-->
-    <span hidden class="problem">请检查邮箱格式，并与开站人员核对登记的管理员邮箱。</span>
+    <span hidden class="problem">请检查管理员邮箱格式。</span>
   </fieldset>
   <fieldset id="mail" hidden>
     <p>填写邮箱服务商提供的 SMTP 设置。测试会向管理员邮箱发送一封邮件。</p>
@@ -77,10 +85,10 @@
     <span id="continue">下一步</span><span id="finish">完成设置</span>
     <span id="busy">正在测试，请稍候。</span><span id="pass">测试通过，可以继续。</span>
     <span id="sent">测试邮件已发出，请查看管理员收件箱和垃圾邮件文件夹。</span>
-    <span id="saving">正在激活站点并保存设置，请稍候。</span>
+    <span id="saving">正在保存设置，请稍候。</span>
     <span id="network">无法连接设置服务。请确认安装已完成，检查网络后再试。</span>
-    <span id="failed">设置未完成，请检查服务器与平台的连接并重新测试。</span>
-    <span id="secure">请通过安装命令给出的安全地址打开设置页，再输入激活码和密码。</span>
+    <span id="failed">设置未完成，请检查服务器设置后重试。</span>
+    <span id="secure">请使用安装命令给出的安全地址打开设置页。</span>
   </div>
 </form>
 <section id="complete" class="panel" hidden>
@@ -107,8 +115,10 @@
     statusBox.textContent = message;
   }
   function changed() {
-    checked = false;
-    next.disabled = true;
+    const local = index === 0 && !$("#code input").value.trim();
+    checked = local && window.isSecureContext && !!token;
+    next.disabled = !checked;
+    test.hidden = local;
     const s3 = form.elements.kind.value === "s3";
     $("#s3").hidden = $("#s3").disabled = !s3;
     $("#local").hidden = form.elements.path.disabled = s3;
@@ -144,9 +154,10 @@
     const invalid = [...step.querySelectorAll("input:enabled")].find(el =>
       !el.checkValidity() || (el.required && !el.value.trim()));
     if (invalid) { invalid.focus(); show(problem.textContent,true); return; }
-    const {code} = values(steps[0]), body = {code};
+    const {code} = values(steps[0]), body = {code:$("#code details").open ? code.trim() : ""};
     if (finish) Object.assign(body, values(steps[1]), values(steps[2]), {mail:values(steps[3]), storage:values(steps[4])});
     else {
+      if (index) delete body.code;
       body.step = step.id;
       if (index === 1 || index === 2) Object.assign(body,values(step));
       if (index === 3) Object.assign(body,values(steps[2]),{mail:values(step)});
@@ -191,6 +202,13 @@
       next.disabled = !checked;
     }
   }
+  // A code kept out of sight must never opt an installation in.
+  $("#code details").ontoggle = event => {
+    if (!event.target.open && $("#code input").value) {
+      $("#code input").value = "";
+      changed();
+    }
+  };
   form.oninput = changed;
   let customPort = false;
   form.elements.port.oninput = () => { customPort = form.elements.port.value !== ""; };

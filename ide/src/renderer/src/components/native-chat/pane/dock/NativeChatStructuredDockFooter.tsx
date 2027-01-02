@@ -1,3 +1,4 @@
+import { RecoverableRenderErrorBoundary } from '@/components/error-boundaries/RecoverableRenderErrorBoundary'
 import type { RefObject } from 'react'
 import { BotServerOutageCard } from '@/components/bots/BotServerOutageCard'
 import { structuredAgentSessionDraftScopeKey } from '@/components/native-chat/drafts/native-chat-draft-scope'
@@ -48,7 +49,16 @@ export function NativeChatStructuredDockFooter({
       {botServerDown && hostOutage ? (
         <BotServerOutageCard key={hostOutage.environmentId} outage={hostOutage} />
       ) : null}
-      {composerShown && <NativeChatInstallSlot install={install} inCard={setupFailedInCard} />}
+      {composerShown && (
+        <RecoverableRenderErrorBoundary
+          boundaryId="native-chat.install-slot"
+          surface="terminal-workbench"
+          compact
+          resetKey={pane.sessionId}
+        >
+          <NativeChatInstallSlot install={install} inCard={setupFailedInCard} />
+        </RecoverableRenderErrorBoundary>
+      )}
       {composerShown ? (
         <NativeChatComposer
           ref={composerRef}

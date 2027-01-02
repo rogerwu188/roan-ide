@@ -2,6 +2,7 @@ import { constants as fsConstants } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { lstat, open, readdir, readlink, realpath } from 'node:fs/promises'
 import path from 'node:path'
+import { isAbsentFsError } from './git-checkpoint-attributes-guard'
 import { gitStreamStdout } from '../../git/command-runner/git-stream-stdout'
 import { checkpointWslDistro, runCheckpointGit } from './git-checkpoint-env'
 export {
@@ -18,7 +19,10 @@ export async function pathStatFingerprint(hostPath: string): Promise<string> {
   try {
     const info = await lstat(hostPath, { bigint: true })
     return `${info.dev}:${info.ino}:${info.mode}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
-  } catch {
+  } catch (error) {
+    if (!isAbsentFsError(error)) {
+      throw error
+    }
     return 'absent'
   }
 }
@@ -263,10 +267,10 @@ export type RollbackCandidateEntry = {
 /** Verify whether a backed-up path can be safely overwritten during rollback without clobbering concurrent edits. */
 export async function canSafelyOverwriteForRollback(
   entry: RollbackCandidateEntry
-): Promise<'overwrite' | 'already-original' | 'conflict'> {
+): Promise<'overwrite' | 'missing' | 'already-original' | 'conflict'> {
   const currentFingerprint = await pathStatFingerprint(entry.hostPath)
-  if (entry.kind === 'moved' && !entry.expectedBlobOid) {
-    return currentFingerprint === 'absent' ? 'overwrite' : 'conflict'
+  if (entry.kind !== 'absent' && currentFingerprint === 'absent') {
+    return 'missing'
   }
   if ((entry.kind === 'file' || entry.kind === 'symlink') && entry.blockingAncestor) {
     if (currentFingerprint === entry.preFingerprint) {
@@ -285,9 +289,6 @@ export async function canSafelyOverwriteForRollback(
   }
   if (entry.kind === 'absent' && currentFingerprint === 'absent') {
     return 'already-original'
-  }
-  if (entry.kind === 'moved' && currentFingerprint === 'absent') {
-    return 'overwrite'
   }
   if (!entry.expectedBlobOid) {
     return 'conflict'

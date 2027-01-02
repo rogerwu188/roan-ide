@@ -4,7 +4,7 @@
 
 | 用法 | 适用场景 | OpenAI | Anthropic | 密钥 |
 |---|---|---|---|---|
-| [当模型用](openai-entry.md) | 聊天、客服、中转站。发文字或图片，直接返回文字，不建任务，没有工具和文件权限 | `/openai/v1/chat/completions` | `/anthropic/v1/messages` | 「当模型用」的模型密钥 |
+| [当模型用](openai-entry.md) | Codex、Claude Code 等客户端，以及聊天、客服、中转站。发文字、图片或工具，直接返回文字或工具调用，不建任务。工具由调用方自己执行 | `/openai/v1/chat/completions`、`/openai/v1/responses` | `/anthropic/v1/messages` | 「当模型用」的模型密钥 |
 | 派任务 | 程序或自动化流程。建任务、修改代码、交付结果和文件，可返回分支 | `/v1/openai/chat/completions`、`/v1/openai/responses` | `/v1/anthropic/messages` | 程序 REST 接入方密钥 |
 
 ## 获取任务密钥
@@ -51,7 +51,7 @@
 
 ### 信箱分支
 
-在项目设置中维护允许直接更新的分支，或向 `PATCH /v1/projects/{name}/prefs` 提交 `{"inbox_branches":["inbox"]}`。仅 `example-team`、`sampleproject` 预置 `inbox`，空数组禁用。使用项目已确认的默认仓库，需预先建立目标分支，并为调度中心的 Git 运行账号配置该仓库的读写权限。系统不向执行器下发仓库凭据。
+在项目设置中维护允许直接更新的分支，或向 `PATCH /v1/projects/{name}/prefs` 提交 `{"inbox_branches":["inbox"]}`。仅 `example-team`、`sampleproject` 预置 `inbox`，空数组禁用。使用项目已确认的默认仓库，需预先建立目标分支，并为后台的 Git 运行账号配置该仓库的读写权限。系统不向执行器下发仓库凭据。
 
 MCP `update_inbox_branch` 接受 `branch`、`message`、`files` 和可选的 `base_commit`。文件名为仓库相对路径，值为完整 UTF-8 文本或表示删除的 `null`，每次最多 64 个文件、共 1 MiB。修改已有文件时请提供编辑时的 40 位提交号，省略时以调用时的远端分支为基准。
 
@@ -97,7 +97,7 @@ MCP `update_inbox_branch` 接受 `branch`、`message`、`files` 和可选的 `ba
 
 ## model 与 metadata
 
-两边的 `GET /models` 返回 `data` 列表，每项带 `online_executors`（在线执行器数，包含忙碌的执行器）。默认 `auto`，由调度中心选执行器。指定 `claude-code` 或 `claude-*` 使用 Claude Code，指定 `codex`、`codex-*`、`gpt-*` 使用 Codex。别名只选择执行器。使用 SDK 时仍需填写 SDK 要求的 model、max_tokens 等参数。
+两边的 `GET /models` 返回 `data` 列表，每项带 `online_executors`（在线执行器数，包含忙碌的执行器）。默认 `auto`，由后台选执行器。指定 `claude-code` 或 `claude-*` 使用 Claude Code，指定 `codex`、`codex-*`、`gpt-*` 使用 Codex。别名只选择执行器。使用 SDK 时仍需填写 SDK 要求的 model、max_tokens 等参数。
 
 
 
@@ -319,7 +319,9 @@ curl -fsSN -H "x-api-key: $AR_KEY" -H 'Content-Type: application/json' -d "$msg"
 
 ## 用量对账
 
-调度中心的 `GET /v1/stats/usage` 按项目权限和 UTC 完成日统计。金额均为官方文本 API 报价折算的美元，不代表实际扣款。沿用 `days=1|7|30|0`（默认 7，0 表示全部）和可选 `project`。传 `by=member` 仍按原权限附加成员统计。
+后台的 `GET /v1/stats/usage` 按项目权限和 UTC 完成日统计。金额均为官方文本 API 报价折算的美元，不代表实际扣款。沿用 `days=1|7|30|0`（默认 7，0 表示全部）和可选 `project`。传 `by=member` 仍按原权限附加成员统计。
+
+工作台可在 `by=member` 时传 `display_for` 指定当前成员邮箱，管理员可指定正在查看的成员。响应增加 `token_display`，按项目权限显示含运行中任务的用量。任务详情及结果中，`token_usage.display` 给出该任务的同口径明细，旧字段保留原含义。管理员概览的 `overview=true` 响应中，`token_display.today` 已包含当日运行中的用量，`token_display.running` 为图表和排行提供运行中的增量。原报表字段仍只统计正式记录。
 
 管理员查看全部项目且所选日期有普通对外 API 用量时，响应还包含两个字段。
 
@@ -328,7 +330,7 @@ curl -fsSN -H "x-api-key: $AR_KEY" -H 'Content-Type: application/json' -d "$msg"
 
 原有 `daily` 仍只含任务和前台助手。概览按天加上 `api_daily`，缺省按 0 计算。指定项目、项目受限或非管理员请求均省略这两个字段。
 
-概览使用 `GET /v1/stats/usage?days=7&overview=true`，可带 `project`。这个精简响应保留上述日序列和密钥用量，并提供 `assist_today`（今日前台助手 Token）、`today_projects`（项目、显示名和 Token）、`today_members`（成员 ID、姓名和 Token，仅管理员可查看其他成员）。项目和成员统计只含任务与前台助手。精简响应不含金额，镜像站管理员仍可收到模型权限提醒。
+概览使用 `GET /v1/stats/usage?days=7&overview=true`，可带 `project`。这个精简响应保留上述日序列和密钥用量，并提供 `assist_today`（今日前台助手 Token）、`today_projects`（项目、显示名和 Token）、`today_members`（成员 ID、姓名和 Token，仅管理员可查看其他成员）。项目和成员统计只含任务与前台助手。精简响应默认不含金额。管理员界面通过请求头 `X-AR-Usage-Detail: official` 获取今日 Token 按公开单价折算的美元明细。镜像站管理员仍可收到模型权限提醒。
 
 响应顶层及每个 `projects[]` 新增 `reconciliation`，分别汇总全部可见项目和单个项目。
 
@@ -384,7 +386,7 @@ curl -fsSN -H "x-api-key: $AR_KEY" -H 'Content-Type: application/json' -d "$msg"
 
 ## 算力池自动化 · /v1/automations
 
-由本站调度中心按 **UTC** 时间创建普通任务，IDE 离线不影响执行。主站和镜像站分别保存计划、设置和运行记录。任务走现有提交、调度、额度、权限和计费流程，任务详情及列表中 `source="scheduled"`、`source_label="定时"`，提交人是创建者。IDE 通过 `Authorization: Bearer <个人密钥或 IDE 授权密钥>` 访问。管理台会话写入带 `X-AR-Session: 1`。
+由本站后台按 **UTC** 时间创建普通任务，IDE 离线不影响执行。主站和镜像站分别保存计划、设置和运行记录。任务走现有提交、调度、额度、权限和计费流程，任务详情及列表中 `source="scheduled"`、`source_label="定时"`，提交人是创建者。IDE 通过 `Authorization: Bearer <个人密钥或 IDE 授权密钥>` 访问。管理台会话写入带 `X-AR-Session: 1`。
 
 - 成员可查看和管理自己的计划。项目负责人可查看所负责项目的计划，管理员可查看全部。修改、暂停、恢复、立即执行和删除都只允许创建者操作。个人密钥仍受自身项目授权限制，收件会话、执行器和无个人归属的共享密钥不可使用。站点管理密钥创建任务沿用站点原有开关。
 - 计划绑定本站成员实例，删除后用同一邮箱重新加入不会继承旧计划。使用密钥创建时绑定原密钥，网页会话创建的计划无需保持登录。执行时复核成员、密钥、项目权限和归档状态。失效时不创建任务，计划自动暂停。恢复时绑定创建者本次的有效凭据，从下一个未来时刻继续，暂停期间不补执行。

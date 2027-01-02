@@ -1,3 +1,4 @@
+import { errnoCodeOrUnknown } from '../../../../shared/errors/errno-code'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { access, stat } from 'node:fs/promises'
@@ -25,6 +26,7 @@ import {
   type SessionMetaRead
 } from '../storage/terminal-history-metadata'
 import {
+  CUT_LOG_SEQ,
   coldRestoreInfoFromIncrementalLog,
   coldRestoreInfoFromSnapshot,
   type ColdRestoreDetection,
@@ -162,7 +164,10 @@ export class HistoryReader {
     return {
       status: 'restored',
       sessionId,
-      restoreInfo: coldRestoreInfoFromSnapshot(checkpoint, cwd, meta),
+      restoreInfo: {
+        ...coldRestoreInfoFromSnapshot(checkpoint, cwd, meta),
+        ...(logRestore.readFailed ? { pendingOutputSeq: CUT_LOG_SEQ } : {})
+      },
       hasUnreadableRecovery: logRestore.readFailed,
       ...(cwd === null ? { cwdFromSpawn: true } : {})
     }
@@ -245,11 +250,8 @@ export class HistoryReader {
         return { restoreInfo: null, readFailed: false }
       }
     } catch {
-      const exists = await access(logPath).then(
-        () => true,
-        () => false
-      )
-      return { restoreInfo: null, readFailed: exists }
+      const failure: unknown = await access(logPath).catch((error: unknown) => error)
+      return { restoreInfo: null, readFailed: errnoCodeOrUnknown(failure) !== 'ENOENT' }
     }
     const release = await coldRestoreReplaySemaphore.acquire(0)
     try {

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { lstatSync, readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -293,14 +293,23 @@ export class BrowserExtensionProfileDocumentStore {
     if (this.sweeps.some((sweep) => sweepCovers(sweep.scope, profileId, extensionId))) {
       return {}
     }
+    const file = join(this.profileDirectory(profileId), this.fileName(extensionId))
+    // A broken link is existing data too. Never cache a failed read as an empty document.
     try {
-      const raw: unknown = JSON.parse(
-        readFileSync(join(this.profileDirectory(profileId), this.fileName(extensionId)), 'utf8')
-      )
-      return isItems(raw) ? raw : {}
-    } catch {
-      return {}
+      const info = lstatSync(file, { throwIfNoEntry: false })
+      if (!info) {
+        return {}
+      }
+      if (info.isFile()) {
+        const raw: unknown = JSON.parse(readFileSync(file, 'utf8'))
+        if (isItems(raw)) {
+          return raw
+        }
+      }
+    } catch (error) {
+      throw new Error('Could not read the saved extension items', { cause: error })
     }
+    throw new Error('Invalid extension storage document')
   }
 
   private storageDirectory(): string {

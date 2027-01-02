@@ -1,3 +1,4 @@
+import { transferConfirmed, transferProgress } from './roan-transfer-progress'
 import { translateMain } from '../i18n/main-translate'
 import { MAX_CHAT_ATTACHMENT_BYTES } from '../../shared/roan/chat-limits'
 import { createHash } from 'node:crypto'
@@ -169,15 +170,16 @@ export async function uploadChatAttachment(
     await deleteAttachment(cred, view.id).catch(() => undefined)
     return failure
   }
+  const progress = transferProgress(true)
   let parts: { n: number; etag: string }[] | null = null
   if (view.upload?.multipart) {
-    const out = await transferParts(cred, view, bytes)
+    const out = await transferParts(cred, view, bytes, progress)
     if ('ok' in out) {
       return abandon(out)
     }
     parts = out.parts
   } else {
-    const failure = await transferSingle(view, bytes.slice(), cred.baseUrl)
+    const failure = await transferSingle(view, bytes.slice(), cred.baseUrl, progress)
     if (failure) {
       return abandon(failure)
     }
@@ -196,6 +198,7 @@ export async function uploadChatAttachment(
     )
   }
   rememberAttachment(view.id, view.task_id, scope)
+  transferConfirmed()
   return { ok: true, id: view.id, draftId: view.task_id }
 }
 

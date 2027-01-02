@@ -187,6 +187,7 @@ RULE_HINT = ("派单后用 list_events 取回执，不必逐张 get_task_result�
              "个人接入密钥没有默认项目：只剩一个可用项目时自动用它，多个项目又没有线索时不会建单，会列出可选项目，请说明派到哪个项目。"
              "用 list_my_projects 查看可用项目（own 是默认项目）。"
              "个人接入密钥和签发给本人的密钥可用 create_project 建项目，默认完全访问，无需审批。"
+             "用户还没有项目时，直接问项目名称并用 create_project 新建，再继续原来的任务；项目共享连接器密钥不能新建项目。"
              "非管理员用 repos 申请关联仓库仍须等管理员确认。"
              "派单时带上 repo，可以让派单自动落到关联了该仓库的项目。\n"
              "同一件事的补充、修改用 submit_task(continue_from=原单号, append_if_active=true)，无需先查状态。"
@@ -447,7 +448,8 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
         PROJECT_FORBIDDEN and lists the projects you can use. A shared connector key can only use its own
         project (another project is PROJECT_MISMATCH). A personal agent key has no default project: with
         several projects and no clue, nothing is created; the error lists your projects and asks which one
-        (CLIENT_PROJECT_UNSET). Must be one of list_my_projects.
+        (CLIENT_PROJECT_UNSET). Must be one of list_my_projects. With no project at all, suggest a name, call
+        create_project once the user agrees, then submit again.
         repo: the task's code, owner/name or a clone URL; the worker checks it out to repo/ in the task's
         directory at base_ref (a branch, tag or commit; default: the default branch) before the agent starts.
         Passing it also lets a project associated with that repository be selected automatically.
@@ -602,7 +604,7 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
     def get_dispatch_rules(project: Optional[str] = None) -> dict:
         """每次会话开始时调用一次。读取项目当前派单规则。签发给本人的密钥默认使用默认项目（绑定项目），
         可点名本人有权限的其他项目（project）；项目共享连接器密钥默认使用所属项目，只能进所属项目。
-        个人接入密钥有多个项目时须指定 project。"""
+        个人接入密钥有多个项目时须指定 project；还没有项目时，rules 说明如何新建。"""
         return _call(ops.op_dispatch_rules, CURRENT_USER.get() or {}, project)
 
     @mcp.tool()
@@ -814,7 +816,9 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
         repos（自动认项目的仓库）、confirmed_repos（允许派单的全部仓库）、repo_requests（关联申请）、default_repo（编程单没带仓库时用的默认仓库，空＝不补；不影响按仓库认项目）、default_base_ref
         （默认基础分支，空＝不设）、default_push（编程单默认推送）：设了的项目派编程单可以不带 repo、base_ref、push。
         新聊天第一次派单前先调用它，向用户说明「你是谁（dispatcher）、能派到哪些项目」；用户没指定项目
-        而可用项目不止一个时，先问派到哪个项目，再派单。projects 为空时告诉用户还没有加入任何项目，请找管理员加入。"""
+        而可用项目不止一个时，先问派到哪个项目，再派单。projects 为空时会多返回 next，按它告诉用户。能新建时说「您还没有项目，可以直接新建一个，
+        告诉我项目名称就行」，用户给出名称就调用 create_project；用户已经说了要做什么任务时，先建议一个项目名，
+        用户同意就新建并接着派单，这时不要提管理员。只有用户想加入别人已有的项目时，才说请那个项目的负责人或管理员添加。"""
         return _call(ops.op_my_projects, CURRENT_USER.get())
 
     @mcp.tool()
@@ -823,7 +827,8 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
                                role: Optional[str] = None, display_name: Optional[str] = None,
                                where: Optional[str] = None, owner: Optional[str] = None) -> dict:
         """Create an employee. name is the stable code. Supply role (required, one sentence).
-        Suggested display_name: 项目-职责-序号. Omit machine and adapter for automatic selection."""
+        Suggested display_name: 项目-职责-序号. Omit machine and adapter for automatic selection.
+        还没有项目时，先问用户项目名称，用 create_project 新建，再创建员工。"""
         fields = ops.StaffFields(role=role, display_name=display_name, where=where, owner=owner)
         return _call(ops.connector_session, CURRENT_USER.get(), project, name, machine, adapter, note, False, fields)
 
@@ -836,7 +841,8 @@ def build(ops: Any, auth: Callable[[str], Optional[dict]], public_host: Optional
     def list_projects(project: Optional[str] = None) -> dict:
         """本连接器可用的项目：签发给本人的密钥返回本人有权限的全部项目（默认项目见 own，可点名其他项目），
         项目共享连接器密钥只有所属项目；传 project 只返回该项目。每个项目含 sessions（进行中的项目会话）、
-        queued、running、archived，以及 code_defaults（编程单默认仓库 · 分支 · 自动推送）、repos、default_repo、default_base_ref、default_push。"""
+        queued、running、archived，以及 code_defaults（编程单默认仓库 · 分支 · 自动推送）、repos、default_repo、default_base_ref、default_push。
+        projects 为空时，调用 list_my_projects，按返回的 next 告诉用户。"""
         p = _call(ops.connector_project, CURRENT_USER.get(), project)
         result = _call(ops.op_projects, CURRENT_USER.get())
         if p:

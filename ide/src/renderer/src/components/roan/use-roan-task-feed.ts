@@ -53,6 +53,7 @@ export function useRoanTaskFeed(project: string, myName: string) {
     }
     setLoading(true)
     try {
+      const receipts = window.api.roan.listEvents({ limit: 30 }).catch(() => undefined)
       const res = await window.api.roan.listTasks({
         limit: TASK_LIST_LIMIT,
         submitter,
@@ -79,8 +80,8 @@ export function useRoanTaskFeed(project: string, myName: string) {
             translate('roan.couldntLoadTaskList', 'Couldn’t load task list')
         )
       }
-      const ev = await window.api.roan.listEvents({ limit: 30 })
-      if (ev.ok && generation === listGeneration.current) {
+      const ev = await receipts
+      if (ev?.ok && generation === listGeneration.current) {
         setEvents((ev.events ?? []).toReversed())
       }
     } catch {
@@ -160,7 +161,9 @@ export function useRoanTaskFeed(project: string, myName: string) {
     [project]
   )
 
-  const feed = useTaskEvents(detail?.id, refreshDetail)
+  const incoming = useTaskEvents(selectedId ?? undefined, refreshDetail)
+  // Only expose the event stream after the detail confirms the selected project.
+  const feed = detail ? incoming : { events: [] }
   const taskEvents = useMemo(() => feed.events.slice(-50), [feed.events])
   const invalidateList = () => {
     ++listGeneration.current

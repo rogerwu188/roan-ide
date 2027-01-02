@@ -1,5 +1,6 @@
 // Publish main-owned workspace panes from Store layout changes, even without a window graph.
 
+import { notifyWindowOwnershipResumed } from '../../window-ownership/window-ownership-resume'
 import type { MainTerminalSurfacesHost } from './main-terminal-surfaces-host'
 import { parsePaneKey } from '../../../../shared/workspace-layout/stable-pane-id'
 import type { RuntimeMobileSessionTabsSnapshot } from '../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
@@ -37,6 +38,7 @@ export function resumeQuitAbortedRuntimeProjection(
   stream: { resumeAfterQuitAborted(): void },
   restoreHeadlessGraph: () => void
 ): void {
+  notifyWindowOwnershipResumed(runtime)
   stream.resumeAfterQuitAborted()
 
   byRuntime.get(runtime)?.resumeAfterQuitAborted()

@@ -13,7 +13,7 @@ import type {
   RebaseFromBaseResult,
   GitPullResult
 } from '../../../../shared/git/status/git-status-types'
-import type { GitPushTarget } from '../../../../shared/worktree/types'
+import type { GitPushLease, GitPushTarget } from '../../../../shared/worktree/types'
 import { materializeWorktreePushTargetRemote } from '../../../ipc/worktrees/worktree-remote'
 import { assertRuntimeReadWslDistroRunning } from './runtime-wsl-background-read-gate'
 import type { LocalGitProvider } from '../../../providers/git/local-provider'
@@ -236,12 +236,14 @@ export class RuntimeGitSyncCommands {
     worktreeSelector: string,
     publish?: boolean,
     pushTarget?: GitPushTarget,
-    forceWithLease?: boolean
+    forceWithLease?: boolean,
+    pushLease?: GitPushLease
   ): Promise<{ ok: true }> {
     const target = await this.host.resolveRuntimeGitTarget(worktreeSelector)
     const sync = await this.prepareRemoteSync(target, pushTarget)
     await sync.provider.pushBranch(target.worktree.path, publish === true, sync.pushTarget, {
-      forceWithLease: forceWithLease === true
+      forceWithLease: forceWithLease === true,
+      pushLease
     })
     return { ok: true }
   }

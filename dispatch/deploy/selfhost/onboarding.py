@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bootstrap import check_ports, fetch, origin
-from support import ETC, LANG, LANGS, ROOT, SITE, Problem, read, tr, version, write
+from support import ETC, LANG, LANGS, ROOT, SITE, Problem, installation, link_settings, read, tr, version, write
 from common import deployment, site_spec
 from server import smtp_mail
 
@@ -33,7 +33,7 @@ def validate(values):
             raise ValueError
         domain = values["domain"].strip().lower()
         if (not site_spec.DOMAIN.fullmatch(domain) or len(domain) > 253 or
-                domain == deployment.PRIMARY_HOST or not values["code"].strip()):
+                domain == deployment.PRIMARY_HOST):
             raise ValueError
         sender = site_spec.admin_email(values["mail_from"].strip())
         admin = site_spec.admin_email(values["admin"].strip())
@@ -54,9 +54,10 @@ def validate(values):
         raise Problem("invalid") from None
 
 
-def activate(main, domain, code, *, replace=None):
-    private = SITE / "site.key"
-    record = SITE / "activation.json"
+def activate(main, domain, code, *, replace=None, directory=None):
+    directory = directory or SITE
+    private = directory / "site.key"
+    record = directory / "activation.json"
     if record.exists() and not replace:
         if read(record)["hostname"] != domain or not private.exists():
             raise Problem("activation")
@@ -125,18 +126,34 @@ def configure(values, main, *, storage=None):
         raise Problem("existing")
     cfg = validate(values)
     domain = cfg["domain"]
-    if domain == urlsplit(main).hostname:
+    code = values.get("code", "").strip()
+    if domain == urlsplit(main).hostname or (code and not main):
         raise Problem("invalid")
     check_ports((80, 443, 8790))
     certificate(domain)
     options = storage_options({"kind": "local"} if storage is None else storage)
-    link = activate(main, domain, values["code"].strip())
+    if code or (SITE / "activation.json").exists():
+        link = activate(main, domain, code)
+        settings = link_settings(SITE, main)
+    else:
+        if (SITE / "move-origin.json").exists() or (SITE / "move.json").exists():
+            raise Problem("activation")
+        local = SITE / "local.json"
+        if not local.exists():
+            info = dict(hostname=domain, site="local-" + secrets.token_hex(10), instance=secrets.token_hex(16))
+            if main and main != "https://" + deployment.PRIMARY_HOST:
+                info["main"] = origin(main)
+            write(local, info)
+        settings = dict(STANDALONE=1)
+        link = installation(SITE)
+        if link["hostname"] != domain or link.get("connected"):
+            raise Problem("existing")
     # No shared administrator key, tunnel, vendor login or hosted-site credentials.
     env = dict(SITE_MODE="self", PUBLIC_HOST=domain, HOST="127.0.0.1", PORT="8790",
                SERVER_URL="http://127.0.0.1:8790", DB=SITE / "data/runtime.db",
                PROJECT=("pool-" if (SITE / "move-origin.json").exists() else "self-") + link["site"],
                INITIAL_ADMINS="" if (SITE / "move-origin.json").exists() else cfg["admin"], MAIL_FROM=cfg["mail_from"],
-               SITE_LINK_URL=main, SITE_LINK_KEY=SITE / "site.key", SITE_LINK_FILE=SITE / "activation.json",
+               **settings,
                LOCAL_STORAGE_DIR=SITE / "data/files", SMTP_FILE=SITE / "smtp.json", **options)
     # The customer’s mail settings must survive the data directory swap during migration.
     if cfg["smtp"]:
@@ -191,6 +208,8 @@ def storage_options(storage, test=False):
 def test_step(body, main, lang):
     step = body["step"]
     if step == "code":
+        if not body.get("code", "").strip():
+            return
         out = io.BytesIO()
         fetch(origin(main) + "/v1/site-link/check", out, 1024, {"code": body["code"].strip()})
         if json.loads(out.getvalue()) != {"ok": True}:
@@ -215,7 +234,7 @@ def test_step(body, main, lang):
 
 def wizard(body, main):
     mail = smtp_mail.parse(body["mail"])
-    values = dict(domain=body["hostname"], admin=body["email"], code=body["code"], mail_from=mail.sender,
+    values = dict(domain=body["hostname"], admin=body["email"], code=body.get("code", ""), mail_from=mail.sender,
                   smtp_host=mail.host, smtp_port=str(mail.port), smtp_user=mail.username,
                   smtp_password=mail.password, smtp_encryption=mail.encryption)
     return configure(values, main, storage=body["storage"])
@@ -300,6 +319,6 @@ def start():
 if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1:] == ["renew"]:
-        certificate(read(SITE / "activation.json")["hostname"], renew=True)
+        certificate(installation(SITE)["hostname"], renew=True)
     else:
         start()

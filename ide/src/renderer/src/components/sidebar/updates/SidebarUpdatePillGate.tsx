@@ -1,3 +1,4 @@
+import { RecoverableRenderErrorBoundary } from '@/components/error-boundaries/RecoverableRenderErrorBoundary'
 import { useAppStoreFields } from '@/store/use-app-store-keys'
 import React, { Suspense } from 'react'
 import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
@@ -18,8 +19,14 @@ export const SidebarUpdatePillGate = React.memo(function SidebarUpdatePillGate()
     }) => !!classifyAppKind(status, dismissed, initiated, isPairedWebClientWindow())
   )
   return show ? (
-    <Suspense fallback={null}>
-      <SidebarUpdatePill />
-    </Suspense>
+    <RecoverableRenderErrorBoundary
+      boundaryId="sidebar.update-pill"
+      surface="sidebar"
+      fallback={() => null}
+    >
+      <Suspense fallback={null}>
+        <SidebarUpdatePill />
+      </Suspense>
+    </RecoverableRenderErrorBoundary>
   ) : null
 })

@@ -56,6 +56,11 @@ const ORIENTATION_TRANSFORMS: Record<number, (w: number, h: number) => DOMMatrix
 }
 
 // HEIC needs none of this: libheif already applies the container's rotation and mirroring.
+function releaseCanvas(canvas: OffscreenCanvas): void {
+  canvas.width = 0
+  canvas.height = 0
+}
+
 function upright(stored: OffscreenCanvas, orientation: number): OffscreenCanvas {
   const transform = ORIENTATION_TRANSFORMS[orientation]
   if (!transform) {
@@ -66,8 +71,12 @@ function upright(stored: OffscreenCanvas, orientation: number): OffscreenCanvas 
   const canvas = new OffscreenCanvas(swaps ? height : width, swaps ? width : height)
   const surface = context(canvas)
   surface.setTransform(transform(width, height))
-  surface.drawImage(stored, 0, 0)
-  return canvas
+  try {
+    surface.drawImage(stored, 0, 0)
+    return canvas
+  } finally {
+    releaseCanvas(stored)
+  }
 }
 
 /** The whole image, in sRGB, on a canvas of its own size. */
@@ -83,11 +92,14 @@ async function decode(bytes: ArrayBuffer): Promise<OffscreenCanvas> {
     const { heicTo } = await import('heic-to/csp')
     const bitmap = await heicTo({ blob: new Blob([bytes]), type: 'bitmap' })
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
-    const surface = context(canvas)
-    surface.drawImage(bitmap, 0, 0)
-    bitmap.close()
+    try {
+      context(canvas).drawImage(bitmap, 0, 0)
+    } finally {
+      bitmap.close()
+    }
     // heic-to hands back Display P3 values as if sRGB; relabel them so the canvas converts them.
     if (properties.displayP3) {
+      const surface = context(canvas)
       const raw = surface.getImageData(0, 0, canvas.width, canvas.height)
       surface.putImageData(
         new ImageData(raw.data, canvas.width, canvas.height, { colorSpace: 'display-p3' }),
@@ -132,24 +144,32 @@ async function decode(bytes: ArrayBuffer): Promise<OffscreenCanvas> {
 
 async function convert(bytes: ArrayBuffer): Promise<ArrayBuffer> {
   const image = await decode(bytes)
-  assertPixels(image.width, image.height)
-  const fitted = clipboardImageSizeWithinEdge(image, AGENT_IMAGE_MAX_LONG_EDGE)
-  const jpeg = await encodeClipboardImageWithinLimit(
-    fitted,
-    (size) => {
-      const canvas = new OffscreenCanvas(size.width, size.height)
-      const surface = context(canvas)
-      // JPEG has no alpha: transparent pixels land on white, not black.
-      surface.fillStyle = '#ffffff'
-      surface.fillRect(0, 0, size.width, size.height)
-      surface.imageSmoothingQuality = 'high'
-      surface.drawImage(image, 0, 0, size.width, size.height)
-      return canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })
-    },
-    (blob) => blob.size,
-    AGENT_IMAGE_MAX_BYTES
-  )
-  return jpeg.arrayBuffer()
+  try {
+    assertPixels(image.width, image.height)
+    const fitted = clipboardImageSizeWithinEdge(image, AGENT_IMAGE_MAX_LONG_EDGE)
+    const jpeg = await encodeClipboardImageWithinLimit(
+      fitted,
+      async (size) => {
+        const canvas = new OffscreenCanvas(size.width, size.height)
+        try {
+          const surface = context(canvas)
+          // JPEG has no alpha: transparent pixels land on white, not black.
+          surface.fillStyle = '#ffffff'
+          surface.fillRect(0, 0, size.width, size.height)
+          surface.imageSmoothingQuality = 'high'
+          surface.drawImage(image, 0, 0, size.width, size.height)
+          return await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 })
+        } finally {
+          releaseCanvas(canvas)
+        }
+      },
+      (blob) => blob.size,
+      AGENT_IMAGE_MAX_BYTES
+    )
+    return jpeg.arrayBuffer()
+  } finally {
+    releaseCanvas(image)
+  }
 }
 
 self.onmessage = ({ data }: MessageEvent<ArrayBuffer>): void => {

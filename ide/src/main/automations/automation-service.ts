@@ -83,6 +83,7 @@ export class AutomationService {
           readRun: (automationId, runId) =>
             this.store.listAutomationRuns(automationId).find((entry) => entry.id === runId) ?? null,
           markDispatchResult: (result) => this.markDispatchResult(result),
+          pendingQuitResume: opts.pendingQuitResume,
           isHostQuitting: opts.isHostQuitting
         })
       : null

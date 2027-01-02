@@ -14,7 +14,7 @@ import hashlib
 import json
 import re
 import threading
-from typing import Optional
+from typing import Literal, Optional
 import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -28,19 +28,24 @@ from server.site_identity import Site
 
 # login is the sign-in page the primary chose: 'simple', 'full', or '' for the rule. instance is the site a row belongs to: a
 # name can be opened again after its site was deleted. NULL: written before this version.
-# subtitle, vendor_name, vendor_url, login_simple and show_ide are no longer settings. The columns, and the same fields on the
-# channel, carry what follows from the settings (legacy) for a site or a rollback on the version before.
+# subtitle is read-only legacy copy. Keep its original value on disk and on the existing channel.
+# vendor_name, vendor_url, login_simple and show_ide are no longer settings.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS site_brands(
  site TEXT PRIMARY KEY, name TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', vendor_name TEXT NOT NULL DEFAULT '',
  vendor_url TEXT NOT NULL DEFAULT '', logo TEXT NOT NULL DEFAULT '', login_simple INTEGER NOT NULL DEFAULT 0,
  show_ide INTEGER NOT NULL DEFAULT 0, updated_at TEXT, updated_by TEXT, login TEXT NOT NULL DEFAULT '', instance TEXT,
- api_entry INTEGER NOT NULL DEFAULT 1);
+ api_entry INTEGER NOT NULL DEFAULT 1, device_sales TEXT NOT NULL DEFAULT 'all',
+ mirror_sales TEXT NOT NULL DEFAULT 'all', local_sales TEXT NOT NULL DEFAULT 'off');
 CREATE TABLE IF NOT EXISTS site_brand_audit(
  id INTEGER PRIMARY KEY, site TEXT NOT NULL, actor TEXT, at TEXT NOT NULL, fields TEXT NOT NULL, place TEXT, instance TEXT);
 """
+SYNC_SECONDS = 40  # Allow time for a visible browser to check once more within a minute.
 ADDED = (("site_brands", "login", "TEXT NOT NULL DEFAULT ''"), ("site_brands", "instance", "TEXT"),
          ("site_brands", "api_entry", "INTEGER NOT NULL DEFAULT 1"),
+         ("site_brands", "device_sales", "TEXT NOT NULL DEFAULT 'all'"),
+         ("site_brands", "mirror_sales", "TEXT NOT NULL DEFAULT 'all'"),
+         ("site_brands", "local_sales", "TEXT NOT NULL DEFAULT 'off'"),
          ("site_brand_audit", "place", "TEXT"), ("site_brand_audit", "instance", "TEXT"))
 ITEMS = ("name", "logo", "login")
 OWN_ITEMS = ("name", "logo")   # what a mirror's own admins may change
@@ -53,6 +58,27 @@ HISTORY = 10
 LOGO_PATH = "/admin/img/brand-logo"
 # Keep in sync with static/i18n/runtime.js. Allow adjacent CJK, never part of an identifier or a URL.
 _PRODUCT = re.compile(r"(?<![\w./@-])(?:ROAN(?: (?:IDE|OS))?|Roan(?= 多智能体| Multi-Agent))(?![\w/-])", re.ASCII)
+SUBTITLE = "企业私有 Agent 算力池"
+TAGLINE = ("企业私有 ", "Agent 算力池")  # i18n-skip: the two text nodes in admin.html
+_OLD_SUBTITLES = {  # i18n-skip: exact historical defaults, never translate customer copy
+    "分布式智能体算力池任务调度中心", "企业专属 Agent 算力池调度中心", "多智能体任务调度中心",
+    "Task dispatch for a distributed agent compute pool", "Distributed agents, one compute pool",
+    "Your company’s own agent compute pool", "Multi-agent task dispatch", "Roan Multi-Agent Orchestrator",
+    "Roan 多智能体任务调度中心",
+    "分散型エージェントプールのタスク管理", "企業専用エージェントプール管理センター",
+    "企業専用の Agent エージェントプール管理センター", "ROAN マルチエージェントのタスク管理",
+    "분산 에이전트 컴퓨팅 풀 작업 스케줄러", "기업 전용 에이전트 컴퓨팅 풀 스케줄링 센터",
+    "Roan 멀티 에이전트 작업 스케줄러",
+    "Coordinación de tareas del grupo de cómputo de agentes distribuidos", "Coordinación de tareas para agentes distribuidos",
+    "Coordinación de tareas para agentes de la empresa", "Centro de coordinación de tareas multiagente de Roan",
+}
+
+
+SALES = ("all", "admin", "off")
+
+
+def effective_sales(main, mirror):
+    return max(main, mirror, key=SALES.index)
 
 
 @dataclass(frozen=True)
@@ -61,6 +87,21 @@ class Brand:
     logo: str = ""          # data:image/png;base64,… or data:image/webp;base64,…
     login: str = ""         # the primary's choice: "simple" or "full"
     api_entry: bool = True  # menu only, deliberately outside ITEMS and OWN_ITEMS
+    subtitle: str = ""     # original value, including any old default
+    device_sales: str = "all"
+    mirror_sales: str = "all"
+    local_sales: str = "off"  # Self deployments own this separately, including after migration.
+
+    @property
+    def sales(self) -> str:
+        return self.local_sales if config.self_managed() else effective_sales(self.device_sales, self.mirror_sales)
+
+    @property
+    def custom_subtitle(self) -> str:
+        value = self.subtitle.strip()
+        if not value or value == SUBTITLE or value in _OLD_SUBTITLES:
+            return ""
+        return self.subtitle
 
     @property
     def custom(self) -> bool:
@@ -78,7 +119,7 @@ class Brand:
         return _PRODUCT.sub(lambda m: "IDE" if m[0] == "ROAN IDE" else self.name, copy)
 
     def legacy(self) -> dict:
-        return dict(name=self.name, subtitle="", vendor_name="", vendor_url="", logo=self.logo,
+        return dict(name=self.name, subtitle=self.subtitle, vendor_name="", vendor_url="", logo=self.logo,
                     login_simple=self.simple, show_ide=True)
 
     def logo_file(self) -> tuple[bytes, str]:
@@ -96,8 +137,10 @@ def current() -> Brand:
 
 
 def menu(user: dict) -> dict:
-    """Only admins have this menu. Omission keeps the original behavior."""
-    return {"api_entry": False} if user.get("role") == "admin" and not current().api_entry else {}
+    """Return non-default controls for the current session and the projects poll."""
+    brand = current()
+    result = {"api_entry": False} if user.get("role") == "admin" and not brand.api_entry else {}
+    return result
 
 
 # ---- validation (at the mirror before sending, at the primary when saving, and again on what the primary answers)
@@ -163,26 +206,38 @@ class Changed(CloudError):
 
 # ---- storage, the same at the primary (every mirror) and at a mirror (its own)
 def stored(db, site: str, instance: Optional[str] = None) -> Optional[Brand]:
-    row = db.one("SELECT name,logo,login,api_entry FROM site_brands WHERE site=? AND (instance IS NULL OR instance=COALESCE(?,instance))",
+    row = db.one("SELECT name,logo,login,api_entry,subtitle,device_sales,mirror_sales,local_sales FROM site_brands WHERE site=? AND (instance IS NULL OR instance=COALESCE(?,instance))",
                  site, instance)
     if row:
-        return Brand(row["name"], row["logo"], row["login"], site in ("main", "samplesite") or bool(row["api_entry"]))
+        return Brand(row["name"], row["logo"], row["login"], site in ("main", "samplesite") or bool(row["api_entry"]),
+                     subtitle=row["subtitle"], device_sales=row["device_sales"],
+                     mirror_sales=row["mirror_sales"], local_sales=row["local_sales"])
     return None
+
+
 
 
 def store(db, identity, brand: Brand, actor: str, place: str, at: str, reset: bool = False):
     """One change with its audit line: who, and whether at the "main" site or at the "mirror". Nothing when nothing changed."""
     old = stored(db, identity.name, identity.instance) or DEFAULT
+    # A sync may supply a subtitle for display, but must never migrate a local row or create an audit entry for it.
+    brand = replace(brand, subtitle=old.subtitle)
     if brand == old:
         return
     with db.conn.transaction():
         changed = ["reset"] if reset else [k if getattr(brand, k) else k + ":reset" for k in ITEMS if getattr(brand, k) != getattr(old, k)]
         if brand.api_entry != old.api_entry:
             changed.append("api_entry:on" if brand.api_entry else "api_entry:off")
+        # Record each preference even when the other level already enforces it.
+        for field in ("device_sales", "mirror_sales", "local_sales"):
+            if getattr(brand, field) != getattr(old, field):
+                changed.append("device_sales:" + getattr(brand, field))
         if brand == DEFAULT:
             db.run("DELETE FROM site_brands WHERE site=?", identity.name)
         else:
             row = brand.legacy() | dict(login=brand.login, api_entry=brand.api_entry, site=identity.name,
+                                        device_sales=brand.device_sales, mirror_sales=brand.mirror_sales,
+                                        local_sales=brand.local_sales,
                                         instance=identity.instance, updated_at=at, updated_by=actor)
             db.run(f"INSERT OR REPLACE INTO site_brands({','.join(row)}) VALUES({','.join('?' * len(row))})", *row.values())
         db.run("INSERT INTO site_brand_audit(site,instance,actor,at,fields,place) VALUES(?,?,?,?,?,?)",
@@ -208,14 +263,17 @@ class Control:
                 self.db.run(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         self.load()
 
-    def load(self):
+    def load(self, fallback_subtitle=""):
         """The primary always shows our own name. Everyone else shows what was stored last."""
         global _current
-        _current = DEFAULT if self.cloud.primary or not self.cloud.local else self.read(self.cloud.scope, self.cloud.local.instance) or DEFAULT
+        brand = DEFAULT if self.cloud.primary or not self.cloud.local else self.read(self.cloud.scope, self.cloud.local.instance) or DEFAULT
+        if fallback_subtitle and not brand.custom_subtitle:
+            brand = replace(brand, subtitle=fallback_subtitle)
+        _current = brand
 
     def start(self):
         """Before the first page: a mirror asks the primary, so a new site never shows our name first."""
-        if self.cloud.primary or not self.cloud.local:
+        if config.standalone() or self.cloud.primary or not self.cloud.local:
             return
         if not self.db.one("SELECT 1 FROM meta WHERE key=?", self.app.SHARED_GRACE_KEY) and not self.db.one("SELECT 1 FROM members LIMIT 1"):
             self.db.run("INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)", PENDING, self.cloud.local.instance)
@@ -271,37 +329,55 @@ class Control:
         return self.cloud.local
 
     def answer(self, reply) -> Brand:
-        """The brand in a reply. The version before sends no "more", and seven settings of which only two count."""
+        """The brand in a reply. The version before sends no "more", and seven legacy settings."""
         if (reply["site"], reply["instance"]) != (self.cloud.scope, self.cloud.local.instance):
             raise ValueError("wrong deployment")
         brand, more = reply["brand"], reply.get("more", {})
         name, logo = (brand["name"], brand["logo"]) if brand is not None else ("", more.get("logo", ""))
+        subtitle = (brand or {}).get("subtitle", "")
+        if not isinstance(subtitle, str):
+            subtitle = ""
+        sales, local_sales = more.get("device_sales", "all"), "off"
+        mirror_sales = more.get("mirror_sales", "all")
+        if sales not in SALES or mirror_sales not in SALES:
+            raise ValueError("invalid device_sales")
         if config.self_managed():
-            # Customer-owned images stay in the site's own brand record.
-            logo = (self.read(self.cloud.scope, self.cloud.local.instance) or DEFAULT).logo
+            local = self.read(self.cloud.scope, self.cloud.local.instance) or DEFAULT
+            logo, local_sales, sales, mirror_sales = local.logo, local.local_sales, "all", "all"
         login = _login(more.get("login", ""))
         entry = more.get("api_entry", True)
         if not isinstance(entry, bool):
             raise ValueError("invalid api_entry")
         entry = self.cloud.scope == "samplesite" or entry
+        settings = dict(login=login, api_entry=entry, subtitle=subtitle, device_sales=sales,
+                        mirror_sales=mirror_sales, local_sales=local_sales)
         if (name, logo) == (_current.name, _current.logo):
-            return replace(_current, login=login, api_entry=entry)   # the usual minute: no logo to decode again
-        return Brand(login=login, api_entry=entry, **checked(dict(name=name, logo=logo)))
+            return replace(_current, **settings)
+        return Brand(**settings, **checked(dict(name=name, logo=logo)))
 
     def take(self, brand: Brand, actor: str, place: str, reset: bool = False):
-        self.write(self.cloud.local, brand, actor, place, reset or brand == DEFAULT)
-        self.load()
+        self.write(self.cloud.local, brand, actor, place, reset or (brand == DEFAULT and _current.sales == brand.sales))
+        self.load(brand.custom_subtitle)
         if self.pending:
             self.db.run("DELETE FROM meta WHERE key=?", PENDING)
             self.pending = False
 
     def save_own(self, actor: str, items: Optional[dict], seen: Optional[dict] = None) -> dict:
-        """The primary decides and stores; this site changes once it has answered."""
+        """Local installations save here. Connected sites apply the confirmed brand."""
         identity = self.own()
         items = items if items is None else checked(items)   # no need to ask about these
         seen = {k: v for k, v in (seen or {}).items() if k in (items or {})}
         from server import site_relay
         with self.lock:   # a minute job's older answer must not come after this one
+            if config.standalone():
+                old = self.read(identity.name, identity.instance) or DEFAULT
+                new = replace(old, **(items if items is not None else dict(name="", logo="")))
+                if clash := self.clashes(identity, old, new, seen):
+                    exc = Changed(clash, old)
+                    exc.now = self.view(identity)
+                    raise exc
+                self.take(new, actor, "mirror", reset=items is None)
+                return self.view(identity)
             local_logo = None
             if config.self_managed():
                 if items is None:
@@ -364,7 +440,7 @@ class Control:
 
     def sync(self) -> bool:
         """A mirror's minute job. Any failure keeps the brand it has: a missing name must never be an outage."""
-        if self.cloud.primary or not self.cloud.local:
+        if config.standalone() or self.cloud.primary or not self.cloud.local:
             return False
         from server import site_relay   # it needs the channels' modules, and those need this one for their wording
         try:
@@ -391,6 +467,10 @@ class BrandInput(BaseModel):
     def data(self) -> dict:
         """The items that were sent. An empty one restores the default."""
         return {k: getattr(self, k) or "" for k in ITEMS if k in self.model_fields_set}
+
+
+
+
 
 
 
@@ -451,13 +531,18 @@ def router(app) -> APIRouter:
 
 # ---- pages
 OURS = "ROAN OS"
-_SUBTITLE = "企业专属 Agent 算力池调度中心"
 _WORDMARK = '<b class="wordmark">ROAN OS</b>'
 
 
 def runtime_page(html: str, brand: Optional[Brand] = None) -> str:
     """Pages translated in the browser need their original Chinese keys for every language switch."""
     brand = brand or current()
+    if brand.custom_subtitle and "<title>授权 ROAN IDE" in html:  # i18n-skip
+        # A customer's words must not become translation keys. Keep the authorization action translatable.
+        label = f"{escape(brand.name or OURS)} · {escape(brand.custom_subtitle)}"
+        html = html.replace(f'<div class="brand">{OURS} · {SUBTITLE}</div>', f'<div class="brand" data-i18n-skip>{label}</div>', 1)
+        html = html.replace(f" · {OURS} · {SUBTITLE}</title>", "</title>", 1)
+        html = html.replace(f" · {SUBTITLE}</title>", "</title>", 1)
     if not brand.custom:
         return html
     return html.replace("<head>", f'<head><meta name="ar-brand" content="{escape(brand.name)}">', 1)
@@ -495,12 +580,21 @@ def page(html: str, brand: Optional[Brand] = None) -> str:
         html = re.sub(r'<figure class="lgShot">.*?</figure>', "", html, flags=re.S)
     if brand.custom:
         html = re.sub(r"<title>.*?</title>", lambda _: f"<title>{name}</title>", html, count=1)
+    elif brand.custom_subtitle:
+        html = html.replace(f"<title>{OURS} · {SUBTITLE}</title>",
+                            f"<title data-i18n-skip>{OURS} · {escape(brand.custom_subtitle)}</title>", 1)
     wordmark = f'<b class="wordmark" data-i18n-skip title="{name}">{name}</b>' if brand.custom else _WORDMARK
     html = html.replace(_WORDMARK, image + wordmark)
-    if brand.custom:
-        html = html.replace("企业专属 Agent <wbr>算力池调度中心", _SUBTITLE)   # i18n-skip
+    subtitle = f"<span>{SUBTITLE}</span>"
+    if brand.custom_subtitle:
+        subtitle = f"<span data-i18n-skip>{escape(brand.custom_subtitle)}</span>"
+        html = html.replace(f"<span>{SUBTITLE}</span>", subtitle, 1)
+        headline = " ".join(f"<span>{part.strip()}</span>" for part in TAGLINE)
+        html = html.replace(headline, subtitle, 1)
+    if brand.custom or brand.custom_subtitle:
+        html = html.replace(f'<span>{"<wbr>".join(TAGLINE)}</span>', subtitle, 1)
     if brand.simple:
-        block = f'<div class="lgBrand">{image}<b data-i18n-skip>{name}</b><span>{_SUBTITLE}</span></div>'
+        block = f'<div class="lgBrand">{image}<b data-i18n-skip>{name}</b>{subtitle}</div>'
         html = html.replace('<div class="lgMain">', '<div class="lgMain">' + block, 1)
     return html
 
@@ -528,7 +622,9 @@ def _figures(html: str, names: set) -> str:
     return re.sub(r'<div class="row" style="[^"]*">(?=<div class="side">)', '<div class="row">', html)
 
 
-def documents(body: bytes) -> bytes:
+
+
+def documents(body: bytes, *, manual: bool = True) -> bytes:
     """An index of 文档中心 (the manual, or the API guides) in this site's words."""
     brand = current()
     if not brand.custom:

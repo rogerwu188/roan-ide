@@ -1,4 +1,4 @@
-import { rm } from 'node:fs/promises'
+import { lstat, rm } from 'node:fs/promises'
 import { runCheckpointGit, type CheckpointGitTarget } from './git-checkpoint-env'
 import { assertParentContainedInRoot } from './git-checkpoint-file-identity'
 import { discoverCleanTargetsPreservingLfs } from './git-checkpoint-clean-discovery'
@@ -7,7 +7,11 @@ import {
   isEffectiveGitAttributesPath,
   type LiveGitAttributesTracker
 } from './git-checkpoint-live-attributes'
-import { resolveContainedHostTarget } from './git-checkpoint-path-containment'
+import {
+  assertRewindParents,
+  resolveContainedHostTarget,
+  snapshotDirectoryTree
+} from './git-checkpoint-path-containment'
 import type { RawWorkspaceBackup } from './git-checkpoint-raw-backup'
 
 /** Preflight WSL clean paths and seed live LFS/attribute protections before tracked restore mutates `.gitattributes`. */
@@ -147,6 +151,13 @@ export async function cleanWithoutBackup(input: {
     resolvedTargets.push(resolved)
   }
   for (const resolved of resolvedTargets) {
+    await assertRewindParents(resolved.hostBaseDir, resolved.hostPath)
+    if ((await lstat(resolved.hostPath)).isDirectory()) {
+      const tree = await snapshotDirectoryTree(resolved.hostPath)
+      if (!tree || tree.hasWorktree || tree.hasBareGitRepo) {
+        throw new Error(`Cannot safely clean possible nested Git repository: ${resolved.hostPath}`)
+      }
+    }
     await rm(resolved.hostPath, { recursive: true, force: true })
   }
   return true

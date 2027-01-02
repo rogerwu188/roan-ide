@@ -4,14 +4,14 @@ import type { Plugin } from 'vite'
 const entry = '/src/main/roan/live/live-channel-entry.ts'
 const suffix = '?example-project-channel'
 
-// The desktop also imports the wire codec and worktree helpers. Give their
+// The desktop also imports the wire codec, worktree helpers and undici. Give their
 // child-process copies separate module IDs so Rolldown keeps them in the entry.
 export function liveChannelIsolation(): Plugin {
   return {
     name: 'example-project-channel-isolation',
     enforce: 'pre',
     resolveId: {
-      filter: { id: /^\.\.?\// },
+      filter: { id: /^(?:\.\.?|undici)\// },
       handler(source, importer) {
         if (
           !importer ||

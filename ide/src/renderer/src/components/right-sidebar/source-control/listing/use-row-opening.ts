@@ -28,6 +28,7 @@ export function useSourceControlRowOpening({
   worktreePath,
   visibleSelectionEntries,
   visibleBranchRowKeys,
+  commitId,
   branchSummary
 }: {
   isMac: boolean
@@ -35,6 +36,7 @@ export function useSourceControlRowOpening({
   worktreePath: string | null
   visibleSelectionEntries: FlatEntry[]
   visibleBranchRowKeys: readonly string[]
+  commitId?: string
   branchSummary: GitBranchCompareSummary | null
 }) {
   const scope = useSourceControlScope()
@@ -82,7 +84,9 @@ export function useSourceControlRowOpening({
           activeFile.diffSource,
           activeFile.relativePath,
           activeFile.branchCompare,
-          branchSummary
+          branchSummary,
+          commitId,
+          activeFile.commitCompare?.commitOid
         )
       : null
   })

@@ -126,3 +126,10 @@ def work_repos() -> list:
 def self_managed() -> bool:
     """Only a locally configured customer deployment may select local files and SMTP."""
     return get("AGENT_RUNTIME_SITE_MODE").strip().lower() == "self"
+
+
+def standalone() -> bool:
+    """Only the installer opts in. Missing credentials never unlock a registered site."""
+    return (self_managed() and get("AGENT_RUNTIME_STANDALONE") == "1"
+            and not get("AGENT_RUNTIME_SITE_LINK_FILE") and not get("AGENT_RUNTIME_SITE_LINK_KEY")
+            and not get("AGENT_RUNTIME_PROJECT").startswith("pool-"))

@@ -32,7 +32,7 @@ def live(monkeypatch, empty_db):
     from server import app as s
     from server import openai_entry as oe
     monkeypatch.setattr(s, "db", s.DB(str(empty_db)), raising=False)
-    for store in (oe.stations, oe.jobs, oe.key_load, oe.cooldown):
+    for store in (oe.stations, oe.jobs, oe.key_load, oe.cooldown, oe.waiting_sessions):
         store.clear()
     srv = uvicorn.Server(uvicorn.Config(s.app, host="127.0.0.1", port=0, lifespan="off", log_level="error"))
     monkeypatch.setattr(s, "http_server", srv)          # shutting_down(): open polls end with the server
@@ -64,7 +64,8 @@ def live(monkeypatch, empty_db):
 class StandIn:
     """Polls the lane like worker/openai_entry.py and answers with `script` (a list of report bodies / pauses)."""
 
-    def __init__(self, c, host, adapters=("codex", "claude_code"), models=None, script=None, slots=2):
+    def __init__(self, c, host, adapters=("codex", "claude_code"), models=None, script=None, slots=2, **can):
+        self.can = can              # tools=True, images=True: what this version says it can do
         self.c, self.stop, self.got, self.cancelled = c, False, [], []
         self.adapters = {a: (models or {}).get(a) for a in adapters}
         self.script = script or [{"text": "Hel"}, {"text": "lo"}, {"done": True, "usage": {"input": 7, "output": 2}}]
@@ -88,7 +89,7 @@ class StandIn:
         checked = False
         while not self.stop:
             try:
-                r = self.post("/w/openai/lease", checked=checked, adapters=self.adapters)
+                r = self.post("/w/openai/lease", checked=checked, adapters=self.adapters, **self.can)
             except (httpx.HTTPError, RuntimeError, ValueError):
                 return
             checked = r.get("enabled", False)
@@ -273,7 +274,7 @@ def test_closed_without_an_entry_key_and_keys_do_not_mix(live):
     assert c.get("/openai/v1/models", headers=auth).status_code == 200
     # an entry key opens nothing else
     for method, path in (("GET", "/v1/tasks"), ("GET", "/v1/models"), ("POST", "/v1/tasks"), ("GET", "/v1/admin/openai-entry"),
-                         ("POST", "/openai/v1/responses"), ("POST", "/v1/openai/chat/completions")):
+                         ("GET", "/openai/v1/responses/x"), ("POST", "/v1/openai/chat/completions")):
         assert c.request(method, path, headers=auth, json={"prompt": "x", "input": "x"}).status_code == 401, path
     assert k["key"] not in json.dumps([dict(r) for r in s.db.all("SELECT * FROM openai_entry_keys")])
     assert "key" not in c.get("/v1/admin/openai-entry", headers=ADMIN).json()["keys"][0]
@@ -408,18 +409,18 @@ def test_failure_after_the_first_piece_ends_without_done(live):
 
 
 @pytest.mark.parametrize("extra, wanted, word", [
-    ({"tools": [{"type": "function"}]}, "unsupported_parameter", "tools"),
-    ({"functions": [{}]}, "unsupported_parameter", "functions"),
-    ({"tool_choice": "auto"}, "unsupported_parameter", "tool_choice"),
+    ({"tools": [{"type": "function"}]}, "invalid_request_error", "tools"),
+    ({"functions": [{}]}, "invalid_request_error", "tools"),
+    ({"tool_choice": "required"}, "unsupported_parameter", "tool_choice"),
+    ({"tools": [{"type": "web_search"}], "tool_choice": {"type": "web_search"}}, "unsupported_parameter", "web_search"),
     ({"n": 2}, "unsupported_parameter", "n must"),
-    ({"logprobs": True}, "unsupported_parameter", "logprobs"),
-    ({"top_logprobs": 2}, "unsupported_parameter", "top_logprobs"),
-    ({"modalities": ["text", "audio"]}, "unsupported_parameter", "modalities"),
+    ({"modalities": ["audio"]}, "unsupported_parameter", "modalities"),
     ({"messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "x"}}]}]},
      "unsupported_parameter", "image_url"),
     ({"messages": [{"role": "user", "content": [{"type": "input_audio", "input_audio": {}}]}]},
      "unsupported_parameter", "input_audio"),
-    ({"messages": [{"role": "tool", "content": "x"}]}, "invalid_request_error", "messages[0].role"),
+    ({"messages": [{"role": "critic", "content": "x"}]}, "invalid_request_error", "messages[0].role"),
+    ({"messages": [{"role": "tool", "tool_call_id": "c9", "content": "x"}]}, "invalid_request_error", "c9"),
     ({"messages": []}, "invalid_request_error", "messages"),
     ({"messages": [{"role": "system", "content": "x"}]}, "invalid_request_error", "user message"),
     ({"stream": "yes"}, "invalid_request_error", "stream"),

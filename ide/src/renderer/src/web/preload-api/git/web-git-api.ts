@@ -166,8 +166,8 @@ export function createGitApi(): NonNullable<Partial<PreloadApi>['git']> {
         60_000
       )
     },
-    push: ({ worktreePath, publish, forceWithLease, pushTarget }) =>
-      callGitWriteRpc('git.push', worktreePath, { publish, forceWithLease, pushTarget }),
+    push: ({ worktreePath, publish, forceWithLease, pushTarget, pushLease }) =>
+      callGitWriteRpc('git.push', worktreePath, { publish, forceWithLease, pushTarget, pushLease }),
     pull: ({ worktreePath, pushTarget, afterFetch }) =>
       callGitWriteRpc('git.pull', worktreePath, { pushTarget, afterFetch }),
     fastForward: ({ worktreePath, pushTarget }) =>

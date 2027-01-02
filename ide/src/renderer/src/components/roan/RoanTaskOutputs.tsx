@@ -1,10 +1,17 @@
 import { useState } from 'react'
+import { usePendingDownloads, downloadChanged } from './use-pending-downloads'
+import { parseRoanTimestamp } from '../../../../shared/roan/utc-time'
 import { useTranslate, useIntlLocale } from '@/i18n/use-translate'
 import { Button } from '@/components/ui/button'
-import type { RoanTaskDetail, RoanTaskOutput, RoanOutputsNote } from '../../../../shared/roan/types'
+import type {
+  RoanPendingDownload,
+  RoanTaskDetail,
+  RoanTaskOutput,
+  RoanOutputsNote
+} from '../../../../shared/roan/types'
 import { authorized } from './roan-chat-scope'
 import type { Scope } from './project-chat'
-import { useExpired } from './run-clock'
+import { useExpired, useRunClock } from './run-clock'
 import { uiNumberFormat } from '@/i18n/ui-intl-formatters'
 import { formatBytes } from '../../../../shared/text/format-bytes'
 import { outputGroups } from '../../../../shared/roan/task-outputs'
@@ -13,7 +20,21 @@ import { RoanOutputImage } from './RoanOutputImage'
 import { uploadPercent } from './task-progress'
 import { AlertTriangle, CheckCircle2, Download, FileText, FolderOpen } from 'lucide-react'
 
+type SaveState = {
+  saving?: boolean
+  saved?: boolean
+  failed?: boolean
+  token?: string
+  errorCode?: string
+}
+
 function Output({
+  batch,
+  state,
+  save,
+  cancel,
+  record,
+  reset,
   scope,
   taskId,
   file,
@@ -23,45 +44,31 @@ function Output({
   taskId: string
   file: RoanTaskOutput
   percent?: string
+  batch: boolean
+  state: SaveState
+  save: () => Promise<void>
+  cancel: () => Promise<void>
+  record?: RoanPendingDownload
+  reset: () => void
 }) {
   const t = useTranslate()
   const api = window.api.roan
-  const [token, setToken] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const [saved, setSaved] = useState(false)
+  const { token = '', saving, failed, saved } = state
   const expired = useExpired(file.expires_at) || ['expired', 'deleted'].includes(file.status ?? '')
+  const stale =
+    state.errorCode === 'DOWNLOAD_CHANGED' || downloadChanged(file, record) || (record && expired)
   const uploading =
     ['uploading', 'pending', 'processing'].includes(file.status ?? '') && !file.storage_error
   const ready = !expired && file.status === 'ready' && !file.storage_error && !!file.id
   const name = (typeof file.name === 'string' && file.name) || t('roan.artifacts', 'Artifacts')
   const icon = <FileText className="size-4 shrink-0 text-muted-foreground" />
-  async function save() {
-    if (!authorized(scope, true) || !api.saveChatOutput || !file.id || !ready || saving) {
-      return
-    }
-    setSaving(true)
-    setFailed(false)
-    try {
-      const res = await api.saveChatOutput({ ...scope, taskId, id: file.id })
-      setSaved(res.ok)
-      setToken(res.revealToken ?? '')
-      setFailed(!res.ok && res.errorCode !== 'CANCELLED')
-    } catch {
-      setFailed(true)
-    } finally {
-      setSaving(false)
-    }
-  }
   async function reveal() {
     if (!authorized(scope, true) || !api.revealChatOutput) {
       return
     }
     const ok = await api.revealChatOutput(token).catch(() => false)
     if (!ok) {
-      setToken('')
-      setSaved(false)
-      setFailed(true)
+      reset()
     }
   }
   return (
@@ -121,16 +128,36 @@ function Output({
         <Button
           size="xs"
           variant="outline"
-          disabled={saving || !authorized(scope, true)}
+          disabled={batch || saving || !authorized(scope, true)}
           onClick={() => void save()}
         >
           <Download className="size-3.5" />
-          {saving ? t('roan.runDownloadBusy', 'Downloading…') : t('roan.download', 'Download')}
+          {saving
+            ? t('roan.runDownloadBusy', 'Downloading…')
+            : stale
+              ? t('roan.downloadAgain', 'Download again')
+              : record
+                ? t('roan.resumeDownload', 'Resume download')
+                : t('roan.download', 'Download')}
         </Button>
       )}
-      {failed && (
+      {!saved && (record || saving) && api.cancelChatDownload && (
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={!authorized(scope, true)}
+          onClick={() => void cancel()}
+        >
+          {t('roan.cancelDownload', 'Cancel download')}
+        </Button>
+      )}
+      {!saved && !saving && (failed || stale) && (
         <span role="status" className="w-full text-destructive">
-          {t('roan.runDownloadFailed', 'Download failed. Try again.')}
+          {stale
+            ? t('roan.downloadChanged', 'The file changed or expired. Download it again.')
+            : state.errorCode === 'DISK_FULL'
+              ? t('roan.downloadDiskFull', 'Free up disk space and try again.')
+              : t('roan.runDownloadFailed', 'Download failed. Try again.')}
         </span>
       )}
     </li>
@@ -177,6 +204,7 @@ function OutputNote({ note }: { note: RoanOutputsNote }) {
 }
 
 function FileList({
+  downloads,
   scope,
   taskId,
   files,
@@ -185,20 +213,114 @@ function FileList({
 }: {
   scope: Scope
   taskId: string
+  downloads: ReturnType<typeof usePendingDownloads>
   files: RoanTaskOutput[]
   upload?: RoanTaskDetail['finishing']
   title?: string
 }) {
+  const t = useTranslate()
+  const [states, setStates] = useState<Record<string, SaveState>>({})
+  const [batch, setBatch] = useState(false)
+  function update(id: string, state: SaveState) {
+    setStates((current) => ({ ...current, [id]: state }))
+  }
+  const recordFor = (file: RoanTaskOutput) => downloads.rows.find((row) => row.id === file.id)
+  async function cancel(id: string) {
+    if (!authorized(scope, true)) {
+      return
+    }
+    try {
+      await window.api.roan.cancelChatDownload?.({ ...scope, taskId, id })
+      if (!states[id]?.saving) {
+        update(id, {})
+        downloads.refresh()
+      }
+    } catch {
+      update(id, { failed: true })
+    }
+  }
+  async function save(file: RoanTaskOutput) {
+    const { id } = file
+    const api = window.api.roan
+    if (
+      !id ||
+      !api.saveChatOutput ||
+      !authorized(scope, true) ||
+      states[id]?.saving ||
+      states[id]?.saved
+    ) {
+      return
+    }
+    update(id, { saving: true })
+    try {
+      if (downloadChanged(file, recordFor(file))) {
+        await api.cancelChatDownload?.({ ...scope, taskId, id })
+      }
+      const res = await api.saveChatOutput({ ...scope, taskId, id })
+      update(id, {
+        saved: res.ok,
+        token: res.revealToken,
+        errorCode: res.errorCode,
+        failed: !res.ok && res.errorCode !== 'CANCELLED'
+      })
+    } catch {
+      update(id, { failed: true })
+    } finally {
+      downloads.refresh()
+    }
+  }
+  const now = useRunClock(files.length > 1 && files.some((file) => !!file.expires_at))
+  const available = files.filter(
+    (file) =>
+      file.id &&
+      file.status === 'ready' &&
+      !file.storage_error &&
+      !(parseRoanTimestamp(file.expires_at) <= now)
+  )
+  const pending = available.filter((file) => !states[file.id!]?.saved)
+  async function saveAll() {
+    setBatch(true)
+    try {
+      for (let i = 0; i < pending.length; i += 8) {
+        if (!authorized(scope, true)) {
+          break
+        }
+        await Promise.all(pending.slice(i, i + 8).map(save))
+      }
+    } finally {
+      setBatch(false)
+    }
+  }
   if (!files.length) {
     return null
   }
   return (
     <>
-      {title && (
-        <h3 className="font-medium">
-          {title} · {uiNumberFormat().format(files.length)}
-        </h3>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {title && (
+          <h3 className="font-medium">
+            {title} · {uiNumberFormat().format(files.length)}
+          </h3>
+        )}
+        {available.length > 1 && pending.length > 0 && window.api.roan.saveChatOutput && (
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={
+              batch || Object.values(states).some((s) => s.saving) || !authorized(scope, true)
+            }
+            onClick={() => void saveAll()}
+          >
+            <Download className="size-3.5" />
+            {batch
+              ? t('roan.transferBatch', 'Downloaded {{done}} of {{count}}', {
+                  done: available.length - pending.length,
+                  count: available.length
+                })
+              : t('roan.transferAll', 'Download all')}
+          </Button>
+        )}
+      </div>
       <ul className="divide-y divide-border/60">
         {files.map((file, i) => (
           <Output
@@ -206,6 +328,12 @@ function FileList({
             scope={scope}
             taskId={taskId}
             file={file}
+            state={states[file.id ?? ''] ?? {}}
+            reset={() => update(file.id!, { failed: true })}
+            save={() => save(file)}
+            cancel={() => cancel(file.id!)}
+            record={recordFor(file)}
+            batch={batch}
             percent={upload?.file && upload.file === file.name ? uploadPercent(upload) : undefined}
           />
         ))}
@@ -216,7 +344,16 @@ function FileList({
 
 export function RoanTaskOutputs({ task, scope }: { task: RoanTaskDetail; scope: Scope }) {
   const t = useTranslate()
+  const downloads = usePendingDownloads(scope, task.id)
   const { files, previous } = outputGroups(task)
+  for (const record of downloads.rows) {
+    if (
+      !files.some((file) => file.id === record.id) &&
+      !previous.some((group) => group.files.some((file) => file.id === record.id))
+    ) {
+      files.push({ ...record, status: 'expired' })
+    }
+  }
   const recovered = Boolean(task.recovery_message)
   if (!files.length && !previous.length && !recovered && !task.outputs_note) {
     return null
@@ -240,8 +377,10 @@ export function RoanTaskOutputs({ task, scope }: { task: RoanTaskDetail; scope: 
             </details>
           )}
           <FileList
+            key={JSON.stringify([scope.expectedOwner, scope.project, task.id])}
             scope={scope}
             taskId={task.id}
+            downloads={downloads}
             files={earlierFiles}
             title={t('roan.runPreviousFiles', 'Files from the previous run')}
           />
@@ -249,8 +388,10 @@ export function RoanTaskOutputs({ task, scope }: { task: RoanTaskDetail; scope: 
       ))}
       {task.outputs_note && <OutputNote note={task.outputs_note} />}
       <FileList
+        key={JSON.stringify([scope.expectedOwner, scope.project, task.id])}
         scope={scope}
         taskId={task.id}
+        downloads={downloads}
         files={files}
         upload={task.finishing?.stage === 'upload' ? task.finishing : undefined}
         title={recovered && !previous.length ? undefined : t('roan.artifacts', 'Artifacts')}

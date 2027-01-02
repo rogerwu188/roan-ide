@@ -5,7 +5,7 @@ to make coverage repeatable: every detected user-facing string is either moved
 behind the localization layer or explicitly excluded with a reason.
 
 The accepted translation-source architecture and staged migration are recorded
-in [`i18n-translation-source.md`](./i18n-translation-source.md).
+in [`i18n-translation-source.md`](i18n-translation-source.md).
 
 ## Coverage Contract
 

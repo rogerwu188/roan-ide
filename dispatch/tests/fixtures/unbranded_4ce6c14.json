@@ -1,34 +1,35 @@
 {
  "main": {
   "page": {
-   "title": "ROAN OS · 分布式智能体算力池任务调度中心",
+   "title": "ROAN OS · 企业私有 Agent 算力池",
    "brands": [
-    "<div class=\"brand brandIn\"><b class=\"wordmark\">ROAN OS</b><span>分布式智能体<wbr>算力池任务调度中心</span></div>",
+    "<div class=\"brand brandIn\"><b class=\"wordmark\">ROAN OS</b><span>企业私有 <wbr>Agent 算力池</span></div>",
     "<div class=\"brand brandOut\"><b class=\"wordmark\">ROAN OS</b></div>"
    ],
    "top": [
     "ROAN OS",
-    "分布式智能体",
-    "算力池任务调度中心",
+    "企业私有",
+    "Agent 算力池",
     "ROAN OS",
     "aria-label=页面导航",
     "href=/admin#docs",
     "文档",
     "href=/try?from=home",
     "免费试用",
-    "title=修改显示名称",
     "aria-label=语言",
     "title=语言",
     "退出",
     "aria-label=菜单",
+    "href=#i-menu",
     "aria-label=菜单",
     "aria-label=关闭",
+    "href=#i-close",
     "aria-label=菜单",
     "登录"
    ],
    "login": [
-    "搭建你自己的",
-    "Agent 算力中心",
+    "企业私有",
+    "Agent 算力池",
     "派任务，拿回代码和测试结果。",
     "额度用完、机器掉线，自动换一台接着做。",
     "href=/try?from=login-hero",
@@ -56,6 +57,8 @@
     "aria-label=1. 获取终端",
     "1",
     "获取终端",
+    "href=/try?from=home-own",
+    "也可以接入自己的电脑，免费试用",
     "租云主机或物理机，也可以自建。",
     "href=https://agents.roan.example.com/?plan=cloud",
     "云主机 · 虚拟机",
@@ -65,8 +68,6 @@
     "$99 / 月",
     "href=https://agents.roan.example.com/?plan=center",
     "自建（100 台起）",
-    "href=/try?from=home-own",
-    "也可以接入自己的电脑，免费试用",
     "aria-label=2. 接入 AI 工具",
     "2",
     "接入 AI 工具",
@@ -74,8 +75,8 @@
     "登录后接入",
     "打开 ROAN IDE",
     "下载 ROAN IDE",
-    "href=https://github.com/rogerwu188/roan-ide",
-    "ROAN IDE 源码 · MIT · 源自 Orca",
+    "href=https://github.com/rogerwu188/roan-os",
+    "GitHub 开源 · MIT · 源自 Orca",
     "未检测到 ROAN IDE，请先安装。",
     "aria-label=3. 远程管理",
     "3",
@@ -85,62 +86,63 @@
     "下载 RustDesk",
     "href=https://github.com/rustdesk/rustdesk",
     "GitHub 源代码",
-    "href=https://github.com/rogerwu188/roan-ide",
-    "调度中心源码公开 · 商用需授权",
+    "href=https://github.com/rogerwu188/roan-os",
+    "ROAN OS 按 AGPL-3.0 开源，另有商业授权。",
     "href=https://vendor.example.com/zh-CN",
     "worker",
-    "© 2026 3 Body Labs",
+    "© 2027 3 Body Labs",
     "版本号待分配"
    ]
   },
   "mails": {
    "sender": "no-reply@roan.example.com",
    "code": [
-    "123456 是登录验证码 · Roan 多智能体任务调度中心",
-    "Roan 多智能体任务调度中心 登录验证码：123456\n\n10 分钟内有效，仅可使用一次。\n如非本人操作，请忽略此邮件。\n\n3 Body Labs · agents.roan.example.com",
-    "<!DOCTYPE html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light\"><meta name=\"supported-color-schemes\" content=\"light\"><title>登录验证码</title></head>\n<body style=\"margin:0;padding:0;background:#f4f5f7;-webkit-text-size-adjust:100%\">\n<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;color:transparent\">验证码 123456，10 分钟内有效</div>\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background:#f4f5f7\">\n<tr><td align=\"center\" style=\"padding:40px 16px\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:560px;table-layout:fixed;overflow-wrap:anywhere;word-wrap:break-word\">\n<tr><td style=\"padding:0 4px 20px;font:600 15px/1 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827;letter-spacing:.06em\">ROAN\n<span style=\"font-weight:400;color:#6b7280;letter-spacing:0\">&nbsp;·&nbsp;Multi-Agent Orchestrator</span></td></tr>\n<tr><td style=\"background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:40px 40px 32px\">\n<h1 style=\"margin:0 0 20px;font:600 22px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827\">登录验证码</h1>\n<p style=\"margin:0 0 16px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#374151\">请在登录页输入以下验证码：</p><p style=\"margin:8px 0 24px;font:600 34px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;letter-spacing:10px;color:#111827\">123456</p><p style=\"margin:0 0 16px;font:14px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">验证码 10 分钟内有效，仅可使用一次。</p>\n</td></tr>\n<tr><td style=\"padding:24px 4px 0;font:12px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">如非本人操作，请忽略此邮件。<br>\n3 Body Labs · <a href=\"https://agents.roan.example.com\" style=\"color:#6b7280;text-decoration:underline\">agents.roan.example.com</a> · 此邮件由系统发送，请勿直接回复。</td></tr>\n</table></td></tr></table></body></html>"
+    "123456 是登录验证码 · 企业私有 Agent 算力池",
+    "企业私有 Agent 算力池 登录验证码：123456\n\n10 分钟内有效，仅可使用一次。\n如非本人操作，请忽略此邮件。\n\n3 Body Labs · agents.roan.example.com",
+    "<!DOCTYPE html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light\"><meta name=\"supported-color-schemes\" content=\"light\"><title>登录验证码</title></head>\n<body style=\"margin:0;padding:0;background:#f4f5f7;-webkit-text-size-adjust:100%\">\n<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;color:transparent\">验证码 123456，10 分钟内有效</div>\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background:#f4f5f7\">\n<tr><td align=\"center\" style=\"padding:40px 16px\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:560px;table-layout:fixed;overflow-wrap:anywhere;word-wrap:break-word\">\n<tr><td style=\"padding:0 4px 20px;font:600 15px/1 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827;letter-spacing:.06em\">ROAN OS\n<span style=\"font-weight:400;color:#6b7280;letter-spacing:0\">&nbsp;·&nbsp;企业私有 Agent 算力池</span></td></tr>\n<tr><td style=\"background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:40px 40px 32px\">\n<h1 style=\"margin:0 0 20px;font:600 22px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827\">登录验证码</h1>\n<p style=\"margin:0 0 16px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#374151\">请在登录页输入以下验证码：</p><p style=\"margin:8px 0 24px;font:600 34px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;letter-spacing:10px;color:#111827\">123456</p><p style=\"margin:0 0 16px;font:14px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">验证码 10 分钟内有效，仅可使用一次。</p>\n</td></tr>\n<tr><td style=\"padding:24px 4px 0;font:12px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">如非本人操作，请忽略此邮件。<br>\n3 Body Labs · <a href=\"https://agents.roan.example.com\" style=\"color:#6b7280;text-decoration:underline\">agents.roan.example.com</a> · 此邮件由系统发送，请勿直接回复。</td></tr>\n</table></td></tr></table></body></html>"
    ],
    "trial": [
-    "扫码试用邮箱验证 · Roan 多智能体任务调度中心",
+    "扫码试用邮箱验证 · 企业私有 Agent 算力池",
     "正在为 agents.roan.example.com 验证试用或登录申请。\n\n验证码：123456\n\n验证码 10 分钟内有效，仅可使用一次。请勿转发。\n如非本人操作，请忽略此邮件。",
-    "<!DOCTYPE html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light\"><meta name=\"supported-color-schemes\" content=\"light\"><title>扫码试用邮箱验证</title></head>\n<body style=\"margin:0;padding:0;background:#f4f5f7;-webkit-text-size-adjust:100%\">\n<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;color:transparent\">扫码试用邮箱验证</div>\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background:#f4f5f7\">\n<tr><td align=\"center\" style=\"padding:40px 16px\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:560px;table-layout:fixed;overflow-wrap:anywhere;word-wrap:break-word\">\n<tr><td style=\"padding:0 4px 20px;font:600 15px/1 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827;letter-spacing:.06em\">ROAN\n<span style=\"font-weight:400;color:#6b7280;letter-spacing:0\">&nbsp;·&nbsp;Multi-Agent Orchestrator</span></td></tr>\n<tr><td style=\"background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:40px 40px 32px\">\n<h1 style=\"margin:0 0 20px;font:600 22px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827\">扫码试用邮箱验证</h1>\n<p style=\"margin:0 0 16px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#374151\">正在为 agents.roan.example.com 验证试用或登录申请。</p><p style=\"font:600 34px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;letter-spacing:10px;color:#111827\">123456</p><p style=\"margin:0 0 16px;font:14px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">验证码 10 分钟内有效，仅可使用一次。请勿转发。</p>\n</td></tr>\n<tr><td style=\"padding:24px 4px 0;font:12px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">如非本人操作，请忽略此邮件。<br>\n3 Body Labs · <a href=\"https://agents.roan.example.com\" style=\"color:#6b7280;text-decoration:underline\">agents.roan.example.com</a> · 此邮件由系统发送，请勿直接回复。</td></tr>\n</table></td></tr></table></body></html>"
+    "<!DOCTYPE html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light\"><meta name=\"supported-color-schemes\" content=\"light\"><title>扫码试用邮箱验证</title></head>\n<body style=\"margin:0;padding:0;background:#f4f5f7;-webkit-text-size-adjust:100%\">\n<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;color:transparent\">扫码试用邮箱验证</div>\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background:#f4f5f7\">\n<tr><td align=\"center\" style=\"padding:40px 16px\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:560px;table-layout:fixed;overflow-wrap:anywhere;word-wrap:break-word\">\n<tr><td style=\"padding:0 4px 20px;font:600 15px/1 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827;letter-spacing:.06em\">ROAN OS\n<span style=\"font-weight:400;color:#6b7280;letter-spacing:0\">&nbsp;·&nbsp;企业私有 Agent 算力池</span></td></tr>\n<tr><td style=\"background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:40px 40px 32px\">\n<h1 style=\"margin:0 0 20px;font:600 22px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827\">扫码试用邮箱验证</h1>\n<p style=\"margin:0 0 16px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#374151\">正在为 agents.roan.example.com 验证试用或登录申请。</p><p style=\"font:600 34px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;letter-spacing:10px;color:#111827\">123456</p><p style=\"margin:0 0 16px;font:14px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">验证码 10 分钟内有效，仅可使用一次。请勿转发。</p>\n</td></tr>\n<tr><td style=\"padding:24px 4px 0;font:12px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">如非本人操作，请忽略此邮件。<br>\n3 Body Labs · <a href=\"https://agents.roan.example.com\" style=\"color:#6b7280;text-decoration:underline\">agents.roan.example.com</a> · 此邮件由系统发送，请勿直接回复。</td></tr>\n</table></td></tr></table></body></html>"
    ],
    "invite": [
-    "张三 邀请你加入 Roan 多智能体任务调度中心",
-    "张三（zhang@example.invalid） 已将你添加为 Roan 多智能体任务调度中心 的开发。\n\n打开 https://agents.roan.example.com/admin，输入本邮箱地址，使用收到的 6 位验证码登录。\n登录后可在「接入工具」下载 ROAN IDE。\n\n如不认识邀请人，请忽略此邮件。\n\n3 Body Labs · agents.roan.example.com",
-    "<!DOCTYPE html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light\"><meta name=\"supported-color-schemes\" content=\"light\"><title>已加入团队</title></head>\n<body style=\"margin:0;padding:0;background:#f4f5f7;-webkit-text-size-adjust:100%\">\n<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;color:transparent\">张三 已将你添加为开发</div>\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background:#f4f5f7\">\n<tr><td align=\"center\" style=\"padding:40px 16px\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:560px;table-layout:fixed;overflow-wrap:anywhere;word-wrap:break-word\">\n<tr><td style=\"padding:0 4px 20px;font:600 15px/1 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827;letter-spacing:.06em\">ROAN\n<span style=\"font-weight:400;color:#6b7280;letter-spacing:0\">&nbsp;·&nbsp;Multi-Agent Orchestrator</span></td></tr>\n<tr><td style=\"background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:40px 40px 32px\">\n<h1 style=\"margin:0 0 20px;font:600 22px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827\">已加入团队</h1>\n<p style=\"margin:0 0 16px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#374151\"><strong style=\"color:#111827\">张三（zhang@example.invalid）</strong> 已将你添加为 Roan 多智能体任务调度中心 的开发。</p><p style=\"margin:0 0 16px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#374151\">登录时输入本邮箱地址，获取 6 位验证码。</p><p style=\"margin:0 0 16px;font:14px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">登录后可在「接入工具」下载 ROAN IDE。</p><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:28px 0\"><tr><td style=\"border-radius:8px;background:#111827\"><a href=\"https://agents.roan.example.com/admin\" target=\"_blank\" style=\"display:inline-block;padding:13px 28px;font:600 15px/1.3 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#ffffff;text-decoration:none;border-radius:8px\">前往登录</a></td></tr></table><div style=\"margin:24px 0 0;padding-top:20px;border-top:1px solid #e5e7eb\"><p style=\"margin:0 0 6px;font:13px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">若按钮不可用，请将以下链接复制到浏览器：</p><p style=\"margin:0;font:13px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;word-break:break-all\"><a href=\"https://agents.roan.example.com/admin\" style=\"color:#374151;text-decoration:underline\">https://agents.roan.example.com/admin</a></p></div>\n</td></tr>\n<tr><td style=\"padding:24px 4px 0;font:12px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">如不认识邀请人，请忽略此邮件。<br>\n3 Body Labs · <a href=\"https://agents.roan.example.com\" style=\"color:#6b7280;text-decoration:underline\">agents.roan.example.com</a> · 此邮件由系统发送，请勿直接回复。</td></tr>\n</table></td></tr></table></body></html>"
+    "张三 邀请你加入 企业私有 Agent 算力池",
+    "张三（zhang@example.invalid） 已将你添加为 企业私有 Agent 算力池 的开发。\n\n打开 https://agents.roan.example.com/admin，输入本邮箱地址，使用收到的 6 位验证码登录。\n登录后可在「接入工具」下载 ROAN IDE。\n\n如不认识邀请人，请忽略此邮件。\n\n3 Body Labs · agents.roan.example.com",
+    "<!DOCTYPE html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light\"><meta name=\"supported-color-schemes\" content=\"light\"><title>已加入团队</title></head>\n<body style=\"margin:0;padding:0;background:#f4f5f7;-webkit-text-size-adjust:100%\">\n<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;color:transparent\">张三 已将你添加为开发</div>\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background:#f4f5f7\">\n<tr><td align=\"center\" style=\"padding:40px 16px\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:560px;table-layout:fixed;overflow-wrap:anywhere;word-wrap:break-word\">\n<tr><td style=\"padding:0 4px 20px;font:600 15px/1 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827;letter-spacing:.06em\">ROAN OS\n<span style=\"font-weight:400;color:#6b7280;letter-spacing:0\">&nbsp;·&nbsp;企业私有 Agent 算力池</span></td></tr>\n<tr><td style=\"background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:40px 40px 32px\">\n<h1 style=\"margin:0 0 20px;font:600 22px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827\">已加入团队</h1>\n<p style=\"margin:0 0 16px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#374151\"><strong style=\"color:#111827\">张三（zhang@example.invalid）</strong> 已将你添加为 企业私有 Agent 算力池 的开发。</p><p style=\"margin:0 0 16px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#374151\">登录时输入本邮箱地址，获取 6 位验证码。</p><p style=\"margin:0 0 16px;font:14px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">登录后可在「接入工具」下载 ROAN IDE。</p><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:28px 0\"><tr><td style=\"border-radius:8px;background:#111827\"><a href=\"https://agents.roan.example.com/admin\" target=\"_blank\" style=\"display:inline-block;padding:13px 28px;font:600 15px/1.3 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#ffffff;text-decoration:none;border-radius:8px\">前往登录</a></td></tr></table><div style=\"margin:24px 0 0;padding-top:20px;border-top:1px solid #e5e7eb\"><p style=\"margin:0 0 6px;font:13px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">若按钮不可用，请将以下链接复制到浏览器：</p><p style=\"margin:0;font:13px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;word-break:break-all\"><a href=\"https://agents.roan.example.com/admin\" style=\"color:#374151;text-decoration:underline\">https://agents.roan.example.com/admin</a></p></div>\n</td></tr>\n<tr><td style=\"padding:24px 4px 0;font:12px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">如不认识邀请人，请忽略此邮件。<br>\n3 Body Labs · <a href=\"https://agents.roan.example.com\" style=\"color:#6b7280;text-decoration:underline\">agents.roan.example.com</a> · 此邮件由系统发送，请勿直接回复。</td></tr>\n</table></td></tr></table></body></html>"
    ],
    "invitation": [
-    "张三 邀请你加入 Roan 多智能体任务调度中心",
-    "张三 邀请你加入 Roan 多智能体任务调度中心。接受邀请后，可使用本邮箱登录、创建项目，并在已接入的工具中向团队算力池提交任务。\n登录后可在「接入工具」下载 ROAN IDE。\n\n接受邀请：https://agents.roan.example.com/admin#invite=abc\n\n邀请 72 小时内有效（至 2026-12-28 00:00 UTC），仅可使用一次，仅限 li@example.invalid 本人使用。\n如不认识邀请人或无意加入，请忽略此邮件。\n\n3 Body Labs · agents.roan.example.com",
-    "<!DOCTYPE html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light\"><meta name=\"supported-color-schemes\" content=\"light\"><title>邀请你加入团队</title></head>\n<body style=\"margin:0;padding:0;background:#f4f5f7;-webkit-text-size-adjust:100%\">\n<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;color:transparent\">张三 邀请你加入 Roan 多智能体任务调度中心</div>\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background:#f4f5f7\">\n<tr><td align=\"center\" style=\"padding:40px 16px\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:560px;table-layout:fixed;overflow-wrap:anywhere;word-wrap:break-word\">\n<tr><td style=\"padding:0 4px 20px;font:600 15px/1 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827;letter-spacing:.06em\">ROAN\n<span style=\"font-weight:400;color:#6b7280;letter-spacing:0\">&nbsp;·&nbsp;Multi-Agent Orchestrator</span></td></tr>\n<tr><td style=\"background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:40px 40px 32px\">\n<h1 style=\"margin:0 0 20px;font:600 22px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827\">邀请你加入团队</h1>\n<p style=\"margin:0 0 16px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#374151\"><strong style=\"color:#111827\">张三</strong> 邀请你加入 Roan 多智能体任务调度中心。</p><p style=\"margin:0 0 16px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#374151\">接受邀请后，可使用本邮箱登录、创建项目，并在已接入的工具中向团队算力池提交任务。</p><p style=\"margin:0 0 16px;font:14px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">登录后可在「接入工具」下载 ROAN IDE。</p><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:28px 0\"><tr><td style=\"border-radius:8px;background:#111827\"><a href=\"https://agents.roan.example.com/admin#invite=abc\" target=\"_blank\" style=\"display:inline-block;padding:13px 28px;font:600 15px/1.3 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#ffffff;text-decoration:none;border-radius:8px\">接受邀请</a></td></tr></table><p style=\"margin:0;font:13px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">邀请 72 小时内有效（至 2026-12-28 00:00 UTC），仅可使用一次，仅限 li@example.invalid 本人使用。</p><div style=\"margin:24px 0 0;padding-top:20px;border-top:1px solid #e5e7eb\"><p style=\"margin:0 0 6px;font:13px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">若按钮不可用，请将以下链接复制到浏览器：</p><p style=\"margin:0;font:13px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;word-break:break-all\"><a href=\"https://agents.roan.example.com/admin#invite=abc\" style=\"color:#374151;text-decoration:underline\">https://agents.roan.example.com/admin#invite=abc</a></p></div>\n</td></tr>\n<tr><td style=\"padding:24px 4px 0;font:12px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">如不认识邀请人或无意加入，请忽略此邮件。<br>\n3 Body Labs · <a href=\"https://agents.roan.example.com\" style=\"color:#6b7280;text-decoration:underline\">agents.roan.example.com</a> · 此邮件由系统发送，请勿直接回复。</td></tr>\n</table></td></tr></table></body></html>"
+    "张三 邀请你加入 企业私有 Agent 算力池",
+    "张三 邀请你加入 企业私有 Agent 算力池。接受邀请后，可使用本邮箱登录、创建项目，并在已接入的工具中向团队算力池提交任务。\n登录后可在「接入工具」下载 ROAN IDE。\n\n接受邀请：https://agents.roan.example.com/admin#invite=abc\n\n邀请 72 小时内有效（至 2026-12-28 00:00 UTC），仅可使用一次，仅限 li@example.invalid 本人使用。\n如不认识邀请人或无意加入，请忽略此邮件。\n\n3 Body Labs · agents.roan.example.com",
+    "<!DOCTYPE html>\n<html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"color-scheme\" content=\"light\"><meta name=\"supported-color-schemes\" content=\"light\"><title>邀请你加入团队</title></head>\n<body style=\"margin:0;padding:0;background:#f4f5f7;-webkit-text-size-adjust:100%\">\n<div style=\"display:none;max-height:0;overflow:hidden;opacity:0;color:transparent\">张三 邀请你加入 企业私有 Agent 算力池</div>\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background:#f4f5f7\">\n<tr><td align=\"center\" style=\"padding:40px 16px\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:560px;table-layout:fixed;overflow-wrap:anywhere;word-wrap:break-word\">\n<tr><td style=\"padding:0 4px 20px;font:600 15px/1 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827;letter-spacing:.06em\">ROAN OS\n<span style=\"font-weight:400;color:#6b7280;letter-spacing:0\">&nbsp;·&nbsp;企业私有 Agent 算力池</span></td></tr>\n<tr><td style=\"background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:40px 40px 32px\">\n<h1 style=\"margin:0 0 20px;font:600 22px/1.4 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#111827\">邀请你加入团队</h1>\n<p style=\"margin:0 0 16px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#374151\"><strong style=\"color:#111827\">张三</strong> 邀请你加入 企业私有 Agent 算力池。</p><p style=\"margin:0 0 16px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#374151\">接受邀请后，可使用本邮箱登录、创建项目，并在已接入的工具中向团队算力池提交任务。</p><p style=\"margin:0 0 16px;font:14px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">登录后可在「接入工具」下载 ROAN IDE。</p><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:28px 0\"><tr><td style=\"border-radius:8px;background:#111827\"><a href=\"https://agents.roan.example.com/admin#invite=abc\" target=\"_blank\" style=\"display:inline-block;padding:13px 28px;font:600 15px/1.3 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#ffffff;text-decoration:none;border-radius:8px\">接受邀请</a></td></tr></table><p style=\"margin:0;font:13px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">邀请 72 小时内有效（至 2026-12-28 00:00 UTC），仅可使用一次，仅限 li@example.invalid 本人使用。</p><div style=\"margin:24px 0 0;padding-top:20px;border-top:1px solid #e5e7eb\"><p style=\"margin:0 0 6px;font:13px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">若按钮不可用，请将以下链接复制到浏览器：</p><p style=\"margin:0;font:13px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;word-break:break-all\"><a href=\"https://agents.roan.example.com/admin#invite=abc\" style=\"color:#374151;text-decoration:underline\">https://agents.roan.example.com/admin#invite=abc</a></p></div>\n</td></tr>\n<tr><td style=\"padding:24px 4px 0;font:12px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Helvetica,Arial,sans-serif;color:#6b7280\">如不认识邀请人或无意加入，请忽略此邮件。<br>\n3 Body Labs · <a href=\"https://agents.roan.example.com\" style=\"color:#6b7280;text-decoration:underline\">agents.roan.example.com</a> · 此邮件由系统发送，请勿直接回复。</td></tr>\n</table></td></tr></table></body></html>"
    ]
   }
  },
  "mirror": {
   "page": {
-   "title": "ROAN OS · 企业专属 Agent 算力池调度中心",
+   "title": "ROAN OS · 企业私有 Agent 算力池",
    "brands": [
-    "<div class=\"brand brandIn\"><b class=\"wordmark\">ROAN OS</b><span>企业专属 Agent 算力池调度中心</span></div>",
+    "<div class=\"brand brandIn\"><b class=\"wordmark\">ROAN OS</b><span>企业私有 Agent 算力池</span></div>",
     "<div class=\"brand brandOut\"><b class=\"wordmark\">ROAN OS</b></div>"
    ],
    "top": [
     "ROAN OS",
-    "企业专属 Agent 算力池调度中心",
+    "企业私有 Agent 算力池",
     "ROAN OS",
-    "title=修改显示名称",
     "aria-label=语言",
     "title=语言",
     "退出",
     "aria-label=菜单",
+    "href=#i-menu",
     "aria-label=菜单",
     "aria-label=关闭",
+    "href=#i-close",
     "aria-label=菜单",
     "登录"
    ],
    "login": [
-    "搭建你自己的",
-    "Agent 算力中心",
+    "企业私有",
+    "Agent 算力池",
     "派任务，拿回代码和测试结果。",
     "额度用完、机器掉线，自动换一台接着做。",
     "src=/admin/img/terminals.webp",
@@ -166,6 +168,8 @@
     "aria-label=1. 获取终端",
     "1",
     "获取终端",
+    "href=https://agents.roan.example.com/try?from=home-own",
+    "也可以接入自己的电脑，免费试用",
     "租云主机或物理机，也可以自建。",
     "href=https://agents.roan.example.com/?plan=cloud&from=acme",
     "云主机 · 虚拟机",
@@ -175,8 +179,6 @@
     "$99 / 月",
     "href=https://agents.roan.example.com/?plan=center&from=acme",
     "自建（100 台起）",
-    "href=https://agents.roan.example.com/try?from=home-own",
-    "也可以接入自己的电脑，免费试用",
     "aria-label=2. 接入 AI 工具",
     "2",
     "接入 AI 工具",
@@ -184,8 +186,8 @@
     "登录后接入",
     "打开 ROAN IDE",
     "下载 ROAN IDE",
-    "href=https://github.com/rogerwu188/roan-ide",
-    "ROAN IDE 源码 · MIT · 源自 Orca",
+    "href=https://github.com/rogerwu188/roan-os",
+    "GitHub 开源 · MIT · 源自 Orca",
     "未检测到 ROAN IDE，请先安装。",
     "aria-label=3. 远程管理",
     "3",
@@ -195,11 +197,11 @@
     "下载 RustDesk",
     "href=https://github.com/rustdesk/rustdesk",
     "GitHub 源代码",
-    "href=https://github.com/rogerwu188/roan-ide",
-    "调度中心源码公开 · 商用需授权",
+    "href=https://github.com/rogerwu188/roan-os",
+    "ROAN OS 按 AGPL-3.0 开源，另有商业授权。",
     "href=https://vendor.example.com/zh-CN",
     "worker",
-    "© 2026 3 Body Labs",
+    "© 2027 3 Body Labs",
     "版本号待分配"
    ]
   },

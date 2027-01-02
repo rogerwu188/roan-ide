@@ -18,7 +18,7 @@ const selfUpdate = (() => {
     generation++;
   }
   async function poll(enter) {
-    if (myRole !== "admin" || !signedIn) return clear();
+    if (standalone || myRole !== "admin" || !signedIn) return clear();
     if (pending || (!enter && Date.now() < next)) return;
     pending = true;
     const seq = generation, t = messages[$t.lang] || messages.en;
@@ -48,5 +48,5 @@ const selfUpdate = (() => {
     } catch { next = Date.now() + 5000; }
     finally { pending = false; }
   }
-  return {poll, clear};
+  return {poll, clear, check: signal => api(path + "/check", {method:"POST", signal})};
 })();

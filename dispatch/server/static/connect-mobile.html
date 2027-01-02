@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>授权 ROAN IDE 手机版</title>
+<title>授权 ROAN IDE 手机版 · 企业私有 Agent 算力池</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; padding: 20px; min-height: 100vh; display: grid; place-items: center;
@@ -25,6 +25,13 @@
     a, button { height: 44px; }
   }
   [hidden] { display: none; }
+  .roleTag { display:inline-flex; align-items:center; margin-left:6px; vertical-align:middle; gap:6px; padding:0 8px;
+    font-size:12px; line-height:22px; border-radius:999px; font-weight:500; background:#eef1f5; color:#49556a; }
+  .roleTag::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+  .roleTag[data-role=admin] { background:#eeedff; color:#5145c3; }
+  .roleTag[data-role=admin]::before { border-radius:1px; transform:rotate(45deg); }
+  .roleTag[data-role=owner] { background:#ddf5ec; color:#096851; }
+  .roleTag[data-role=owner]::before { border-radius:1px; }
 </style>
 </head>
 <body>
@@ -218,7 +225,7 @@ const $t = (() => {
   <section id="ask">
     <h1>授权 ROAN IDE 手机版</h1>
     <!--email_off-->
-    <b data-i18n-skip>$email</b>
+    <b data-i18n-skip>$email</b><span class="badge roleTag" data-role="$role">$role_label</span>
     <!--/email_off-->
     <p>移动端可提交和查看任务、下载输出文件。</p>
     <p>授权后可接收推送通知。</p>
