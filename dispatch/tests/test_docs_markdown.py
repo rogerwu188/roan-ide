@@ -1,5 +1,6 @@
 """Coverage of the actual files shipped to mirror sites and their Markdown dialect."""
 import re
+from collections import Counter
 from html import unescape
 from pathlib import Path
 
@@ -44,3 +45,44 @@ def test_no_raw_html_or_script_links():
     assert "<strong>word</strong>" in html and "<code>&lt;Key&gt;</code>" in html
     assert 'paragraph with <a href="https://example.org"' in html
     assert "<ul><li>bullet</li></ul>" in html.replace("\n", "")
+
+
+def test_english_api_matches_chinese():
+    """Check each section, including the actual examples, in both site editions."""
+
+    def signature(page):
+        body = page["html"]
+        # Include plain SDK fields and errors outside backticks, plus the metadata table.
+        fields = re.findall(r"(?<!\w)(?:[a-zA-Z]+(?:_[A-Za-z0-9]+)+|[45]\d\d)(?!\w)", body, re.ASCII)
+        fields += re.findall(r"<tr><td>([a-z_]+(?: / [a-z_]+)?)</td>", body)
+        # JSON samples can contain translated prompts next to literal field names.
+        fields += re.findall(r'"([a-zA-Z_]\w*)"\s*:', unescape(body))
+        fields += re.findall(r'<a href="([^"]+)"', body)
+        return (page["level"], re.findall(r"<(?:p|li|td|th|pre|code)\b", body), Counter(fields))
+
+    def examples(page):
+        return [unescape(lang + "\n" + code) for lang, code in re.findall(
+            r'<pre data-lang="(.*?)"><code>(.*?)</code></pre>', page["html"], re.S)]
+
+    for name in docs_center.GUIDES:
+        # The reader substitutes the current origin. Repository examples use a public placeholder.
+        zh = (DOCS / name).read_text().replace("agents.roan.example.com", "demo.example.com").replace(f"{3:d}#", "12#")
+        en = (DOCS / name.replace(".md", ".en.md")).read_text()
+        assert not re.search("[㐀-鿿，。！？；：（）【】「」《》、–—]", en), name
+        for mirror in (False, True):
+            original = docs_center.render(name, zh, mirror=mirror)["pages"]
+            translated = docs_center.render(name, en, mirror=mirror, edition="en")["pages"]
+            for a, b in zip(original, translated, strict=True):
+                assert signature(a) == signature(b), a["id"]
+                assert b["title"] and b["html"]
+                # Preserve inline identifiers, endpoints and error codes, allowing translated labels.
+                inline = r"<code>([^\n]*?)</code>"
+                technical = [s for s in re.findall(inline, a["html"]) if not re.search("[㐀-鿿]", s)]
+                assert Counter(technical) <= Counter(re.findall(inline, b["html"])), a["id"]
+                for source, target in zip(examples(a), examples(b), strict=True):
+                    # Only natural language strings, comments and key placeholders vary.
+                    tokens = re.split(r'("[^"\n]*[㐀-鿿][^"\n]*"|#[^\n]*[㐀-鿿][^\n]*|<[㐀-鿿]+>)', source)
+                    pattern = "".join(re.escape(t) if i % 2 == 0 else
+                                      {'"': r'"[^"\n]+"', '#': r'#[^\n]+', '<': r'<[^>\n]+>'}[t[0]]
+                                      for i, t in enumerate(tokens))
+                    assert re.fullmatch(pattern, target), (a["id"], target)

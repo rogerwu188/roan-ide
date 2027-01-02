@@ -10,7 +10,7 @@ cd roan-os/dispatch
 python3 start.py
 ```
 
-Mac or Linux
+Mac or Linux. The console opens in your browser.
 
 <img src="docs/overview.png" width="504" alt="ROAN OS dashboard">
 

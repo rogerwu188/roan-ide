@@ -3151,6 +3151,8 @@ const $t = (() => {
   #ovCapacity { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s12) 0; }
   #ovCapacity .ovCond { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--ok); }
   #ovCapacity .ovCond::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  #ovCapacity .ovCond.waiting { color: var(--s-warn); }
+  #ovCapacity .ovCond.waiting::before { background: var(--s-warn-dot); }
   #ovCapacity .ovCond.warn { color: var(--warn); }
   #ovCapacity .ovCond.warn::before { width: 16px; height: 16px; border-radius: 0; -webkit-mask: var(--i-warn) center / contain no-repeat; mask: var(--i-warn) center / contain no-repeat; }
   #ovCapacity > .ovSpare { order: 1; display: flex; flex: 1 0 100%; justify-content: space-between; gap: var(--s8); padding-top: var(--s12); border-top: 1px solid color-mix(in srgb, var(--k-pool) 20%, var(--panel)); }
@@ -6786,6 +6788,7 @@ const $t = (() => {
   <!-- LOGIN_IMAGE -->
   <div class="lgMain">
   <div id="loginNotice" class="notice err" role="alert" hidden></div>
+  <!-- LOGIN_FORMS -->
   <form id="emailForm" autocomplete="on" novalidate>
     <div class="s">工作邮箱登录</div>
     <!-- LOGIN_SIGNUP -->
@@ -6810,6 +6813,7 @@ const $t = (() => {
     <button class="primary" type="submit">登录</button>
     <p id="loginErr"></p>
   </form>
+  <!-- /LOGIN_FORMS -->
   </div>
   </div>
   <!-- LOGIN_RESOURCES -->
@@ -8924,10 +8928,12 @@ $t.start();   // the page's own HTML, before any data is in it
   const KEY_MODE = new URLSearchParams(location.search).get("key") === "1";
   // only the ROAN IDE 授权页 may ask to be returned to after sign-in (same origin, fixed path)
   const AFTER_LOGIN = (n => /^\/(?:(admin\/)?connect\/ide|admin\/connect\/mobile)\?[A-Za-z0-9._~%&=+:\/-]*$/.test(n) ? n : "")(new URLSearchParams(location.search).get("next") || "");
+  /* login-forms */
   if (!KEY_MODE && AFTER_LOGIN.includes("/connect/ide?")) {
     const hint = new URL(AFTER_LOGIN, location.origin).searchParams.get("email");
     if (hint && hint.length <= 254) $("#emailInput").value = hint;
   }
+  /* /login-forms */
   if (!KEY_MODE) localStorage.removeItem(KEY);
   let apiKey = KEY_MODE ? localStorage.getItem(KEY) || "" : "";
   let signedIn = false, myRole = "admin", myEmail = "";
@@ -26168,7 +26174,9 @@ $t.start();   // the page's own HTML, before any data is in it
       for (const p of part.pages) {
         const sourceTitle = p.title;
         p.part = part; p.api = apiDoc;
-        if (apiDoc) p.title = p.level === 1 ? named(part.title, part.english) : apiTitles[p.id] || p.title;
+        if (apiDoc && p.lang === "en") p.id = decodeURI(p.id);
+        if (apiDoc && p.level === 1) p.title = named(part.title, part.english);
+        else if (apiDoc && (p.lang === "zh" || $t.lang === "en")) p.title = apiTitles[p.id] || p.title;
         p.label = apiDoc && p.level === 1 ? $t`概述` : p.toc || p.title;
         p.route = "docs/"+(apiDoc ? "api/" : "manual/")+encodeURI(p.id);
         p.node = link(p, number(p) && el("span", {}, p.id), p.label);
@@ -26263,6 +26271,17 @@ $t.start();   // the page's own HTML, before any data is in it
     }
     function enhance(body) {
       for (const table of body.querySelectorAll("table")) {
+        if (current.api && current.lang === "en" && table.tHead?.rows[0].cells.length >= 3) {
+          table.classList.add("apiFields");
+          const headers = table.tHead.rows[0].cells;
+          for (const cell of table.querySelectorAll("td"))
+            cell.dataset.label = headers[cell.cellIndex].textContent;
+          // Break endpoint paths at segment boundaries without changing copied text.
+          for (const code of table.querySelectorAll("code")) {
+            if (code.textContent.startsWith("/"))
+              code.replaceChildren(...code.textContent.split(/(?=\/)/).flatMap(part => [el("wbr"), part]));
+          }
+        }
         const wrap = el("div", {class:"docsTable", tabindex:"0"});
         table.replaceWith(wrap); wrap.append(table);
       }
@@ -26330,9 +26349,7 @@ $t.start();   // the page's own HTML, before any data is in it
         a.rel = next ? "next" : "prev";
         pager.append(a);
       }
-      article.replaceChildren(el("div", {class:"docsPaper"}, heading,
-        p.api && !p.lang && $t.lang !== "zh" && el("p", {class:"docsLanguage"}, $t`正文仅提供中文版。`),
-        title, body, pager));
+      article.replaceChildren(el("div", {class:"docsPaper"}, heading, title, body, pager));
       article.scrollTop = 0;
       if (!DESKTOP.matches) window.scrollTo(0,0);
       else {
@@ -28228,8 +28245,10 @@ $t.start();   // the page's own HTML, before any data is in it
     $("#app").hidden = true; $("#settingsView").hidden = true; $("#logout").hidden = true; $("#login").hidden = false;
     $("#updated").textContent = "";
     showLoginNotice("");
+    /* login-forms */
     if (AFTER_LOGIN) $("#emailForm .s").textContent = $t`登录后返回 ROAN IDE 授权页。`;
     showLogin(KEY_MODE ? "key" : "email", msg);
+    /* /login-forms */
   }
 
   // Embedded from qrcode-terminal/vendor/QRCode, assembled in dependency order.
@@ -29503,6 +29522,17 @@ $t.start();   // the page's own HTML, before any data is in it
     } finally { lock(false); }
   }
 
+  /* local-console
+  const localWelcome = {
+    en: ["Open the link printed in your terminal.", "Connect a tool to send your first task"],
+    zh: ["请打开终端里显示的链接。", "接入工具，发送第一个任务"],
+    ja: ["ターミナルに表示されたリンクを開いてください。", "ツールを接続して最初のタスクを送信"],
+    ko: ["터미널에 표시된 링크를 여세요.", "도구를 연결해 첫 작업 보내기"],
+    es: ["Abre el enlace que aparece en tu terminal.", "Conecta una herramienta para enviar tu primera tarea"]
+  };
+  $t.now(() => { $("#terminalLogin").textContent = localWelcome[$t.lang][0]; });
+  /local-console */
+  /* login-forms */
   // ---- sign-in: email -> code (or the hidden Key form)
   let pendingEmail = "", resendTimer = null;
   // Keep the step and its messages when switching languages: each is kept as the function that says it.
@@ -29615,6 +29645,7 @@ $t.start();   // the page's own HTML, before any data is in it
     catch (err) { $("#loginErr").textContent = err.message === "401" ? $t`API 密钥无效，请检查后重试。` : $t`连接失败，请重试。`; apiKey = ""; return; }
     localStorage.setItem(KEY, apiKey); $("#keyInput").value = ""; $("#loginErr").textContent = ""; start(u);
   });
+  /* /login-forms */
   $("#logout").addEventListener("click", async () => {
     if (!apiKey) {
       try {
@@ -30676,11 +30707,11 @@ $t.start();   // the page's own HTML, before any data is in it
     const rows = view === "feed" ? feedRows : view === "overview"
       ? [...(ovExtra.recent?.tasks || []), ...(ovExtra.fails || []), ...(ovLast?.[3] || [])] : view === "workbench" && board
       ? [...board.need, ...board.run, ...board.done] : [];
-    const b = {need:[], run:[], done:[], cancelled:[]};
+    const b = {need:[], run:[], queued:[], done:[], cancelled:[]};
     const tasks = new Map(rows.map(t => [t.id, t]));
     if (current) tasks.set(current.id, current);
     for (const t of tasks.values()) {
-      const group = UNFINISHED.has(t.status) ? b.run : t.status === "failed" ? b.need :
+      const group = t.status === "queued" ? b.queued : UNFINISHED.has(t.status) ? b.run : t.status === "failed" ? b.need :
         t.status === "cancelled" ? b.cancelled : b.done;
       group.push(t);
     }
@@ -30694,7 +30725,8 @@ $t.start();   // the page's own HTML, before any data is in it
     };
     const kids = [
       ...grp($t`待处理`, b.need, (t) => li(t, failDot(t), failWhy(t) + " · " + ago(t.finished_at || t.created_at))),
-      ...grp($t`运行中`, b.run, (t) => li(t, t.status === "queued" ? "" : "run", t.status === "queued" ? statusOf(t)[0] : [t.worker_label, finishingText(t) || clock(runSec(t))].filter(Boolean).join(" · "))),
+      ...grp($t`运行中`, b.run, (t) => li(t, "run", [t.worker_label, finishingText(t) || clock(runSec(t))].filter(Boolean).join(" · "))),
+      ...grp($t`排队`, b.queued, (t) => li(t, "", statusOf(t)[0])),
       ...grp($t`新结果`, b.done, (t) => li(t, fileState(t) && fileState(t) !== "recovered" ? "amb" : seenIds.has(t.id) ? "ok seen" : "ok", deliveryText(t) || fmtShort(t.finished_at))),
       ...grp($t`已取消`, b.cancelled, t => li(t, "", fmtShort(t.finished_at)))];
     $("#tdGroups").replaceChildren(...(kids.length ? kids : [el("div", { class: "tdGrp" }, $t`加载中…`)]));
@@ -31285,7 +31317,8 @@ $t.start();   // the page's own HTML, before any data is in it
     const condition = !td ? "" : total > on ? $t`${total - on} 台离线` : !total ? $t`暂无公共终端` :
       needsLocalLogin() ? SIGN_IN() :
       faults.size || sorted.some(severity) ? $t`设备异常` : termState() !== "unusable" ? $t`全部正常` : poolSignIn() ? SIGN_IN() : $t`设备异常`;
-    facts.replaceChildren(...present(condition && el("span", { class: "ovCond" + ([$t`全部正常`, SIGN_IN()].includes(condition) ? "" : " warn") }, condition),
+    const tone = condition === SIGN_IN() ? (standalone ? " waiting" : "") : condition === $t`全部正常` ? "" : " warn";
+    facts.replaceChildren(...present(condition && el("span", { class: "ovCond" + tone }, condition),
       condition && s ? el("span", { class: "sep" }, " · ") : null, s ?
       el("span", { class: "ovSpare" }, $t`可用工位`, " ", el("b", {}, ovFree(s) + " / " + publicTotal(s))) : null,
       priv.size ? el("span", {title:[...priv].join(" · ")}, $t` · 私用终端 ${priv.size} 台`) : null));
@@ -31457,6 +31490,10 @@ $t.start();   // the page's own HTML, before any data is in it
     const tasks = failed ? ovExtra.at ? ovExtra.fails : ovExtra.errors ? null : undefined
       : filter === "running" ? running : ovExtra.recent && ovExtra.recent.tasks;
     if (tasks === false) return box.replaceChildren(ovEmpty($t`没有权限`));
+    /* local-console
+    if (filter === "all" && tasks?.length === 0)
+      return box.replaceChildren(ovEmpty(el("a", { href: "#connect" }, localWelcome[$t.lang][1])));
+    /local-console */
     if (!tasks?.length) return box.replaceChildren(ovEmpty(tasks === undefined ? $t`加载中…` :
       tasks === null ? $t`加载失败，稍后自动重试。‖概览` : failed ? $t`暂无失败任务` : filter === "running" ? $t`暂无运行中任务` : $t`暂无任务`));
     box.replaceChildren(...tasks.slice(0, 5).map(t => {
@@ -31878,7 +31915,9 @@ $t.start();   // the page's own HTML, before any data is in it
   }, true);
   function hasPageDraft() {
     if (msgFiles.length || modelPolicy.dirty()) return true;
+    /* login-forms */
     if (!signedIn && ($("#emailInput").value || $("#keyInput").value || !$("#codeForm").hidden)) return true;
+    /* /login-forms */
     for (const c of document.querySelectorAll("input,textarea,select,[contenteditable]")) {
       if (!edited.has(c) || c.closest("#login,dialog:not([open]):not(#messageDialog)")) continue;
       const initial = c.matches("[type=checkbox],[type=radio]") ? c.defaultChecked :
@@ -31888,7 +31927,7 @@ $t.start();   // the page's own HTML, before any data is in it
     return false;
   }
   function updateBlocked() {
-    if (pendingWrites || upRunning || msgBusy || $("#bootStatus") || (!signedIn && !$("#codeForm").hidden)) return true;
+    if (pendingWrites || upRunning || msgBusy || $("#bootStatus")/* login-forms */ || (!signedIn && !$("#codeForm").hidden)/* /login-forms */) return true;
     // Task readers are part of navigation and can be reopened. Other dialogs
     // and menus must stay intact until the person finishes with them.
     const overlays = 'dialog[open]:not(#tdLayer,#detail),[role=dialog],[role=menu],.more[open],.poolMore[open],#feedMore,.uExport>div';
@@ -32058,7 +32097,7 @@ $t.start();   // the page's own HTML, before any data is in it
     }
     const showInviteNotice = () => {
       if (!inviteNotice || signedIn) return;
-      showLogin("email"); showLoginNotice(inviteNotice);
+      /* login-forms */showLogin("email"); /* /login-forms */showLoginNotice(inviteNotice);
     };
     if (KEY_MODE && !apiKey) { logout(""); showInviteNotice(); status.remove(); return; }
     try {
@@ -32798,7 +32837,6 @@ $t.start();   // the page's own HTML, before any data is in it
   body.signed #docsView { --doc-ink: var(--phone-text); --doc-muted: var(--phone-muted); }
   body.signed #docsView .docsSearch input::placeholder { color: var(--phone-faint); }
   body.signed #docsView .docsKeys { font-size: var(--phone-meta); line-height: var(--phone-meta-line); flex-wrap: wrap; }
-  body.signed #docsView .docsLanguage { font-size: var(--phone-note); line-height: var(--phone-note-line); }
   /* Only interactive slots and links get an extra hit area. Keep markers and text in
      their normal line boxes, including the numbered references in the manual. */
   body.signed #docsView .docsBody ol.st li { text-wrap: balance; }

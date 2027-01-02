@@ -174,10 +174,26 @@ def login_image_html(brand: site_brand.Brand = site_brand.DEFAULT) -> str:
             'alt="三台相连的终端" decoding="async" fetchpriority="high">')
 
 
+def _login_forms(page: str, local: bool) -> str:
+    """Keep the forms and their handlers together. Local copy stays out of shared language versions."""
+    forms = r"  <!-- LOGIN_FORMS -->\n(.*?)  <!-- /LOGIN_FORMS -->\n"
+    welcome = r"\n +/\* local-console\n(.*?)\n +/local-console \*/"
+    hint = '  <div class="t" id="terminalLogin"></div>\n'
+    page = re.sub(forms, hint if local else r"\1", page, flags=re.S)
+    page = re.sub(welcome, r"\n\1" if local else "", page, flags=re.S)
+    if local:
+        return re.sub(r"/\* login-forms \*/.*?/\* /login-forms \*/", "", page, flags=re.S)
+    # Strip inline markers and whole marker lines without changing the original HTML.
+    return re.sub(r"\n +/\* /?login-forms \*/(?=\n)|/\* /?login-forms \*/", "", page)
+
+
 def fill(page: str, brand: Optional[site_brand.Brand] = None, *,
          actions: Optional[tuple[str, str]] = None) -> str:
     """The /admin page with the signed-out parts filled in for this deployment."""
     brand = brand or site_brand.current()
+    # start.py has no public host. An independent server with a domain still uses email.
+    local = config.standalone() and not config.get("AGENT_RUNTIME_PUBLIC_HOST")
+    page = _login_forms(page, local)
     if not onboard.primary_site() or brand != site_brand.DEFAULT:
         page = page.replace("<wbr>".join(TAGLINE), "".join(MIRROR_TAGLINE))   # translate the mirror subtitle as one text
     page = page.replace(IDE_SOURCE_MARK, ide_source_html(brand))
@@ -187,6 +203,7 @@ def fill(page: str, brand: Optional[site_brand.Brand] = None, *,
         return page
     public_links = brand.sales == "all"
     header, hero = (actions or (login_manual_html(), "")) if public_links else ("", "")
+    resources = "" if local else login_resources_html(admin=True, brand=brand)
     return (page.replace(MANUAL_MARK, header).replace(TRIAL_MARK, hero).replace(IMAGE_MARK, login_image_html(brand))
-            .replace(SIGNUP_MARK, login_signup_html(switch=True) if public_links else "").replace(MARK, login_resources_html(admin=True, brand=brand))
+            .replace(SIGNUP_MARK, login_signup_html(switch=True) if public_links else "").replace(MARK, resources)
             .replace(FOOTER_MARK, login_footer_html(brand, admin=True)))

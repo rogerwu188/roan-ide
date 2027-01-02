@@ -10,7 +10,7 @@ cd roan-os/dispatch
 python3 start.py
 ```
 
-Mac o Linux
+Mac o Linux. La consola se abre en tu navegador.
 
 <img src="docs/overview.png" width="504" alt="Panel de ROAN OS">
 

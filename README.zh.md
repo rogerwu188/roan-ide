@@ -10,7 +10,7 @@ cd roan-os/dispatch
 python3 start.py
 ```
 
-Mac 或 Linux
+Mac 或 Linux。控制台会在浏览器中自动打开。
 
 <img src="docs/overview.zh.png" width="504" alt="ROAN OS 后台概览">
 

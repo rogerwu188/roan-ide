@@ -8,6 +8,7 @@ import stat
 import struct
 import zlib
 from pathlib import Path
+from urllib.parse import quote
 
 from server import admin_source, docs_center, i18n, install_pkg, page_marks
 
@@ -66,14 +67,26 @@ def package(root):
     return install_pkg.build(root)
 
 
-def guides(root, mirror, sources):
-    key = "guides-mirror" if mirror else "guides-main"
+def _guide_key(mirror, edition):
+    return f"guides-{'mirror' if mirror else 'main'}-{edition}"
+
+
+def guides(root, mirror, sources, edition="zh"):
+    key = _guide_key(mirror, edition)
     hashes = [hashlib.sha256(raw).hexdigest() for raw in sources]
     cached = load(root, key)
     if cached and cached[0]["sources"] == hashes:
         return cached[1]
     parts = [docs_center.render(name, raw.decode(), mirror=mirror)
              for name, raw in zip(docs_center.GUIDES, sources)]
+    if edition == "en":
+        # Preserve existing links (including non-ASCII section names) without mixing
+        # Chinese search metadata into the English book.
+        for name, part, raw in zip(docs_center.GUIDES, parts, sources[len(parts):], strict=True):
+            translated = docs_center.render(name, raw.decode(), mirror=mirror, edition=edition)
+            for original, page in zip(part["pages"], translated["pages"], strict=True):
+                page["id"] = quote(original["id"])
+            part.update(translated)
     return json.dumps({"parts": parts}, ensure_ascii=False).encode()
 
 
@@ -161,10 +174,11 @@ def build(root):
     (root / CACHE).mkdir(parents=True)
     pkg = install_pkg.build(root)
     _write(root, "worker", pkg["data"], files=pkg["files"], unpacked_size=pkg["unpacked_size"])
-    sources = [_read(root / "docs" / name) for name in docs_center.GUIDES]
-    for mirror in (False, True):
-        _write(root, "guides-mirror" if mirror else "guides-main", guides(root, mirror, sources),
-               sources=[hashlib.sha256(raw).hexdigest() for raw in sources])
+    for edition in ("zh", "en"):
+        sources = [_read(root / "docs" / name) for name in docs_center.guide_files(edition)]
+        for mirror in (False, True):
+            _write(root, _guide_key(mirror, edition), guides(root, mirror, sources, edition),
+                   sources=[hashlib.sha256(raw).hexdigest() for raw in sources])
     words = root / "server/static/i18n"
     raw = _read(root / "server/static/admin.html")
     for kind in (None, page_marks.MIRROR, page_marks.SELF):

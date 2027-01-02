@@ -468,7 +468,8 @@ def ready_slots(worker):
                         (slots(worker.work_root), metadata)):
         for slot in items:
             try:
-                if not waiting(read(slot), storage_gate.of(worker)):
+                data = read(slot)
+                if not waiting(data, storage_gate.of(worker)) or task_preserve.old_previous(slot, data):
                     yield slot
             except (OSError, ValueError, TypeError, cleanup.Keep):
                 continue

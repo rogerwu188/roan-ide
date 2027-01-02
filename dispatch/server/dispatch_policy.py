@@ -389,6 +389,7 @@ def sources_view(policy, admin):
         rows = {r["id"]: r for r in s.media.providers()}
         numbers = {h["host"]: s.machine_row(h["host"])["num"] for h in st.fleet()}
         facts, mine = {}, s.model_policy.signed_in(s)
+        local_logins = st.db.terminals.local_logins if s.config.standalone() else {}
 
         def row_of(cid, adapter):
             return next((ch for ch, _ in st.routes(adapter) if ch["id"] == cid), None)
@@ -416,12 +417,18 @@ def sources_view(policy, admin):
                     out["today_usd"] = None if out["today_usd"] is None else float(out["today_usd"])
             elif adapter != "gemini":
                 hosts = [h for h in st.fleet() if h["local"].get(adapter) == source]
+                local_ready = set()
                 if kind == "sub":  # Display only. An installed CLI is still eligible for the existing routing rules.
-                    hosts = [h for h in hosts if s.account_checks.has_login(st.usage(h["host"], adapter))]
+                    # The embedded launcher checks sign-in directly and does not run account probes.
+                    if local_logins:
+                        local_ready = {h["host"] for h in hosts if any(
+                            local_logins.get(w["id"], {}).get(adapter) == "ready" for w in h["workers"])}
+                    hosts = [h for h in hosts if h["host"] in local_ready
+                             or s.account_checks.has_login(st.usage(h["host"], adapter))]
                 ready = [h for h in hosts if not st.usage(h["host"], adapter).get("blocked")]
                 out.update(terminals=len(hosts), ready=len(ready), capacity=st.capacity(source),
                            status=st.capped(source) or ("额度已用完或暂停接收任务" if hosts and not ready else None))
-                if adapter not in mine:              # nobody connected one: no fault, and nothing to use
+                if adapter not in mine and not local_ready:  # nobody connected one: no fault, and nothing to use
                     out.update(connected=False, terminals=0, ready=0, capacity=0, status=None)
                 if admin and kind == "local":
                     out["machines"] = [f"{numbers[h['host']]}#机" if numbers[h["host"]] is not None else h["host"] for h in hosts]

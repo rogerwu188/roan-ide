@@ -3,12 +3,15 @@ import asyncio
 import errno
 import hashlib
 import json
+import lzma
 import os
 import re
 import shutil
 import stat
 import time
 import uuid
+import zipfile
+import zlib
 from pathlib import Path
 
 import httpx
@@ -21,6 +24,8 @@ from worker.clean_policy import Keep
 
 TRANSCRIPTS = {"sessions", ".session", "conversation.jsonl", "session.jsonl"}
 RECORD = "record.json"
+LOOSE_LIMIT = 200
+LOOSE_VERSION = 2
 REASONS = {"no_remote": "尚未查到可信远端", "push_failed": "救援分支推送或回读失败",
            "unverifiable": "不能核实提交内容", "protected": "疑似密钥已在本机隔离"}
 
@@ -202,6 +207,72 @@ def loose_description(count, size):
     return f"仓库外散落代码或数据 {count} 个（{size} 字节）"
 
 
+def previous_dir(name):
+    return name == "previous-outputs" or name.startswith("previous-outputs-")
+
+
+def stream_hash(stream):
+    digest = hashlib.sha256()
+    for block in iter(lambda: stream.read(attachments.MB), b""):
+        pace.tick()
+        digest.update(block)
+    return digest.hexdigest()
+
+
+def zip_hashes(file, digest):
+    """Prove members from the very bytes acknowledged by the server. Never extract paths."""
+    try:
+        with retired_repo.regular(file) as source:
+            if not zipfile.is_zipfile(source):
+                return set()
+            source.seek(0)
+            if stream_hash(source) != digest:
+                raise Keep("dirty")
+            with zipfile.ZipFile(source) as archive:
+                members = archive.infolist()
+                if (len(members) > attachments.MAX_MEMBERS
+                        or sum(m.file_size for m in members) > prep.MAX_UNPACK_BYTES):
+                    return set()
+                hashes = set()
+                for member in members:
+                    if not member.is_dir():
+                        with archive.open(member) as data:
+                            hashes.add(stream_hash(data))
+                return hashes
+    except (OSError, EOFError, RuntimeError, ValueError, zipfile.BadZipFile, zlib.error, lzma.LZMAError):
+        # A corrupt last entry invalidates the whole proof, including readable entries.
+        return set()
+
+
+def previous_matches(files, facts, archives=None):
+    """Only live files can vouch for a ZIP. Historical receipts may include deleted objects."""
+    if not files:
+        return set()
+    receipts = facts.get("ready_hashes") or {}
+    previous = set(facts.get("previous_hashes") or ())
+    ready = previous | {sha for values in receipts.values() for sha in values}
+    members, matched = set(), set()
+    for file, digest in files.items():
+        if digest in ready:
+            matched.add(file)
+            members.update(zip_hashes(file, digest))
+    if archives:
+        # Old packets placed packages alongside formal files. Only recognize
+        # a flattened ZIP if it actually accounts for files in this directory.
+        contents = set(files.values())
+        for file, digest in archives.items():
+            if digest not in ready:
+                continue
+            hashes = zip_hashes(file, digest)
+            if not hashes.isdisjoint(contents):
+                members.update(hashes)
+                if (digest in receipts.get(file.name, ())
+                        or facts.get("outputs") != "pending" and digest in previous):
+                    matched.add(file)
+    matched.update(file for file, digest in files.items() if digest in members)
+    return matched
+
+
 def published_blobs(policy, repo, facts):
     """Only local trees at commits independently advertised by the task's remote."""
     from worker import prep
@@ -236,14 +307,14 @@ def classify(path, facts, job, tree, status, blobs=()):
             container += "-data"
     withheld = set((job or {}).get("stay") or ())
     protected_values = tuple(s for s in cloud.own_secrets() if s)
-    candidates, digests = {}, {}
+    candidates, digests, previous = {}, {}, {}
+    loose_files = set()
     venvs = {Path(n).parent for n in tree.files if n.endswith("/pyvenv.cfg")}
     venvs.update(Path("repo", n).parent for n in tree.repo_files if n.endswith("/pyvenv.cfg"))
     if "pyvenv.cfg" in tree.repo_files:
         venvs.add(Path("repo"))
     if "pyvenv.cfg" in tree.files:
         venvs.add(Path("."))
-    tree.loose_count = tree.loose_bytes = 0
     taken = {container, container + ".zip"}
     if out.is_dir() and not out.is_symlink():
         taken.update(os.listdir(out))
@@ -295,19 +366,22 @@ def classify(path, facts, job, tree, status, blobs=()):
             sessions[file] = rel
         elif output or data:
             if loose:
-                tree.loose_count += 1
-                tree.loose_bytes += file.lstat().st_size
+                loose_files.add(file)
+                if len(rel.parts) > 1 and previous_dir(top):
+                    previous[file] = digest
             if output:
                 target = Path(*rel.parts[1:])
                 digests[target.as_posix()] = digest
-            elif rel.suffix.casefold() in artifacts.PACKAGES or file.lstat().st_size >= 64 << 20:
-                # Send a release verbatim. Its own SHA and size, not a second ZIP's, go on the receipt.
-                target = Path(attachments.safe_local_name(file.name, taken))
             else:
                 target = Path(container) / rel
             candidates[file] = target, digest, output
         elif source:
             status.setdefault(name[5:], "??")
+    for file in previous_matches(previous, facts):
+        del candidates[file]
+        loose_files.remove(file)
+    tree.loose_count = len(loose_files)
+    tree.loose_bytes = sum(file.lstat().st_size for file in loose_files)
     delivered = set()
     if trees and digests:
         delivered = {n for n, row in attachments.output_baseline(path, digests=digests).items()
@@ -327,6 +401,15 @@ def classify(path, facts, job, tree, status, blobs=()):
         covered.add(digest)
         tree.upload_hashes.append(digest)
         outputs[file] = target
+    # The existing recovery stream sends a folder as one ZIP with a tree receipt.
+    # Count after deduplication and include even loose packages and large files.
+    pack_loose = len(loose_files.intersection(outputs)) > LOOSE_LIMIT
+    for file, target in outputs.items():
+        if target.parts[0] != container or pack_loose and file in loose_files:
+            continue
+        if file.suffix.casefold() in artifacts.PACKAGES or file.lstat().st_size >= 64 << 20:
+            # Send individual releases verbatim, with their own SHA and size.
+            outputs[file] = Path(attachments.safe_local_name(file.name, taken))
     return secrets, outputs, sessions
 
 
@@ -519,7 +602,7 @@ class Plan:
         blobs = published_blobs(self.policy, repo, self.facts) if checkout and (tree.files or tree.repo_files) else set()
         self.secrets, self.outputs, self.sessions = classify(path, self.facts, self.job, tree, status, blobs)
         if tree.loose_count:
-            self.data["loose"] = loose_description(tree.loose_count, tree.loose_bytes)
+            self.data.update(loose=loose_description(tree.loose_count, tree.loose_bytes), version=LOOSE_VERSION)
         if checkout:
             changes = cloud_rescue.changes(repo, self.secrets, quarantine, status=status)
             # A staged payload can be different from both HEAD and the working copy. Never
@@ -710,8 +793,20 @@ def packets(worker, kind):
                     yield slot
 
 
+def old_previous(slot, data):
+    """Only the original loose-file handoff. A formal output may itself be named business-data."""
+    if not data.get("loose") or "version" in data or "handoff" in data:
+        return None
+    out = slot / "outputs"
+    if not out.exists() or not kept_outputs._private(slot, out):
+        return None
+    containers = [p for p in out.iterdir() if re.fullmatch("business-data(-data)*", p.name)
+                  and kept_outputs._private(out, p) and any(previous_dir(n) for n in os.listdir(p))]
+    return containers[0] if len(containers) == 1 else None
+
+
 @cloud.secret_scope()
-def validate_outputs(slot):
+def validate_outputs(slot, digests=None):
     out = slot / "outputs"
     if not kept_outputs._private(slot, out):
         raise Keep("unsafe_path")
@@ -725,9 +820,59 @@ def validate_outputs(slot):
                 raise Keep("outputs_repository")
             if not stat.S_ISREG(file.lstat().st_mode) or cloud._sensitive(str(file.relative_to(out)), file):
                 raise Keep("protected")
-            if not cloud._inspect_file(file):
+            digest = cloud._inspect_file(file)
+            if not digest:
                 raise Keep("protected")
+            if digests is not None:
+                digests[file] = digest
     return cloud._inventory(out, [])
+
+
+def old_matches(slot, container, facts):
+    out = slot / "outputs"
+    before = cloud._inventory(out, [])
+    digests = {}
+    if validate_outputs(slot, digests) != before:
+        raise Keep("dirty")
+    previous, archives, groups = {}, {}, {}
+    for file, digest in digests.items():
+        if file.is_relative_to(container):
+            rel = file.relative_to(container)
+            if len(rel.parts) > 1 and previous_dir(rel.parts[0]):
+                previous[file] = digest
+                groups.setdefault(container / rel.parts[0], set()).add(file)
+        elif file.parent == out and file.suffix.lower() == ".zip":
+            archives[file] = digest
+    matched = previous_matches(previous, facts, archives)
+    # Use a single audited folder removal for a fully covered tree, even
+    # when it has tens of thousands of entries.
+    for folder, files in groups.items():
+        if files <= matched:
+            matched.difference_update(files)
+            matched.add(folder)
+    return before, matched
+
+
+def prune_previous(slot, before, matched):
+    out = slot / "outputs"
+    with pace.deleting(slot), pace.steady():
+        if before != cloud._inventory(out, []):
+            raise Keep("dirty")
+        parents = {file.parent for file in matched}
+        ancestors = {p for folder in parents for p in folder.parents if p.is_relative_to(out)}
+        for file in sorted(matched, key=lambda p: -len(p.parts)):
+            remove_confirmed(file)
+        for parent in sorted(parents | ancestors, key=lambda p: -len(p.parts)):
+            if not any(parent.iterdir()):
+                parent.rmdir()
+
+
+def remove_confirmed(file):
+    if file.is_dir():
+        with cleanup_audit.removal(file, "uploaded"):
+            cleanup._force_rmtree(file)
+    else:
+        cleanup_audit.unlink(file, "uploaded")
 
 
 def prune(slot, before, confirmed):
@@ -737,12 +882,7 @@ def prune(slot, before, confirmed):
     current = attachments.output_baseline(slot, strict=True)
     for name, row in confirmed.items():
         if current.get(name) == row:
-            file = out / name
-            if file.is_dir():
-                with cleanup_audit.removal(file, "uploaded"):
-                    cleanup._force_rmtree(file)
-            else:
-                cleanup_audit.unlink(file, "uploaded")
+            remove_confirmed(out / name)
     if not any(out.iterdir()):
         out.rmdir()
 
@@ -884,7 +1024,8 @@ async def retry(worker, policy):
         worker.cleaning[name] = asyncio.Event()
         try:
             data = await pace.run(read_packet, slot)
-            if kept_outputs.waiting(data, storage_gate.of(worker)):
+            previous = await pace.run(old_previous, slot, data)
+            if not previous and kept_outputs.waiting(data, storage_gate.of(worker)):
                 continue
             source = Path(data["source"])
             if data.get("handoff"):
@@ -903,6 +1044,17 @@ async def retry(worker, policy):
             except Exception:
                 facts = None
             if not cloud_cleanup.hold_reason(facts):
+                if previous:
+                    before, matched = await pace.run(old_matches, slot, previous, facts)
+                    if matched:
+                        fresh = await cloud_cleanup.status(worker, policy, source)
+                        if cloud_cleanup.hold_reason(fresh) or not proof_matches(facts, fresh, {}):
+                            raise Keep("unverifiable")
+                        await cloud._upload_write(prune_previous, slot, before, matched)
+                    data["version"] = LOOSE_VERSION
+                    data.pop("final", None)
+                    data.pop("next_retry", None)
+                    await cloud._upload_write(storage._save, slot / RECORD, data)
                 await send(worker, policy, slot, data, facts)
             elif not facts:
                 await cloud._upload_write(storage._save, slot / RECORD, kept_outputs.backoff(data, "无法核实任务状态"))
@@ -1013,7 +1165,7 @@ async def run(worker, policy, path, facts):
                     if reason := cloud_cleanup.hold_reason(latest):
                         raise Keep(reason)
                     if any(latest.get(k) != fresh.get(k) for k in
-                           ("finished_at", "receipt", "repo", "status", "session_latest")):
+                           ("finished_at", "receipt", "repo", "status", "session_latest", "previous_hashes")):
                         raise Keep("unverifiable")
                     plan.latest_facts = latest
                 await cloud._upload_write(plan.retire)

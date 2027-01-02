@@ -128,7 +128,7 @@
   background: #758398;
   mask-image: var(--i-docs);
 }
-#docsView .docsBook span, #docsView .docsLanguage { color: var(--doc-muted); font-size: 12px; line-height: 20px }
+#docsView .docsBook span { color: var(--doc-muted); font-size: 12px; line-height: 20px }
 #docsView .docsBook .docsVersion { display: inline-block; padding: 3px 8px; margin-right: 8px; background: #f4f5f8; border-radius: 5px; color: var(--muted) }
 #docsView .docsBook a {
   display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
@@ -240,6 +240,17 @@
 #docsView tr + tr, #docsView thead + tbody { border-top: 1px solid #e9ecf2 }
 #docsView th { background: var(--doc-bg); color: var(--muted); font-weight: 600 }
 #docsView td:first-child { font-weight: 500; width: 23% }
+#docsView .apiFields td:first-child { width: auto }
+#docsView .docsBody .apiFields :is(th,td) { min-width: 122px; padding-inline: 12px }
+@container (max-width: 740px) {
+  #docsView .apiFields :is(tbody,tr,td) { display: block }
+  #docsView .apiFields thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+  #docsView .apiFields tbody { border: none }
+  #docsView .docsBody .apiFields td { padding: 8px 14px }
+  #docsView .docsBody .apiFields td:first-child { width: auto; background: var(--doc-bg); font-weight: 600 }
+  #docsView .docsBody .apiFields td:last-child { padding-bottom: 16px }
+  #docsView .apiFields td::before { content: attr(data-label); display: block; color: var(--doc-muted); font-size: 13px; font-weight: 600 }
+}
 #docsView .tb td:first-child { background: var(--doc-bg); font-weight: 600; width: 18% }
 #docsView .chain ~ .docsTable td:first-child::before {
   content: ""; display: inline-block; vertical-align: -3px; width: 17px; height: 17px; margin-right: 10px;

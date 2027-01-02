@@ -12,7 +12,8 @@ from pathlib import Path
 from bootstrap import number
 
 ROOT = Path(__file__).resolve().parents[2]
-GUIDES = ("docs/openai-entry.md", "docs/API.md", "docs/model-channels.md")
+GUIDES = tuple(f"docs/{name}{suffix}" for name in ("openai-entry", "API", "model-channels")
+               for suffix in (".md", ".en.md"))
 PATHS = ("ar.py", "requirements.txt", "server", "worker", "common", "adapters",
          "deploy/install-worker.sh", "deploy/requirements-worker.txt", "LICENSE", "COMMERCIAL.md",
          "third-party", "deploy/selfhost", *GUIDES)

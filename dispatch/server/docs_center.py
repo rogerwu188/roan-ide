@@ -3,14 +3,22 @@ import json
 import re
 from html import escape
 
-from server import i18n, self_host_release
+from server import self_host_release
 
 # Only these files are published. Cross-document Markdown links use the same slugs.
 GUIDES = {
-    "openai-entry.md": ("openai-entry", "模型调用", "Model API"),
-    "API.md": ("tasks", "任务提交", "Task API"),
-    "model-channels.md": ("model-channels", "模型接入", "Model channels"),
+    "openai-entry.md": ("openai-entry", "模型调用", "Model requests"),
+    "API.md": ("tasks", "任务提交", "Task submission"),
+    "model-channels.md": ("model-channels", "模型接入", "Model access"),
 }
+
+
+def guide_files(edition: str) -> tuple[str, ...]:
+    """English uses the original headings as bookmarks across language switches."""
+    if edition == "en":
+        return (*GUIDES, *(name.replace(".md", ".en.md") for name in GUIDES))
+    return tuple(GUIDES)
+
 
 _INLINE = re.compile(r"`([^`]+)`|\*\*(.+?)\*\*|\[([^\]]+)\]\(([^\s)]+)\)")
 _ITEM = re.compile(r"(-|\d+\.) (.+)")
@@ -374,8 +382,8 @@ def _inline(text: str) -> str:
             out.append(f"<code>{escape(code)}</code>")
         elif strong:
             out.append(f"<strong>{escape(strong)}</strong>")
-        elif target in GUIDES:
-            out.append(f'<a href="#docs/api/{GUIDES[target][0]}">{escape(label)}</a>')
+        elif (guide := target.replace(".en.md", ".md")) in GUIDES:
+            out.append(f'<a href="#docs/api/{GUIDES[guide][0]}">{escape(label)}</a>')
         elif target.startswith("https://"):
             out.append(f'<a href="{escape(target)}" target="_blank" rel="noopener noreferrer">{escape(label)}</a>')
         else:
@@ -390,28 +398,22 @@ def _row(line: str, tag: str) -> str:
 
 
 # A published page with the same slug keeps existing help links useful on a mirror.
-_MIRROR_CHANNELS = (  # i18n-skip: all five languages on the same documentation page
-    """# 模型接入
+_MIRROR_CHANNELS = {  # i18n-skip: a separate page for each edition
+    "zh": """# 模型接入
 
-在「模型接入」查看通道状态和型号，或在终端登录订阅账号。管理员可在「设置 › 可用模型」修改 GPT 推理强度。
+在「模型接入」查看通道状态和型号，或在终端登录订阅账号。管理员可在「设置 › 可用模型」修改 GPT 推理强度。""",
+    "en": """# Model access
 
-English — View channel status and models or sign in to a subscription on your terminal. Admins can change GPT reasoning effort in Settings → Available models.
-
-日本語　「モデル接続」でチャネルの状態とモデルを確認するか、端末でサブスクリプションアカウントにログインします。管理者は「設定」→「利用可能なモデル」で GPT の推論の強度を変更できます。
-
-한국어 — 채널 상태와 모델을 확인하거나 터미널에서 구독 계정에 로그인하세요. 관리자는 설정 → 사용 가능한 모델에서 GPT 추론 강도를 변경할 수 있습니다.
-
-Español — Consulta el estado de los canales y los modelos o inicia sesión con tu suscripción en el terminal. Los administradores pueden cambiar el esfuerzo de razonamiento de GPT en Ajustes → Modelos disponibles.
-"""
-)
+Open Model access to check channel status and available models, or sign in to a subscription on your terminal. Admins can change GPT reasoning effort under Settings → Available models.""",
+}
 
 
-def render(filename: str, source: str, *, mirror=False) -> dict:
+def render(filename: str, source: str, *, mirror=False, edition="zh") -> dict:
     """Turn each heading into a shareable section. Consume fenced blocks before looking for headings."""
     slug, label, english = GUIDES[filename]
     pages, body = [], []
     if mirror and filename == "model-channels.md":
-        source = _MIRROR_CHANNELS
+        source = _MIRROR_CHANNELS[edition]
     # Sections and inline notes about primary administration are marked in the shared guides.
     source = re.sub(r"<!-- primary -->(.*?)<!-- /primary -->", "" if mirror else r"\1", source, flags=re.S)
     lines = source.splitlines()
@@ -436,7 +438,7 @@ def render(filename: str, source: str, *, mirror=False) -> dict:
             section = slug
             if len(marks) > 1:
                 section += "/" + re.sub(r"[^\w]+", "-", title.lower()).strip("-")
-            pages.append(dict(id=section, title=title, level=len(marks)))
+            pages.append(dict(id=section, title=title, level=len(marks), lang=edition))
         elif line.startswith("|") and i < len(lines) and re.fullmatch(r"\|[ |:-]+\|", lines[i]):
             i += 1
             body.append("<table><thead>" + _row(line, "th") + "</thead><tbody>")
@@ -464,15 +466,4 @@ def render(filename: str, source: str, *, mirror=False) -> dict:
     if not pages:
         raise ValueError(f"Missing title in {filename}")
     pages[-1]["html"] = "\n".join(body)
-    return dict(title=label, english=english, pages=pages)
-
-
-def japanese_guides(body: bytes) -> bytes:
-    """Translate catalogued text in published guides, preserving examples, identifiers and links."""
-    book = json.loads(body)
-    for part in book["parts"]:
-        for page in part["pages"]:
-            page["title"] = i18n.tr("ja", page["title"])
-            parts = re.split(r"(<code>.*?</code>)", page["html"], flags=re.S)
-            page["html"] = "".join(s if i % 2 else i18n.page(s, "ja") for i, s in enumerate(parts))
-    return json.dumps(book, ensure_ascii=False).encode()
+    return dict(title=english if edition == "en" else label, english=english, pages=pages)

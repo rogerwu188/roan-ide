@@ -1,11 +1,10 @@
 """Start the console and one worker on this computer. Run with python3 start.py."""
 import argparse
 import asyncio
-from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import errno
 import hashlib
 import importlib.util
-import itertools
 import json
 import os
 from pathlib import Path
@@ -36,7 +35,6 @@ FRAMEWORK = Path("/Library/Frameworks/Python.framework/Versions")
 # The launcher has to work before any of the application packages are installed.
 LANGUAGES = ("en", "zh", "ja", "ko", "es")
 MESSAGES = {
-    "preparing": ("Preparing…", "正在准备…", "準備中…", "준비 중…", "Preparando…"),
     "stop": ("Press Ctrl+C to stop.", "按 Ctrl+C 停止。", "Ctrl+C で停止します。",
              "중지하려면 Ctrl+C를 누르세요.", "Pulsa Ctrl+C para detener el servicio."),
     "confirm": (
@@ -53,6 +51,12 @@ MESSAGES = {
         "ROAN OS をローカルで起動します。--reset は確認後にデータを削除します。",
         "ROAN OS를 로컬에서 시작합니다. --reset은 확인 후 로컬 데이터를 삭제합니다.",
         "Inicia ROAN OS en este equipo. Usa --reset para borrar los datos locales tras confirmar."),
+    "no_browser": (
+        "Print the login link without opening a browser.",
+        "只打印登录链接，不打开浏览器。",
+        "ブラウザを開かずにログインリンクを表示します。",
+        "브라우저를 열지 않고 로그인 링크만 표시합니다.",
+        "Muestra el enlace de acceso sin abrir el navegador."),
     "args": (
         "Invalid arguments. Run python3 start.py --help for usage.",
         "启动参数无效。请运行 python3 start.py --help 查看用法。",
@@ -201,7 +205,7 @@ def open_log(home):
     path = home / "start.log"
     # The same launch can exec twice. Never follow a link or truncate a
     # different file through a hard link, even on the second pass.
-    if not os.environ.get("_ROAN_START_REEXEC"):
+    if not os.environ.pop("_ROAN_START_REEXEC", None):
         path.unlink(missing_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     info = os.fstat(fd)
@@ -224,39 +228,6 @@ def reset(data):
     if data.exists():
         shutil.rmtree(data)
     return True
-
-
-@contextmanager
-def preparing():
-    """Keep one line across both interpreter changes, even when pip is slow."""
-    reexec = os.environ.pop("_ROAN_START_REEXEC", None)
-    label = message("preparing")
-    terminal = sys.stdout
-    if not terminal.isatty():
-        if not reexec:
-            print(label, flush=True)
-        yield
-        return
-
-    done = threading.Event()
-
-    def spin():
-        for glyph in itertools.cycle("|/-\\"):
-            if done.wait(0.35):
-                return
-            print(f"\r{label} {glyph}", file=terminal, end="", flush=True)
-
-    print("\r" + label, end="", flush=True)
-    thread = threading.Thread(target=spin, daemon=True)
-    thread.start()
-    try:
-        yield
-    finally:
-        done.set()
-        thread.join()
-        # execve replaces the process without a newline. Only finish on the
-        # last pass (or on an error), erasing the last spinner frame.
-        print(f"\r{label}  ", file=terminal, flush=True)
 
 
 def compatible(python):
@@ -345,8 +316,10 @@ def uv_env(python, env):
         raise SystemExit(message("venv")) from None
 
 
-def create_env(python, env):
+def create_env(python, env, *, announce=True):
     if not (env / "bin/python").is_file() or not (env / "bin/pip").is_file():
+        if announce:
+            print("Creating the Python environment", flush=True)
         try:
             run_setup([str(python), "-I", "-B", "-m", "venv", str(env)], "venv")
         except SystemExit:
@@ -375,7 +348,8 @@ def managed_python(home, seed):
         return python
     # Isolate uv from system packages and keep its shims out of ~/.local/bin.
     tools = home / "bootstrap"
-    create_env(seed, tools)
+    print("Installing Python", flush=True)
+    create_env(seed, tools, announce=False)
     pip_install(tools / "bin/python", "python", "uv>=0.8")
     run_setup([str(tools / "bin/uv"), "python", "install", "--no-config", "--no-bin",
                "--install-dir", str(storage), version], "python")
@@ -389,8 +363,10 @@ def restart(python):
     # Never replay --reset. The directory lock closes on exec.
     # Cache compiled modules privately, including when the checkout is read-only.
     cache = Path.home() / ".roan-os" / "pycache"
-    os.execve(python, [str(python), "-E", "-X", f"pycache_prefix={cache}", str(HERE / "start.py")],
-              {**os.environ, "_ROAN_START_REEXEC": "1"})
+    args = [str(python), "-E", "-X", f"pycache_prefix={cache}", str(HERE / "start.py")]
+    if "--no-browser" in sys.argv[1:]:
+        args.append("--no-browser")
+    os.execve(python, args, {**os.environ, "_ROAN_START_REEXEC": "1"})
 
 
 def bootstrap(home):
@@ -425,6 +401,7 @@ def bootstrap(home):
     if (not extra and stamp.is_file() and stamp.read_text() == wanted
             and all(importlib.util.find_spec(name) for name in modules)):
         return
+    print("Installing packages", flush=True)
     pip_install(sys.executable, "dependencies", "-r", str(requirements), *extra)
     stamp.write_text(wanted)
 
@@ -590,7 +567,7 @@ class LocalConsole:
     async def __call__(self, scope, receive, send):
         from starlette.datastructures import Headers, MutableHeaders
         from starlette.requests import Request
-        from starlette.responses import PlainTextResponse
+        from starlette.responses import FileResponse, PlainTextResponse
 
         headers = Headers(scope=scope)
         if (not scope.get("client") or scope["client"][0] != HOST
@@ -602,6 +579,9 @@ class LocalConsole:
             return await PlainTextResponse(message("local"), 403)(scope, receive, send)
         if scope["type"] == "http" and scope["path"] == LOGIN:
             return await self.login(Request(scope, receive))(scope, receive, send)
+        if scope["type"] == "http" and scope["path"] == "/favicon.ico" and scope["method"] in ("GET", "HEAD"):
+            icon = Path(self.site.__file__).parent / "windows/setup.ico"
+            return await FileResponse(icon, media_type="image/x-icon")(scope, receive, send)
 
         async def local_send(message):
             if message["type"] == "http.response.start":
@@ -760,7 +740,24 @@ def local_defaults(site, fresh):
                     WORKER_HOST, WORKER_HOST)
 
 
-async def serve(listener, url, terminal, ready):
+async def announce(terminal, link, *, no_browser=False):
+    print(link, file=terminal)
+    print(message("stop"), file=terminal, flush=True)
+    if no_browser or os.environ.get("BROWSER", "").strip().lower() == "none":
+        return
+    if any(os.environ.get(key) for key in ("SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY")):
+        return
+    if sys.platform == "linux" and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return
+    try:
+        import webbrowser
+        # Some openers wait for a response from the server on this event loop.
+        await asyncio.to_thread(webbrowser.open, link)
+    except Exception:
+        pass
+
+
+async def serve(listener, url, terminal, ready=None, *, no_browser=False):
     import uvicorn
     from common import config
 
@@ -801,9 +798,9 @@ async def serve(listener, url, terminal, ready):
             jobs = [asyncio.create_task(site.reaper_loop()), asyncio.create_task(site.input_prep.loop(site))]
             stop = threading.Event()
             try:
-                ready()
-                print(f"{url}{LOGIN}?token={console.token}", file=terminal)
-                print(message("stop"), file=terminal, flush=True)
+                if ready is not None:
+                    ready()
+                await announce(terminal, f"{url}{LOGIN}?token={console.token}", no_browser=no_browser)
                 diagnostic("Ready")
                 threading.Thread(target=refresh_prices, args=(site.db.path, stop), daemon=True).start()
                 await super().main_loop()
@@ -839,9 +836,11 @@ def main():
     parser = Options(add_help=False, allow_abbrev=False)
     parser.add_argument("-h", "--help", action="store_true")
     parser.add_argument("--reset", action="store_true")
+    parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     if args.help:
-        print("python3 start.py [--reset]\n" + message("help"))
+        print("python3 start.py [--reset] [--no-browser]\n" + message("help"))
+        print("--no-browser  " + message("no_browser"))
         return
     os.umask(0o077)
     home = Path.home() / ".roan-os"
@@ -860,19 +859,18 @@ def main():
         diagnostic("Starting Python " + ".".join(map(str, sys.version_info[:3])))
         if args.reset and not reset(data):
             return
-        with ExitStack() as progress:
-            progress.enter_context(preparing())
-            bootstrap(home)
-            data.mkdir(exist_ok=True)
-            with socket.socket() as listener:
-                url = bind(listener)
-                configure(data, url)
-                sys.addaudithook(local_network)
-                # The embedded server and worker share this process and print their
-                # own diagnostics. Only the launcher writes to the user's terminal.
-                terminal = sys.stdout
-                with open(os.devnull, "w") as quiet, redirect_stdout(quiet), redirect_stderr(quiet):
-                    asyncio.run(serve(listener, url, terminal, progress.close))
+        bootstrap(home)
+        print("Starting", flush=True)
+        data.mkdir(exist_ok=True)
+        with socket.socket() as listener:
+            url = bind(listener)
+            configure(data, url)
+            sys.addaudithook(local_network)
+            # The embedded server and worker share this process and print their
+            # own diagnostics. Only the launcher writes to the user's terminal.
+            terminal = sys.stdout
+            with open(os.devnull, "w") as quiet, redirect_stdout(quiet), redirect_stderr(quiet):
+                asyncio.run(serve(listener, url, terminal, no_browser=args.no_browser))
     except (SystemExit, Exception) as exc:
         diagnostic("Startup failed", exc)
         raise

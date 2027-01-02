@@ -17,7 +17,8 @@ UNVERIFIED = {"CLOUD_GIT_BASE_UNVERIFIED", "CLOUD_SOURCE_UNVERIFIED", "CLOUD_GIT
               "CLOUD_SOURCE_CHANGED", "CLOUD_SNAPSHOT_EMPTY", EMPTY, "NOT_YOUR_TASK", "salvage:protected",
               "unpushed_kept", "salvage:unpushed_kept"}
 REBUILDABLE = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
-PROOF_FIELDS = ("finished_at", "receipt", "repo", "outputs", "uploaded_hashes", "ready_hashes", "folder_hashes")
+PROOF_FIELDS = ("finished_at", "receipt", "repo", "outputs", "uploaded_hashes", "ready_hashes", "folder_hashes",
+                "previous_hashes")
 
 
 def blocked(job):

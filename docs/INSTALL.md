@@ -1,4 +1,4 @@
-# ROAN OS 0.5.284 安装指南
+# ROAN OS 0.5.286 安装指南
 
 [English](INSTALL.en.md) · [返回首页](../README.zh.md)
 

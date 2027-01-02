@@ -14440,15 +14440,16 @@ async def admin_words(lang: str, request: Request, v: str = ""):
 
 # Same per-site release as /admin. Static-only upgrades can switch "current" while
 # this process is running, so keep compiled guides keyed by immutable release root.
-@lru_cache(maxsize=2)
-def _api_guides(root: Path, mirror: bool) -> bytes:
-    sources = [_read_regular(_safe_file_under(root, "docs/" + name)) for name in docs_center.GUIDES]
-    return release_assets.guides(root, mirror, sources)
+@lru_cache(maxsize=4)
+def _api_guides(root: Path, mirror: bool, edition="zh") -> bytes:
+    sources = [_read_regular(_safe_file_under(root, "docs/" + name)) for name in docs_center.guide_files(edition)]
+    return release_assets.guides(root, mirror, sources, edition)
 
 
 def warm_api_guides() -> None:
     """After listen, optional: the first reader compiles them when this has not run or failed."""
-    _api_guides(selected_release_root(), mirror_models.is_mirror(db))
+    for edition in ("zh", "en"):
+        _api_guides(selected_release_root(), mirror_models.is_mirror(db), edition)
 
 
 @lru_cache(maxsize=2)
@@ -14471,10 +14472,8 @@ def docs_asset(asset: str, request: Request, user: dict = Depends(api_auth)):
         headers["Vary"] = "X-AR-Lang"
     try:
         if asset == "api/index.json":
-            body, mime = _api_guides(root, mirror_models.is_mirror(db)), "application/json"
-            if lang == "ja":
-                body = docs_center.japanese_guides(body)
-            body = docs_center.with_client_guide(body, lang)
+            body, mime = _api_guides(root, mirror_models.is_mirror(db), edition), "application/json"
+            body = docs_center.with_client_guide(body, edition)
         else:
             mime = {"manual/index.json": "application/json", "reader.css": "text/css",
                     "manual/manual.pdf": "application/pdf"}.get(asset)
@@ -19978,15 +19977,16 @@ async def admin_words(lang: str, request: Request, v: str = ""):
 
 # Same per-site release as /admin. Static-only upgrades can switch "current" while
 # this process is running, so keep compiled guides keyed by immutable release root.
-@lru_cache(maxsize=2)
-def _api_guides(root: Path, mirror: bool) -> bytes:
-    sources = [_read_regular(_safe_file_under(root, "docs/" + name)) for name in docs_center.GUIDES]
-    return release_assets.guides(root, mirror, sources)
+@lru_cache(maxsize=4)
+def _api_guides(root: Path, mirror: bool, edition="zh") -> bytes:
+    sources = [_read_regular(_safe_file_under(root, "docs/" + name)) for name in docs_center.guide_files(edition)]
+    return release_assets.guides(root, mirror, sources, edition)
 
 
 def warm_api_guides() -> None:
     """After listen, optional: the first reader compiles them when this has not run or failed."""
-    _api_guides(selected_release_root(), mirror_models.is_mirror(db))
+    for edition in ("zh", "en"):
+        _api_guides(selected_release_root(), mirror_models.is_mirror(db), edition)
 
 
 @lru_cache(maxsize=2)
@@ -20009,10 +20009,8 @@ def docs_asset(asset: str, request: Request, user: dict = Depends(api_auth)):
         headers["Vary"] = "X-AR-Lang"
     try:
         if asset == "api/index.json":
-            body, mime = _api_guides(root, mirror_models.is_mirror(db)), "application/json"
-            if lang == "ja":
-                body = docs_center.japanese_guides(body)
-            body = docs_center.with_client_guide(body, lang)
+            body, mime = _api_guides(root, mirror_models.is_mirror(db), edition), "application/json"
+            body = docs_center.with_client_guide(body, edition)
         else:
             mime = {"manual/index.json": "application/json", "reader.css": "text/css",
                     "manual/manual.pdf": "application/pdf"}.get(asset)
@@ -25435,6 +25433,16 @@ async def worker_task_status(body: TaskStatusIn):
                 if row["status"] == "ready" and row["ready_at"] and row["expires_at"] > current:
                     ready = facts.setdefault("ready_hashes", {})
                     ready.setdefault(row["name"], []).append(row["sha256"])
+        # Continuations can change workers. Reuse the download authorization, without
+        # signing URLs or treating the parent's bytes as this task's output receipts.
+        finished = [tid for tid, facts in tasks.items() if facts["status"] in TERMINAL]
+        if finished:
+            marks = ",".join("?" for _ in finished)
+            for task in db.all(f"""SELECT * FROM tasks WHERE id IN ({marks}) AND worker_id=?
+                                  AND continued_from IS NOT NULL""", *finished, body.worker_id):
+                previous = continuation.previous_outputs(sys.modules[__name__], task)
+                if previous:
+                    tasks[task["id"]]["previous_hashes"] = sorted({a["sha256"] for a in previous})
     if body.snapshot_state_v1:
         for tid, waiting in work_snapshot.waiting(db, {k: v["status"] for k, v in result["tasks"].items()}).items():
             result["tasks"][tid]["snapshot_waiting"] = waiting

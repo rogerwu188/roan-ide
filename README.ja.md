@@ -10,7 +10,7 @@ cd roan-os/dispatch
 python3 start.py
 ```
 
-Mac または Linux
+Mac または Linux。ブラウザでコンソールが自動的に開きます。
 
 <img src="docs/overview.png" width="504" alt="ROAN OS の管理画面">
 

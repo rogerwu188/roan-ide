@@ -8,7 +8,7 @@ Leave the activation code blank and select **Next step** in the wizard, or omit 
 
 The site does not report usage, worker counts, versions or email digests to ROAN, fetch messages or check for updates automatically. It sends mail through your SMTP server. With local storage, files stay on your server. Models, code repositories and external storage you choose to use still require connections to their respective services.
 
-## Build and trust · ROAN OS 0.5.284
+## Build and trust · ROAN OS 0.5.286
 
 Run the command from the ROAN OS source root. The build reads `VERSION` there by default. To override it, specify `--version` followed by three dot-separated numbers. Keep the output directory outside the source tree.
 
