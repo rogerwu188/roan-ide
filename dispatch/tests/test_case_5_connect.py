@@ -198,7 +198,12 @@ def test_connect_api(std_server):
         examples = [line for line in r.text.splitlines() if "<instance>/install/connect.sh" in line]
         assert len(examples) == 3 and all(curl + " " in line for line in examples)
         assert [line.split("bash -s -- ")[1].split()[0] for line in examples] == ["--code", "--client", "--clients"]
-        assert '用法：' + curl + " '<实例>/install/connect.sh'" in r.text
+        # Usage is assembled from the selected language at runtime.
+        for args, prefix, host in (([], "用法：", "实例"), (["--lang", "en"], "Usage: ", "server")):
+            usage = subprocess.run(["bash", "-s", "--", *args, "--unknown"], input=r.text,
+                                   text=True, capture_output=True, timeout=30)
+            assert usage.returncode == 1
+            assert f"{prefix}{curl} '<{host}>/install/connect.sh' | bash -s -- --code 'ecc_...'" in usage.stderr
         assert 'SERVER="http://127.0.0.1:8787"' in r.text and "__AR_SERVER_URL__" not in r.text
         # The installer includes a key format validator, but never embeds a usable key.
         assert not re.search(r"ark_c_[A-Za-z0-9_-]{20,}", r.text)

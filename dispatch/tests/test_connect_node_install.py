@@ -16,8 +16,8 @@ import tarfile
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "server/static/connect.sh"
-ORIGIN = "https://synthetic.invalid"
+from connect_script_helpers import ORIGIN, render_installer
+
 OTHER = "https://elsewhere.invalid"
 KEY = "ark_c_" + "placeholder_" * 3
 OLD = "ark_c_" + "oldplaceholder_" * 2
@@ -68,10 +68,8 @@ def box(tmp_path):
                  "df", "uname", "sed", "tr", "head", "date", "cp", "sha256sum", "shasum"):
         if shutil.which(name):
             (tools / name).symlink_to(shutil.which(name))
-    source = SCRIPT.read_text().replace("__AR_SERVER_URL__", ORIGIN)
     rendered = tmp_path / "connect.sh"
-    rendered.write_text(source.replace('Path("/Applications")', 'home.parent / "Applications"')
-                        .replace("platform = sys.platform", "platform = 'linux'"))
+    rendered.write_text(render_installer("linux"))
     dist = make_dist(tmp_path)
     env = dict(HOME=str(home), PATH=str(tools), ROAN_KEY=KEY, TMPDIR=str(tmp_path),
                ROAN_NODE_DIST_URL=dist.as_uri())

@@ -400,7 +400,11 @@ def test_personal_key(runtime):
         assert meta.json()["last_used_at"] and key.startswith(meta.json()["prefix"]) and key not in meta.text
         wb = c.get(PATH, headers=me)
         assert key not in wb.text and len(wb.json()["clients"]) == 9
-        assert any(x["label"] == "Cursor" and x["connected"] for x in wb.json()["clients"])
+        # Task attribution works before discovery, but only a successful tools/list verifies Cursor.
+        assert next(x for x in wb.json()["clients"] if x["label"] == "Cursor")["connected"] is False
+        assert rpc("tools/list", sessions["cursor-vscode"]).json()["result"]["tools"]
+        clients = c.get(PATH, headers=me).json()["clients"]
+        assert next(x for x in clients if x["label"] == "Cursor")["connected"] is True
         assert c.post(path, headers=me, json=body).json()["key"] != key
         assert rpc("tools/list").status_code == 401
         assert c.get("/v1/me", headers=auth).status_code == 401
@@ -471,15 +475,21 @@ def test_auto_config(tmp_path, client_env):
         assert (tmp_path / "claude-actions").read_text().splitlines()[-1].endswith("Bearer " + key)
 
 
+def wb_examples(page):
+    start = page.index("function wbExamples(")
+    return page[start:page.index("\n  }", start) + 4]
+
+
 def test_cursor_example():
     node = shutil.which("node")
     if not node:
         pytest.skip("Workbench JavaScript requires Node")
     page = chinese((Path(__file__).resolve().parents[1] / "server/static/admin.html").read_text())
-    js = page[page.index("function wbExamples"):page.index("let poolRuleText", page.index("function wbExamples"))]
+    js = 'const $t = {lang: "zh"};\n' + wb_examples(page)
     base = "https://custom.example.org:8443"
     js += f'console.log(JSON.stringify(wbExamples("{base}")))'
     tabs = json.loads(subprocess.check_output([node, "-e", js], text=True))
+    assert next(row[2] for row in tabs if row[0] == "Codex").endswith(" --lang zh")
     labels = [row[0] for row in tabs]
     i = labels.index("Cursor")
     assert labels[i-1:i+2] == ["Claude Code", "Cursor", "cURL"]
@@ -525,7 +535,7 @@ def test_page():
     assert_dispatch_rules((root / "docs/PROTOCOL.md").read_text())
     assert "默认由算力池执行任务。" in page and "本地执行条件" in page
     assert "提交前发送通知，提交后返回任务编号。" in page
-    examples = page[page.index("function wbExamples"):page.index("let poolRuleText", page.index("function wbExamples"))]
+    examples = wb_examples(page)
     assert "$ROAN_KEY" in examples and "ark_c_" not in examples and ".key" not in examples
     for label in ("在终端运行命令后", "Claude 桌面", "Codex", "Claude Code", "cURL", "OpenAI SDK", "Anthropic SDK"):
         assert label in examples

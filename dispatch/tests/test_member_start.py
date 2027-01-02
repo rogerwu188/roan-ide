@@ -68,9 +68,13 @@ def test_first_task(runtime, width):
         def rpc(method, **params):
             r = mcp.post("/mcp", headers=headers, json=dict(jsonrpc="2.0", id=1, method=method, params=params))
             assert r.is_success and not r.json()["result"].get("isError")
-            headers.update({"Mcp-Session-Id": r.headers.get("mcp-session-id", "")})
+            if sid := r.headers.get("mcp-session-id"):
+                headers["Mcp-Session-Id"] = sid
+            return r.json()["result"]
 
         rpc("initialize", protocolVersion="2025-03-26", capabilities={}, clientInfo=dict(name="Codex", version="1"))
+        assert c.get("/v1/projects", headers=member).json()["has_connected_tool"] is False
+        assert rpc("tools/list")["tools"]
         expect(loc("#startTool h2")).to_have_text("已连接 Codex")
         # the held full key stays in the owner's guided panel, never in the command/example
         expect(panel.locator(".startKey output")).to_have_text(token)

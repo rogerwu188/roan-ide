@@ -11,15 +11,13 @@ import threading
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 
 from common import config
+from server.i18n import known as known_language
+from server.install_pkg import connect_instructions
 from server.mcp_app import POOL_RULE_TEXT
 
 TOOLS = {"codex": "Codex", "claude_code": "Claude Code"}
 INSTANCE = "roan-agent"
 BEGIN, END = "<!-- ROAN-POOL:BEGIN -->", "<!-- ROAN-POOL:END -->"
-COMMAND = """# /roan — 一定派单
-把下面的任务描述作为 prompt 调用 ROAN 算力池连接器的 submit_task 派单，不在本地执行；能识别当前仓库时带上 repo。
-任务描述：$ARGUMENTS
-派完立即回报单号（task id），并用 list_events 跟进回执。"""
 
 
 def files(tool):
@@ -124,39 +122,62 @@ def add_config(tool, data, url, key):
     return json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False).encode() + b"\n"
 
 
-def add_rule(data, text):
+def add_rule(data, text, *, command, localize):
     old = (data or b"").decode()
     if BEGIN in old or END in old:
-        check(old.count(BEGIN) == old.count(END) == 1 and old.index(BEGIN) < old.index(END))
-        return data
-    check(not old or text != COMMAND)  # never overwrite a hand-written /roan
+        lines = old.splitlines()
+        check(old.count(BEGIN) == old.count(END) == 1 and BEGIN in lines and END in lines
+              and old.index(BEGIN) < old.index(END))
+        if not localize:
+            return data
+        return (old[:old.index(BEGIN)] + f"{BEGIN}\n{text}\n" + old[old.index(END):]).encode()
+    check(not old or not command)  # never overwrite a hand-written /roan
     return ((old + "\n\n" if old else "") + f"{BEGIN}\n{text}\n{END}\n").encode()
 
 
-def install(tool, url, key):
+def install(tool, url, key, lang):
     rules, command, target = files(tool)
+    rule_text, command_text = connect_instructions(lang or "zh")
+    if not lang:
+        rule_text = POOL_RULE_TEXT  # Older consoles did not send a language.
     changes = {}
-    for path, text in ((rules, POOL_RULE_TEXT), (command, COMMAND), (target, None)):
+    for path, text in ((rules, rule_text), (command, command_text)):
         before = read(path)
-        data = before[0]
-        new = add_config(tool, data, url, key) if text is None else add_rule(data, text)
-        if new != data:
+        new = add_rule(before[0], text, command=path == command, localize=bool(lang))
+        if new != before[0]:
             changes[path] = before, (new, 0o600)
+    if key is not None:
+        before = read(target)
+        changes[target] = before, (add_config(tool, before[0], url, key), 0o600)
     return changes
 
 
-def backup(changes, rollback):
+def appended_notes(record, data):
+    # Records from the original launcher always ended with the closing marker and a newline.
+    check(data is not None)
+    end = record.get("size") or data.index(END.encode()) + len(END) + 1
+    check(digest(data[:end]) == record["installed"])
+    return data[end:]
+
+
+def backup(changes, rollback, records):
     # Finish all private backups before the first replacement. Only hashes and
     # backup names go into SQLite, never the generated key or file contents.
-    records = {}
     for path, ((data, mode), (new, _)) in changes.items():
-        record = {"mode": mode, "installed": digest(new)}
-        if data is not None:
-            saved = stage(path, data, path.name + ".bak-")
-            rollback.callback(saved.unlink, missing_ok=True)
-            record.update(backup=saved.name, original=digest(data))
-        records[str(path)] = record
-    return records
+        record = records.get(str(path))
+        if record is None:
+            record = {"mode": mode}
+            if data is not None:
+                saved = stage(path, data, path.name + ".bak-")
+                rollback.callback(saved.unlink, missing_ok=True)
+                record.update(backup=saved.name, original=digest(data))
+            records[str(path)] = record
+        else:
+            # A language change must keep the first backup and respect edits made since installation.
+            notes = appended_notes(record, data)
+            check(new.endswith(notes))
+            new = new.removesuffix(notes)
+        record.update(installed=digest(new), size=len(new))
 
 
 def codex_settings(doc):
@@ -222,10 +243,7 @@ def restore(tool, records, key_hash):
             after = restored, record["mode"] if restored == original else mode
         else:
             # Only strip a marked block when it still matches our installation.
-            base = original or b""
-            end = data.index(END.encode()) + len(END) + 1
-            check(data.startswith(base) and digest(data[:end]) == record["installed"])
-            after = base + data[end:], mode
+            after = (original or b"") + appended_notes(record, data), mode
         changes[path] = before, after
     return changes
 
@@ -240,7 +258,7 @@ def logins(site):
     return next(iter(site.db.terminals.local_logins.values()), {})
 
 
-def update(site, url, tool, email, connect):
+def update(site, url, tool, email, connect, lang=None):
     check(tool in TOOLS)
     with ExitStack() as rollback:
         with site.db.conn.transaction():
@@ -251,12 +269,18 @@ def update(site, url, tool, email, connect):
                 check(logins(site).get(tool, "missing") != "missing")
                 if saved:
                     check(saved["url"] == url)
-                    return
-                label = TOOLS[tool]
-                row, key = site.issue_client_key(label, "submitter", "cli", label, email, tool, owner_email=email)
-                changes = install(tool, url + "/mcp", key)
-                record = dict(owner=email, id=row["id"], url=url, files=backup(changes, rollback))
-                site.db.run("INSERT INTO meta(key,value) VALUES(?,?)", "local_tool." + tool, json.dumps(record))
+                    if not lang or saved.get("lang") == lang:
+                        return
+                    key = None  # Only the two instruction files need to change.
+                else:
+                    label = TOOLS[tool]
+                    row, key = site.issue_client_key(label, "submitter", "cli", label, email, tool, owner_email=email)
+                    saved = dict(owner=email, id=row["id"], url=url, files={})
+                changes = install(tool, url + "/mcp", key, lang)
+                backup(changes, rollback, saved["files"])
+                saved["lang"] = lang
+                site.db.run("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                            "local_tool." + tool, json.dumps(saved))
             else:
                 if not saved:
                     return
@@ -304,7 +328,7 @@ def routes(site, url):
         connect = request.method == "POST"
         try:
             with lock:
-                update(site, url, tool, email, connect)
+                update(site, url, tool, email, connect, known_language(request.headers.get("X-AR-Lang")))
         except (OSError, ImportError, ValueError, TypeError, KeyError, RecursionError):
             # Parser errors can quote a line containing a credential.
             raise HTTPException(409) from None

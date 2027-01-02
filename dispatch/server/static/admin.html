@@ -9915,13 +9915,14 @@ $t.start();   // the page's own HTML, before any data is in it
     }
     const header = labels => el("thead", {}, el("tr", {}, labels.map(x => el("th", {scope:"col"}, x))));
     const cell = (...v) => el("td", {}, ...v);
-    let title;
-    $t.now(() => { title = standalone ? $t`用量` : $t`用量对账`; });
-    $t.now(() => {
+    let selfOnly = false;
+    function paintTitle() {
+      const title = selfOnly ? $t`我的用量` : standalone ? $t`用量` : $t`用量对账`;
       $("#navUsage .lbl").textContent = $("#usagePage h1").textContent = title;
-      $("#usageLegacy > summary").textContent = $t`终端与账号`;
-    });
-    let params, data, dims, counters, discount, controller, generation = 0;
+    }
+    $t.now(paintTitle);
+    $t.now(() => { $("#usageLegacy > summary").textContent = $t`终端与账号`; });
+    let params, data, dims, visibleDims, counters, discount, controller, generation = 0;
     let mirrorSession = false, balanceDenied = false, needsCheck = false, away = false, suspended = null;
     let callerTitle;
     $t.now(() => { callerTitle = $t`调用方`; });
@@ -10012,6 +10013,7 @@ $t.start();   // the page's own HTML, before any data is in it
       for (const [k,name] of Object.entries({project:$t`全部项目`,member:$t`全部成员`,
           model:$t`全部模型`,channel:$t`全部渠道`,
           ...(data.callers ? {caller:$t`全部调用方`} : {})})) {
+        if (!Object.hasOwn(visibleDims,k)) continue;
         const picked = params.get(k);
         const values = new Set(data.options[k]);
         if (picked && k !== "channel") values.add(picked);
@@ -10240,6 +10242,7 @@ $t.start();   // the page's own HTML, before any data is in it
       if (!data.groups.channel.image && !data.groups.channel.video && !data.groups.channel.audio) return null;
       const panel=el("details",{class:"uPanel",id:"usageMedia"},el("summary",{},$t`媒体生成`));
       for (const dim of ["project","member"]) {
+        if (!Object.hasOwn(visibleDims,dim)) continue;
         const list=Object.entries(data.groups[dim]).filter(([,row])=>row.media_success!=null);
         panel.append(el("div",{class:"uList"},note(dims[dim]),list.map(([k,r])=>el("span",{},$t`${label(dim,k)} · 成功 ${num(r.media_success)} / ${num(r.media_orders)}`))));
       }
@@ -10578,8 +10581,10 @@ $t.start();   // the page's own HTML, before any data is in it
           const row = el("tr",{class:child?"uChild":r.children?"uExpand":"",hidden:child,"data-group":v},th,values(r,filters));
           tbody.append(row);
           if (r.children) {
-            for (const [dim,group] of Object.entries(r.children))
+            for (const [dim,group] of Object.entries(r.children)) {
+              if (!Object.hasOwn(visibleDims,dim)) continue;
               for (const [sub,x] of byCost(dim,group)) kids.push(addRow(dim,sub,x,filters));
+            }
             row.onclick = () => {
               const open = toggle.getAttribute("aria-expanded")==="false";
               toggle.setAttribute("aria-expanded",String(open)); toggle.textContent=(open?"▾ ":"▸ ")+name;
@@ -10589,12 +10594,12 @@ $t.start();   // the page's own HTML, before any data is in it
           return row;
         }
         for (const [v,row] of byCost(by,data.groups[by])) addRow(by,v,row);
-        panel.replaceChildren(head($t`用量统计`,tabs(dims,by,k=>{ params.set("by",k); sync(); show(k); })),
+        panel.replaceChildren(head($t`用量统计`,tabs(visibleDims,by,k=>{ params.set("by",k); sync(); show(k); })),
           !tbody.rows.length ? el("div",{class:"uEmpty"},empty) :
           scroll(el("table",{class:"uTable"},header([$t`名称`,amountLabel()+" (USD)",...gapColumn(),...extraColumns(),...columns.map(k=>counters[k])]),
             tbody,el("tfoot",{},el("tr",{},el("th",{},$t`合计`),values(data.total))))));
       }
-      show(Object.hasOwn(dims,params.get("by")) ? params.get("by") : "day");
+      show(Object.hasOwn(visibleDims,params.get("by")) ? params.get("by") : "day");
       return panel;
     }
     function catalog() {
@@ -10727,6 +10732,9 @@ $t.start();   // the page's own HTML, before any data is in it
     }
     function render() {
       dims = data.callers ? {...baseDims,caller:$t`按调用方`} : baseDims;
+      // Keep all export dimensions available, including on saved links grouped by member.
+      visibleDims = {...dims};
+      if (selfOnly) delete visibleDims.member;
       counters = data.callers ? {...baseCounters,requests:$t`总请求数`} : baseCounters;
       // Mirrors receive settled amounts without the underlying commercial terms.
       discount = !data.budget.rates || Object.values(data.budget.rates).some(n=>n!==100);
@@ -10758,12 +10766,26 @@ $t.start();   // the page's own HTML, before any data is in it
       filters.replaceChildren(); root.replaceChildren();
     }
     function identify(u,newIdentity) {
+      if (newIdentity) {
+        selfOnly = memberSession ? null : false;
+        paintTitle();
+      }
       mirrorSession = !apiKey && mirrorSite && !u.mirrors && u.via==="session" &&
         typeof u.email==="string" && !!u.email.trim() &&
         document.querySelector('meta[name="ar-mirror"]')?.content!=="0";
       if (newIdentity) balanceDenied = false;
       needsCheck = false;
       if (!mirrorSession || u.role!=="admin") balance.stop();
+    }
+    function setScope(personal) {
+      if (personal === selfOnly) return;
+      const initial = selfOnly === null;
+      selfOnly = personal;
+      paintTitle();
+      // Projects and the first report load concurrently. A later role change needs a fresh report.
+      if (view !== "usage") return;
+      if (!initial) { clear(); load(); }
+      else if (data && personal) render();
     }
     // A cookie may have changed in another tab. Never show the previous report
     // while checking it. Only an uninterrupted, same-user tab return can reuse it.
@@ -10876,7 +10898,7 @@ $t.start();   // the page's own HTML, before any data is in it
       $("#usageLegacy").open = false;
       load();
     }
-    return {enter,clear,load,identify,
+    return {enter,clear,load,identify,setScope,
       get sessionSignal() { return mirrorSession && view==="usage" ? controller?.signal : null; }};
   })();
 
@@ -16419,6 +16441,7 @@ $t.start();   // the page's own HTML, before any data is in it
   }
   function renderProjects(r) {
     projects = r.projects || []; ownProject = r.own || null;
+    usagePage.setScope(memberSession && r.usage_self_only === true);
     if (r.default_label) defaultLabel = r.default_label;
     const scoped = scopedView() && view !== "workbench" && view !== "connect" && view !== "project" && view !== "feed";
     $("#noProjects").hidden = !memberSession || projects.length > 0;
@@ -21730,7 +21753,7 @@ $t.start();   // the page's own HTML, before any data is in it
   const connectPage = $("#connectPage");
   const connectNav = $('#menu [data-v="connect"]');
   // The tools' own names are ids (kept in Chinese in the settings and the server); this is what is shown.
-  const connectToolName = name => /* i18n-key */ ["Claude 桌面", "Codex 桌面", "通义灵码", OTHER_MCP].includes(name) ? $t.text(name) : name;
+  const connectToolName = name => /* i18n-key */ ["Claude 桌面", "Codex 桌面", "通义灵码", "程序", "主控 agent", OTHER_MCP].includes(name) ? $t.text(name) : name;
   // The name a connection has while nobody named it: 个人接入 Key, 个人接入 Key · Codex 2.
   const connectionName = (name, custom) => !custom && /^个人接入 Key(?= · |$)/.test(name || "") ? $t`个人接入 Key${name.slice(8)}` : name;
   function paintConnectBadge(connected) {
@@ -22243,13 +22266,13 @@ $t.start();   // the page's own HTML, before any data is in it
     return [
       ...[[$t`Claude 桌面`,"claude_desktop"], ["Codex","codex"]].map(([label, type]) =>
         [label, $t`在终端运行命令后，重启 ${label}${type === "codex" ? $t`（桌面和命令行）` : ""}。`,
-         "__INSTALL_CURL__ '" + base + "/install/connect.sh' | bash -s -- --client " + type + " --instance roan-agent"]),
+         "__INSTALL_CURL__ '" + base + "/install/connect.sh' | bash -s -- --client " + type + " --instance roan-agent" + " --lang " + $t.lang]),
       ["Orca", $t`在 Orca 中新建 Claude Code 或 Codex 会话。`,
-       "__INSTALL_CURL__ '" + base + "/install/connect.sh' | bash -s -- --client orca --instance roan-agent"],
+       "__INSTALL_CURL__ '" + base + "/install/connect.sh' | bash -s -- --client orca --instance roan-agent" + " --lang " + $t.lang],
       ["Gemini CLI", $t`在终端运行命令后，新建 Gemini 会话。`,
-       "__INSTALL_CURL__ '" + base + "/install/connect.sh' | bash -s -- --client gemini --instance roan-agent"],
+       "__INSTALL_CURL__ '" + base + "/install/connect.sh' | bash -s -- --client gemini --instance roan-agent" + " --lang " + $t.lang],
       ["Claude Code", $t`在终端运行命令后，重启 Claude Code。`,
-       "__INSTALL_CURL__ '" + base + "/install/connect.sh' | bash -s -- --client claude_code --instance roan-agent"],
+       "__INSTALL_CURL__ '" + base + "/install/connect.sh' | bash -s -- --client claude_code --instance roan-agent" + " --lang " + $t.lang],
       ["Cursor", $t`将配置写入 ~/.cursor/mcp.json 后重启 Cursor。`,
         JSON.stringify({ mcpServers: { roan: { url, headers: { Authorization: "Bearer $ROAN_KEY" } } } }, null, 2)],
       ["cURL", $t`设置环境变量 ROAN_KEY 后运行命令。`,
@@ -22262,22 +22285,29 @@ $t.start();   // the page's own HTML, before any data is in it
   }
   // the default dispatch rule text comes from the server (same source connect.sh writes into rule files).
   // a failed read is not cached (the next open asks again) and never ends up on the clipboard.
-  let poolRuleText = null;
+  const poolRules = new Map();
+  const poolRuleText = () => poolRules.get($t.lang);
   async function loadPoolRuleText() {
-    if (poolRuleText) return poolRuleText;
+    const lang = $t.lang;
+    if (poolRules.has(lang)) return poolRules.get(lang);
     try {
-      const r = await fetch("/v1/dispatch-rules/text", { cache: "no-store", credentials: "same-origin" });
-      if (r.ok) poolRuleText = (await r.text()) || null;
+      const r = await fetch("/v1/dispatch-rules/text", { cache: "no-store", credentials: "same-origin", headers: { "X-AR-Lang": lang } });
+      const text = r.ok && await r.text();
+      if (text) poolRules.set(lang, text);
     } catch (e) { /* shown as a failure, asked again next time */ }
-    return poolRuleText || "";
+    return poolRules.get(lang) || "";
   }
   // what each tool really does after connecting (connect.sh): where to type, whether the
   // default dispatch rule is written for it (rule file) or pasted by hand (and where), whether /roan exists
   // (Claude Code: ~/.claude/commands/roan.md) and whether a working directory can be bound to a project
   // (--project: Claude Code here; Cursor is set up with JSON, not the command). Programs get no chat steps.
   const EXAMPLE_TASK = () => $t`用算力池按时间顺序生成门店开业检查清单。`;
+  function connectProjectLabel(name) {
+    const label = projectLabel(name);
+    return name === "default" && label === defaultLabel ? $t.text(defaultLabel) : label;
+  }
   const TOOL_HOW = $t.live(() => ({
-    "Claude 桌面": { say: $t`在 Claude 桌面对话中输入`, paste: $t`粘贴到 Claude 桌面 → 设置 → 个人偏好` },
+    claude_desktop: { say: $t`在 Claude 桌面对话中输入`, paste: $t`粘贴到 Claude 桌面 → 设置 → 个人偏好` },
     "Claude Code": { say: $t`在 Claude Code 中输入`, file: $t`规则自动写入 CLAUDE.md。`, slash: true, bind: true },
     "Codex": { say: $t`在 Codex 对话中输入`, file: $t`规则自动写入 AGENTS.md。` },
     "Gemini CLI": { say: $t`在 Gemini 会话中输入`, file: $t`规则自动写入 GEMINI.md。` },
@@ -22289,7 +22319,8 @@ $t.start();   // the page's own HTML, before any data is in it
     "OpenAI SDK": { program: $t`将 input 的值替换为任务描述`, after: $t`运行后在终端查看结果。` },
     "Anthropic SDK": { program: $t`将 content 的值替换为任务描述`, after: $t`运行后在终端查看结果。` },
   }));
-  const toolHow = name => TOOL_HOW[name] || { say: name === OTHER_MCP ? $t`在工具的对话中输入` : $t`在 ${name} 对话中输入`,
+  const knownTool = name => name === $t`Claude 桌面` ? TOOL_HOW.claude_desktop : TOOL_HOW[name];
+  const toolHow = name => knownTool(name) || { say: name === OTHER_MCP ? $t`在工具的对话中输入` : $t`在 ${name} 对话中输入`,
     paste: $t`粘贴到工具的自定义规则或指令中。` };
   // the rule, for the tools it applies to: 复制派单规则 + where it goes; the full original folded (查看规则原文).
   // one maker for 单个接入's 派单示例 and 批量接入's 手动粘贴 — the same text (poolRuleText), the same copy.
@@ -22297,10 +22328,10 @@ $t.start();   // the page's own HTML, before any data is in it
     const rulePre = el("pre", { tabindex: "0", class: "wbRuleText" });
     const ruleCopy = el("button", { type: "button", class: "wbRuleCopy", disabled: "" }, $t`复制规则`);
     const ruleRaw = el("details", { class: "wbRuleRaw" }, el("summary", {}, $t`查看规则`), rulePre);
-    ruleCopy.onclick = () => { if (poolRuleText && rulePre.textContent === poolRuleText) copyText(rulePre, ruleCopy); };
+    ruleCopy.onclick = () => { if (poolRuleText() && rulePre.textContent === poolRuleText()) copyText(rulePre, ruleCopy); };
     const paintRule = () => {
-      const ok = !!poolRuleText;
-      rulePre.textContent = ok ? poolRuleText : $t`规则加载失败，请刷新页面。`;
+      const ok = !!poolRuleText();
+      rulePre.textContent = ok ? poolRuleText() : $t`规则加载失败，请刷新页面。`;
       ruleCopy.disabled = !ok;
       ruleCopy.textContent = $t`复制规则`;
     };
@@ -22328,7 +22359,7 @@ $t.start();   // the page's own HTML, before any data is in it
         if (how.paste) {
           rows.push(el("div", { class: "wbRuleRow" }, ruleCopy, el("span", { class: "wbLabel" }, how.paste)));
         }
-        if (how.file || (how.paste && TOOL_HOW[name])) rows.push(el("span", { class: "wbLabel" }, $t`输入「本地做」改为本机执行。`));
+        if (how.file || (how.paste && knownTool(name))) rows.push(el("span", { class: "wbLabel" }, $t`输入「本地做」改为本机执行。`));
         if (how.file || how.paste) rows.push(ruleRaw);
       }
       body.replaceChildren(...rows);
@@ -22368,7 +22399,7 @@ $t.start();   // the page's own HTML, before any data is in it
   const BATCH_CLIENTS = $t.live(() => [["claude_desktop", $t`Claude 桌面`], ["claude_code", "Claude Code"], ["codex", "Codex"],
     ["cursor", "Cursor"], ["gemini", "Gemini CLI"], ["orca", "Orca"]]);
   const batchCommand = (base, types) => "__INSTALL_CURL__ '" + base + "/install/connect.sh' | bash -s -- --clients " +
-    BATCH_CLIENTS.map(c => c[0]).filter(t => types.includes(t)).join(",") + " --instance roan-agent";
+    BATCH_CLIENTS.map(c => c[0]).filter(t => types.includes(t)).join(",") + " --instance roan-agent" + " --lang " + $t.lang;
   // one line, only when a chosen / ticked tool needs Node.js: Claude 桌面 connects through npx mcp-remote and
   // Gemini CLI's setup checks node (Cursor here is a URL config: 批量 writes it without node, 单个 is pasted JSON). The
   // browser cannot see this computer: the connect command checks for Node.js and installs it when it is missing.
@@ -22636,7 +22667,7 @@ $t.start();   // the page's own HTML, before any data is in it
     const fillTargets = () => {
       const keep = target.value;
       target.replaceChildren(el("option", { value: "" }, $t`选择项目`),
-        ...(wbData?.projects || []).map(p => el("option", { value: p.name }, projectLabel(p.name))));
+        ...(wbData?.projects || []).map(p => el("option", { value: p.name }, connectProjectLabel(p.name))));
       target.value = [...target.options].some(o => o.value === keep) ? keep : "";
     };
     fillTargets();
@@ -24342,7 +24373,7 @@ $t.start();   // the page's own HTML, before any data is in it
   const WB_CONN_SHOW = 3;
   let wbConnAll = false, wbConnOwner = "", wbConnSig = "", wbConnMark = null;
   let wbDispEdit = null;   // example-change: { key, cid, value, err, saving } while the viewer names one row; polls keep it
-  const connTime = c => parseTs(c.last_used_at || "")?.getTime() ?? -Infinity;
+  const connTime = c => parseTs((c.connection_state === "failed" ? c.last_attempt_at : c.last_used_at) || "")?.getTime() ?? -Infinity;
   // whose a row is comes from the server's real ownership (owner_email), never from a name; a row with
   // no owner is 项目共享. A row is one connection record; several rows of the same 派单人 (tools / reconnect) stay
   // separate rows and share the one display name the server derives from the dispatcher identity.
@@ -24411,7 +24442,7 @@ $t.start();   // the page's own HTML, before any data is in it
     const rows = own ? (data.clients || []).filter(c => c.connected === true).map((c, i) => [c, i, connTime(c)])
       .sort((a, b) => (b[2] - a[2]) || (a[1] - b[1])).map(x => x[0]) : [];
     if (!rows.length) { wbWhoSig = ""; box.hidden = true; box.replaceChildren(); return; }
-    const sig = myEmail + "\u0001" + JSON.stringify(data.projects.map(p => [p.name, p.display_name, p.repos]));
+    const sig = $t.lang + "\u0001" + myEmail + "\u0001" + JSON.stringify(data.projects.map(p => [p.name, p.display_name, p.repos]));
     if (sig !== wbOpeningsSig) loadOpenings(sig);
     const ready = sig === wbOpeningsSig;
     const client = rows.find(c => wbConnKey(c) === wbWhoPick.client) || rows[0];
@@ -24419,7 +24450,7 @@ $t.start();   // the page's own HTML, before any data is in it
     const names = client.effective_projects || data.projects.map(p => p.name);
     const pick = names.length === 1 ? names[0] : names.includes(wbWhoPick.project) ? wbWhoPick.project : "";
     const text = pick && ready ? (wbOpenings.get(pick) || "") : "";
-    const view = JSON.stringify([rows.map(c => [wbConnKey(c), wbConnInfo(c)]), wbConnKey(client), names.map(projectLabel),
+    const view = JSON.stringify([rows.map(c => [wbConnKey(c), wbConnInfo(c)]), wbConnKey(client), names.map(connectProjectLabel),
       pick, text, ready, data.projects.length]);
     if (view === wbWhoSig && !box.hidden) return;   // polls keep the open select, focus and 已复制 as they are
     wbWhoSig = view;
@@ -24438,10 +24469,10 @@ $t.start();   // the page's own HTML, before any data is in it
     } else if (!names.length) {
       kids.push(line($t`可用项目`, el("span", { class: "wbLabel" }, $t`暂无授权项目，请联系管理员。`)));
     } else {
-      kids.push(line($t`可用项目`, el("span", {}, names.map(projectLabel).join($t`、`))));
+      kids.push(line($t`可用项目`, el("span", {}, names.map(connectProjectLabel).join($t`、`))));
       if (names.length > 1)
         kids.push(line($t`目标项目`, tabs($t`选择目标项目`,
-          names.map(n => [n, projectLabel(n), n === pick, v => { wbWhoPick.project = v; }]))));
+          names.map(n => [n, connectProjectLabel(n), n === pick, v => { wbWhoPick.project = v; }]))));
       const out = el("output", { class: text ? "" : "wait", "aria-label": $t`项目指令` },
         text || (!pick ? $t`选择项目后可复制指令。` : ready ? $t`项目指令加载失败，请稍后重试。` : $t`加载中…`));
       const btn = el("button", { type: "button", disabled: text ? null : "", onclick: e => copyValue(text, out, e.currentTarget) }, $t`复制`);
@@ -24456,28 +24487,32 @@ $t.start();   // the page's own HTML, before any data is in it
   }
   function renderConnected(data, connected) {
     const box = $("#wbConnected");
+    const fullPage = connectPage.contains(box);
+    const failures = fullPage ? data.clients.filter(c => c.connection_state === "failed" &&
+      !c.shared && sameEmail(c.owner_email, data.email)) : [];
     const owner = (myEmail || "") + "\u0001" + (data.email || "");
     if (owner !== wbConnOwner) { wbConnOwner = owner; wbConnAll = false; wbDispEdit = null; }   // another account / board: drop any open editor
-    const rows = connected.map((c, i) => [c, i, connTime(c)])
+    const rows = connected.concat(failures).map((c, i) => [c, i, connTime(c)])
       .sort((a, b) => (b[2] - a[2]) || (a[1] - b[1])).map(x => x[0]);   // newest first; no time last, in server order
     const many = rows.length > WB_CONN_SHOW, all = many && wbConnAll;
     const view = (all ? rows : rows.slice(0, WB_CONN_SHOW)).map(c => {
       const info = wbConnInfo(c);
-      return { c, info, key: wbConnKey(c), editable: wbConnEditable(c, data),
-               project: c.effective_projects ? (c.effective_projects.map(projectLabel).join($t`、`) || $t`已失效 · 无可用项目`)
-                 : c.project ? projectLabel(c.project) : $t`未绑定`,
-               time: c.last_used_at ? fmtTime(c.last_used_at) : $t`暂无记录` };
+      const failed = c.connection_state === "failed";
+      const time = failed ? c.last_attempt_at : c.last_used_at;
+      return { c, info, failed, key: wbConnKey(c), editable: !failed && wbConnEditable(c, data),
+               project: c.effective_projects ? (c.effective_projects.map(connectProjectLabel).join($t`、`) || $t`已失效 · 无可用项目`)
+                 : c.project ? connectProjectLabel(c.project) : $t`未绑定`,
+               time: time ? fmtTime(time) : $t`暂无记录` };
     });
     // an editor whose row is gone, folded away, no longer editable (another account / view) is dropped at once
     if (wbDispEdit && !view.some(r => r.key === wbDispEdit.key && r.c.id === wbDispEdit.cid && r.editable)) wbDispEdit = null;
     const shown = view.map(r => {
       const ed = wbDispEdit && wbDispEdit.key === r.key && wbDispEdit.cid === r.c.id ? wbDispEdit : null;
-      return [r.key, r.info.tool, r.project, r.time, r.info.shared, r.info.owner, r.info.name, r.editable,
+      return [r.key, r.info.tool, r.project, r.time, r.failed, r.info.shared, r.info.owner, r.info.name, r.editable,
               r.c.dispatcher_custom ? 1 : 0, ed ? [ed.err || ""] : null];
     });
-    const sig = JSON.stringify([owner, rows.length, all, !!apiKey, myEmail || "", shown]);
-    const fullPage = connectPage.contains(box);
-    const heading = fullPage ? $t`已接入的工具` : $t`已接入`;
+    const sig = JSON.stringify([owner, rows.length, all, !!apiKey, myEmail || "", fullPage, failures.length, shown]);
+    const heading = failures.length ? $t`接入记录` : fullPage ? $t`已接入的工具` : $t`已接入`;
     if (sig === wbConnSig && box.childElementCount === (rows.length || fullPage ? 1 : 0)) return;   // same list: leave it be (no flicker, typing kept)
     wbConnSig = sig;
     const oldList = box.querySelector(".wbConnList"), keepTop = oldList ? oldList.scrollTop : 0;
@@ -24501,6 +24536,8 @@ $t.start();   // the page's own HTML, before any data is in it
       const who = el("div", { class: "wbConnWho" },
         el("b", { class: "wbConnName" }, info.name),
         el("span", { class: "wbConnOwner" }, info.owner),
+        r.failed ? el("span", { class: "err" }, $t`连接失败`) :
+          failures.length ? el("span", { class: "ok" }, $t`已连接`) : null,
         editable && !ed ? el("button", { type: "button", class: "wbConnAct", onclick: e => {
           e.stopPropagation();
           wbDispEdit = { key, cid: c.id, value: c.dispatcher_custom ? (c.dispatcher_name || "") : "", err: "", focus: true };
@@ -24542,7 +24579,7 @@ $t.start();   // the page's own HTML, before any data is in it
       el("div", { class: "wbSecHead" }, el("h3", { title: $t`累计接入记录数` }, heading,
         el("span", { class: "wbConnN tn" }, $t`${rows.length} 条`)), more),
       el("div", { class: "wbConnCols", "aria-hidden": "true" }, el("span", { class: "wbConnWhoCol" }, $t`提交人 · 所属账号`),
-        el("span", {}, $t`工具`), el("span", {}, $t`绑定项目`), el("span", {}, $t`最近连接`)),
+        el("span", {}, $t`工具`), el("span", {}, $t`绑定项目`), el("span", {}, failures.length ? $t`最近尝试` : $t`最近连接`)),
       list));
     wbConnMark = markLong; markLong();   // drawn while hidden: measured again when the drawer opens
     if (all && keepTop) list.scrollTop = keepTop;

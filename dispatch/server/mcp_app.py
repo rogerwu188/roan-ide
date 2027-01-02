@@ -11,7 +11,7 @@ import json
 import logging
 import secrets
 import threading
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Annotated, Any, Callable, Literal, Optional
 
@@ -57,6 +57,22 @@ WORKER_TOOLS = {"submit_task", "get_task_status", "get_task_result", "check_inbo
                 "done_ticket", "cancel_task", "redirect_ticket", "create_upload", "complete_upload"}
 
 
+def handshake_succeeded(method, request_id, body):
+    """A JSON-RPC error is often an HTTP 200. Check the actual reply sent by the stateless JSON transport."""
+    try:
+        reply = json.loads(body)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(reply, dict) or reply.get("id") != request_id or "error" in reply:
+        return False
+    result = reply.get("result")
+    if not isinstance(result, dict):
+        return False
+    if method == "initialize":
+        return isinstance(result.get("serverInfo"), dict) and bool(result.get("protocolVersion"))
+    return isinstance(result.get("tools"), list)
+
+
 class BearerGuard:
     """ASGI wrapper: 401 unless `Authorization: Bearer <token>` is a credential auth() knows.
     auth(token) -> the user (a dict) or None."""
@@ -74,9 +90,13 @@ class BearerGuard:
         identity = self.clients.get((cid, "id", sid)) if sid else None
         data = bytearray()
         new_id = None
+        method = request_id = attempted_at = None
+        response = bytearray()
+        status = None
+        complete = False
 
         async def read():
-            nonlocal new_id
+            nonlocal new_id, method, request_id, attempted_at
             msg = await receive()
             if msg["type"] != "http.request":
                 return msg
@@ -89,7 +109,9 @@ class BearerGuard:
                     payload = json.loads(data)
                 except (ValueError, RecursionError):
                     payload = None
-                if isinstance(payload, dict) and payload.get("method") == "initialize":
+                if isinstance(payload, dict):
+                    method, request_id = payload.get("method"), payload.get("id")
+                if method == "initialize":
                     # The SDK prepares options on every POST. Only initialize returns the instructions.
                     if user.get("via") == "worker":
                         worker_access.observe("M3", 200, "RULES_FILTERED", tool="initialize")
@@ -107,14 +129,43 @@ class BearerGuard:
             audit_events.identify(user, client[1])
             if user.get("personal"):
                 self.ops.record_client(user, client)
+            if user.get("client_id") and method in ("initialize", "tools/list"):
+                attempted_at = self.ops.now()
+                self.ops.record_mcp_connection(user, attempted_at, "pending")
             return msg
 
         async def reply(msg):
-            if new_id and msg["type"] == "http.response.start" and msg["status"] == 200:
-                msg["headers"].append((b"mcp-session-id", new_id))
+            nonlocal status, complete
+            if msg["type"] == "http.response.start":
+                status = msg["status"]
+                if new_id and status == 200:
+                    msg["headers"].append((b"mcp-session-id", new_id))
             await send(msg)
+            if attempted_at and status == 200 and msg["type"] == "http.response.body":
+                response.extend(msg.get("body", b""))
+                complete = not msg.get("more_body")
 
-        await self.app(scope, read, reply)
+        # An authenticated initialization can fail in the transport before the SDK
+        # reads the body. Inspect small RPCs first and replay the original frames.
+        frames = deque()
+        if user.get("client_id"):
+            while len(data) <= 65536:
+                frame = await read()
+                frames.append(frame)
+                if not frame.get("more_body"):
+                    break
+
+        async def replay():
+            return frames.popleft() if frames else await read()
+
+        try:
+            await self.app(scope, replay, reply)
+        finally:
+            if attempted_at:
+                ok = complete and handshake_succeeded(method, request_id, response)
+                # Successful initialization alone is still waiting for tools/list.
+                if not ok or method == "tools/list":
+                    self.ops.record_mcp_connection(user, attempted_at, "connected" if ok else "failed")
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":

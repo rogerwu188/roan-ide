@@ -7,7 +7,6 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -16,8 +15,8 @@ import tarfile
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "server/static/connect.sh"
-ORIGIN = "https://synthetic.invalid"
+from connect_script_helpers import SCRIPT, render_installer
+
 KEY = "ark_c_" + "placeholder_" * 3
 OTHER_KEY = "ark_c_" + "otherplaceholder_" * 2
 VERIFY = "接好后新开一个对话，直接说要做的事。还没有项目时，说『用算力池新建一个项目，名称是……』。"
@@ -67,10 +66,7 @@ def mac(tmp_path):
         (tools / name).write_text(body)
         (tools / name).chmod(0o755)
     rendered = tmp_path / "connect.sh"
-    # batch mode's Python helper takes the platform from sys.platform: make it macOS too
-    rendered.write_text(SCRIPT.read_text().replace("__AR_SERVER_URL__", ORIGIN)
-                        .replace('Path("/Applications")', 'home.parent / "Applications"')
-                        .replace("platform = sys.platform", "platform = 'darwin'"))
+    rendered.write_text(render_installer("darwin"))
     log = tmp_path / "calls.log"
     desktop = home / "Library/Application Support/Claude/claude_desktop_config.json"
 

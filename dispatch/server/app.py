@@ -1265,6 +1265,25 @@ class DB:
             startup_history.run(raw, threading.Event(), quota_from_event, now)
             self.conn.facts.ready()       # written past self.conn
 
+    def _init_mcp_connections(self):
+        # Creation and import share the schema transaction. Even an empty table means
+        # later key uses must go through tool discovery and cannot be imported on restart.
+        if self.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mcp_connections'"):
+            return
+        self.conn.execute("""CREATE TABLE mcp_connections(
+            client_id TEXT NOT NULL, label TEXT NOT NULL, attempted_at TEXT NOT NULL, state TEXT NOT NULL,
+            PRIMARY KEY(client_id, label))""")
+        if config.get("AGENT_RUNTIME_STANDALONE") == "1":
+            return
+        # Personal keys retain each observed tool. Dedicated keys use the same
+        # empty label as record_mcp_connection, including keys predating client_type.
+        self.run("""INSERT INTO mcp_connections(client_id,label,attempted_at,state)
+                    SELECT client_id,label,last_used_at,'connected' FROM personal_key_clients""")
+        self.run("""INSERT INTO mcp_connections(client_id,label,attempted_at,state)
+                    SELECT id,'',last_used_at,'connected' FROM client_keys
+                    WHERE revoked_at IS NULL AND last_used_at <> ''
+                      AND COALESCE(client_type,'') NOT IN ('personal','agent')""")
+
     def _schema(self):
         # Inspect before CREATE TABLE. An older site may predate the access setting entirely.
         new_site = not self.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1")
@@ -1361,6 +1380,7 @@ class DB:
         kcols = {r[1] for r in self.conn.execute("PRAGMA table_info(client_keys)")}
         if "client_type" not in kcols:  # what the key was set up for (claude_desktop, codex, ...)
             self.conn.execute("ALTER TABLE client_keys ADD COLUMN client_type TEXT NULL")
+        self._init_mcp_connections()
         if "connect_id" not in kcols:   # the connect code it came from (NULL: issued directly)
             self.conn.execute("ALTER TABLE client_keys ADD COLUMN connect_id TEXT NULL")
         if "void_at" not in {r[1] for r in self.conn.execute("PRAGMA table_info(connect_codes)")}:
@@ -4060,6 +4080,34 @@ def record_client(user: dict, identity: tuple[str, Optional[str]]) -> None:
             db.run("""INSERT INTO personal_key_clients(client_id,label,last_used_at) VALUES(?,?,?)
                       ON CONFLICT(client_id,label) DO UPDATE SET last_used_at=excluded.last_used_at""",
                    cid, user["app"] or "程序", stamp)
+
+
+# Both the menu badge and the connection panel read this projection. A key use
+# (including historical observations) alone cannot verify an MCP tool. REST,
+# IDE and SDK clients that do not use MCP retain their own usage records.
+CONNECTION_ROWS = """
+    SELECT k.id,k.name,k.kind,k.owner_email,k.project,k.app,k.client,k.client_type,k.client_label,k.key_prefix,
+           c.label,c.client_id IS NOT NULL AS personal,
+           COALESCE(c.last_used_at,k.last_used_at) AS last_used_at,m.state AS mcp_state,m.attempted_at,
+           CASE WHEN m.state IS NOT NULL THEN m.state='connected'
+                WHEN c.label IN ('Claude 桌面','Claude Code','Codex','Codex CLI','Cursor','Gemini CLI','主控 agent','程序')
+                  OR k.client_type IN ('claude_desktop','claude_code','codex','orca','cursor','gemini') THEN 0
+                ELSE COALESCE(c.last_used_at,k.last_used_at,'')!='' END AS connected
+    FROM client_keys k
+    LEFT JOIN personal_key_clients c ON c.client_id=k.id AND k.client_type IN ('personal','agent')
+    LEFT JOIN mcp_connections m ON m.client_id=k.id AND m.label=COALESCE(c.label,'')
+    WHERE k.owner_email=? AND k.revoked_at IS NULL
+      AND (c.client_id IS NOT NULL OR COALESCE(k.client_type,'') NOT IN ('personal','agent'))
+"""
+
+
+def record_mcp_connection(user: dict, attempted_at: str, state: str) -> None:
+    # A shared personal key has one observation per tool. A dedicated key has a fixed identity.
+    label = (user.get("app") or "程序") if user.get("personal") else ""
+    db.run("""INSERT INTO mcp_connections(client_id,label,attempted_at,state) VALUES(?,?,?,?)
+              ON CONFLICT(client_id,label) DO UPDATE SET attempted_at=excluded.attempted_at,state=excluded.state
+              WHERE excluded.attempted_at >= mcp_connections.attempted_at""",
+           user["client_id"], label, attempted_at, state)
 
 
 def worker_user(token: str) -> Optional[dict]:
@@ -9937,8 +9985,12 @@ def _op_projects(user: Optional[dict]) -> dict:
     projects = [project_view(p, user) | {"my_role": "owner" if p["name"] in led else "member"} for p in rows]
     if (user or {}).get("role") == "admin":
         merge_queue.annotate_todos(projects)
-    return {"projects": projects, "own": key_project(user), "default_label": default_display(),
-            **personal_inbox.counts(user)}
+    result = {"projects": projects, "own": key_project(user), "default_label": default_display(),
+              **personal_inbox.counts(user)}
+    # Trial members can lead a project they created, but reconciliation_query still scopes them to themselves.
+    if member_session(user or {}) and (not led or trial_caller(user)) and usage_member(user):
+        result["usage_self_only"] = True
+    return result
 
 
 # ---- after a tool connects, tell the person who they are (派单人) and where orders go, and hand
@@ -9954,10 +10006,14 @@ def repo_display(raw: str) -> str:
     return raw.removesuffix(".git")
 
 
-def project_opening(name: str) -> str:
+def project_opening(name: str, lang: str = "zh") -> str:
     repos = [r for r in (repo_display(x) for x in project_repos(name)) if r]
-    where = f"将本次对话的任务提交至「{project_label(name)}」项目" + (f"，仓库 {'、'.join(repos)}" if repos else "")
-    return where + "。提交后返回任务编号。后续修改沿用原任务编号。"
+    label = project_label(name)
+    if name == DEFAULT_PROJECT and label == MIRROR_DEFAULT_LABEL:
+        label = i18n.tr(lang, label)
+    suffix = i18n.tr(lang, "，仓库 {0}", i18n.tr(lang, "、").join(repos)) if repos else ""
+    where = i18n.tr(lang, "将本次对话的任务提交至「{0}」项目{1}", label, suffix)
+    return i18n.tr(lang, "{0}。提交后返回任务编号。后续修改沿用原任务编号。", where)
 
 
 def caller_dispatcher(user: Optional[dict]) -> Optional[str]:
@@ -13243,11 +13299,7 @@ def projects_page(user: dict) -> dict:
     if user.get("via") == "session" and user.get("email"):
         # The menu polls projects on every page. Mirror workbench's two kinds of observations
         # without loading a whole board, or counting an unused key or someone else's shared tool.
-        result["has_connected_tool"] = bool(db.one("""
-            SELECT 1 FROM client_keys k WHERE k.owner_email=? AND k.revoked_at IS NULL
-            AND CASE WHEN k.client_type IN ('personal','agent')
-                THEN EXISTS (SELECT 1 FROM personal_key_clients c WHERE c.client_id=k.id)
-                ELSE COALESCE(k.last_used_at,'') != '' END LIMIT 1""", user["email"]))
+        result["has_connected_tool"] = bool(db.one(CONNECTION_ROWS + " AND connected LIMIT 1", user["email"]))
     return result
 
 
@@ -15430,7 +15482,7 @@ async def my_openings(user: dict = Depends(api_auth)):
     if trial_caller(user):
         names = allowed_projects(user)
     return {"projects": [{**project_identity(project_get(n)), "repos": [repo_display(r) for r in project_repos(n)],
-                          "opening": project_opening(n)} for n in names]}
+                          "opening": project_opening(n, i18n.asked.get())} for n in names]}
 
 
 @app.get("/v1/me/workbench")
@@ -15507,27 +15559,25 @@ def workbench_data(email, since, user, include_inbox):
     # display name from the real ownership, never from a name typed on the page. A program key's connection time
     # is still shown only to an admin / 项目负责人 (as before); personal records always carry theirs.
     show_times = runs is None or bool(runs)
-    clients = [{"id": k["id"], "name": k["name"], "key_name": k["name"], "kind": k["kind"],
-                "owner_email": k["owner_email"], "client_type": k["client_type"], "project": k["project"],
-                "label": k["app"] or (CONNECT_CLIENTS.get(k["client_type"]) or {}).get("label") or k["name"],
-                "client": k["client"], "app": k["app"],
-                "connected": bool(k["last_used_at"]),
-                "last_used_at": site_reset.visible_time(db, k["last_used_at"]) if show_times else None}
-               for k in db.all("""SELECT id,name,kind,owner_email,project,app,client_type,last_used_at,client FROM client_keys
-                                  WHERE owner_email=? AND revoked_at IS NULL AND client_type IS NOT 'personal' AND client_type IS NOT 'agent'
-                                  ORDER BY created_at DESC""", email)]
-    # key_id / key_prefix tell which key a client connected with, so a freshly reset 个人接入密钥
-    # is never mistaken for an older personal client that is still online.
-    clients.extend({"id": k["id"], "key_id": k["id"], "key_prefix": k["key_prefix"], "name": "个人接入密钥",
-                    "key_name": k["name"], "kind": k["kind"], "owner_email": k["owner_email"],
-                    "client_type": k["client_type"], "client_label": k["client_label"], "project": k["project"],
-                    "label": k["label"],
-                    "connected": True, "personal": True, "last_used_at": site_reset.visible_time(db, k["last_used_at"])}
-                   for k in db.all("""SELECT k.id,k.key_prefix,k.project,k.name,k.kind,k.owner_email,k.client_type,k.client_label,
-                                             c.label,c.last_used_at FROM client_keys k
-                                      JOIN personal_key_clients c ON c.client_id=k.id
-                                      WHERE k.owner_email=? AND k.client_type IN ('personal','agent') AND k.revoked_at IS NULL
-                                      ORDER BY c.last_used_at DESC""", email))
+    clients = []
+    for k in db.all(CONNECTION_ROWS + """
+            ORDER BY personal, CASE WHEN c.client_id IS NULL THEN k.created_at ELSE c.last_used_at END DESC""", email):
+        can_see_time = show_times or k["personal"]
+        row = {"id": k["id"], "name": k["name"], "key_name": k["name"], "kind": k["kind"],
+               "owner_email": k["owner_email"], "client_type": k["client_type"], "project": k["project"],
+               "connected": bool(k["connected"]),
+               "last_used_at": site_reset.visible_time(db, k["last_used_at"]) if can_see_time else None}
+        if k["mcp_state"]:
+            row["connection_state"] = k["mcp_state"]
+            row["last_attempt_at"] = site_reset.visible_time(db, k["attempted_at"]) if can_see_time else None
+        if k["personal"]:
+            # The key ID distinguishes these observations from a reset or a separate IDE authorization.
+            row.update(personal=True, key_id=k["id"], key_prefix=k["key_prefix"], name="个人接入密钥",
+                       client_label=k["client_label"], label=k["label"])
+        else:
+            row.update(client=k["client"], app=k["app"],
+                       label=k["app"] or CONNECT_CLIENTS.get(k["client_type"], {}).get("label") or k["name"])
+        clients.append(row)
     annotate_dispatchers(clients, email)
     # Connection observations share one scope per id. Never expose a lost default as an available project.
     dispatch_clients = []
@@ -16579,7 +16629,7 @@ async def connect_claim(body: ClaimIn, request: Request, format: Optional[str] =
                  # shown, never evaluated: a name has no control characters (check_client_name)
                  "AR_NAME": c["name"], "AR_CLIENT_LABEL": CONNECT_CLIENTS[c["client_type"]]["label"]}
         # the default dispatch rule text travels with the claim so connect.sh needs no extra call
-        for i, rule_line in enumerate(site_brand.current().text(mcp_app.POOL_RULE_TEXT).splitlines(), 1):
+        for i, rule_line in enumerate(install_rule_text(request).splitlines(), 1):
             lines[f"AR_RULE{i}"] = rule_line
         return PlainTextResponse("".join(f"{k}={v}\n" for k, v in lines.items()), headers={"Cache-Control": "no-store"})
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
@@ -16775,12 +16825,17 @@ def revoke_labelled_agent_key(client_id: str, request: Request, user: dict = Dep
     return {"ok": True}
 
 
+def install_rule_text(request: Request) -> str:
+    lang = i18n.known(request.headers.get("X-AR-Lang"))
+    return site_brand.current().text(install_pkg.connect_rules(lang) if lang else mcp_app.POOL_RULE_TEXT)
+
+
 @app.get("/v1/dispatch-rules/text", include_in_schema=False)
-async def dispatch_rules_text():
+async def dispatch_rules_text(request: Request):
     """the default dispatch rule text, one source for connect.sh and /admin (no secret)."""
     from fastapi.responses import PlainTextResponse
-    return PlainTextResponse(site_brand.current().text(mcp_app.POOL_RULE_TEXT), media_type="text/plain; charset=utf-8",
-                             headers={"Cache-Control": "no-store"})
+    return PlainTextResponse(install_rule_text(request), media_type="text/plain; charset=utf-8",
+                             headers={"Cache-Control": "no-store", "Vary": "X-AR-Lang"})
 
 
 @app.get("/install/connect.sh", include_in_schema=False)
@@ -18780,11 +18835,7 @@ def projects_page(user: dict) -> dict:
     if user.get("via") == "session" and user.get("email"):
         # The menu polls projects on every page. Mirror workbench's two kinds of observations
         # without loading a whole board, or counting an unused key or someone else's shared tool.
-        result["has_connected_tool"] = bool(db.one("""
-            SELECT 1 FROM client_keys k WHERE k.owner_email=? AND k.revoked_at IS NULL
-            AND CASE WHEN k.client_type IN ('personal','agent')
-                THEN EXISTS (SELECT 1 FROM personal_key_clients c WHERE c.client_id=k.id)
-                ELSE COALESCE(k.last_used_at,'') != '' END LIMIT 1""", user["email"]))
+        result["has_connected_tool"] = bool(db.one(CONNECTION_ROWS + " AND connected LIMIT 1", user["email"]))
     return result
 
 
@@ -20967,7 +21018,7 @@ async def my_openings(user: dict = Depends(api_auth)):
     if trial_caller(user):
         names = allowed_projects(user)
     return {"projects": [{**project_identity(project_get(n)), "repos": [repo_display(r) for r in project_repos(n)],
-                          "opening": project_opening(n)} for n in names]}
+                          "opening": project_opening(n, i18n.asked.get())} for n in names]}
 
 
 @app.get("/v1/me/workbench")
@@ -21044,27 +21095,25 @@ def workbench_data(email, since, user, include_inbox):
     # display name from the real ownership, never from a name typed on the page. A program key's connection time
     # is still shown only to an admin / 项目负责人 (as before); personal records always carry theirs.
     show_times = runs is None or bool(runs)
-    clients = [{"id": k["id"], "name": k["name"], "key_name": k["name"], "kind": k["kind"],
-                "owner_email": k["owner_email"], "client_type": k["client_type"], "project": k["project"],
-                "label": k["app"] or (CONNECT_CLIENTS.get(k["client_type"]) or {}).get("label") or k["name"],
-                "client": k["client"], "app": k["app"],
-                "connected": bool(k["last_used_at"]),
-                "last_used_at": site_reset.visible_time(db, k["last_used_at"]) if show_times else None}
-               for k in db.all("""SELECT id,name,kind,owner_email,project,app,client_type,last_used_at,client FROM client_keys
-                                  WHERE owner_email=? AND revoked_at IS NULL AND client_type IS NOT 'personal' AND client_type IS NOT 'agent'
-                                  ORDER BY created_at DESC""", email)]
-    # key_id / key_prefix tell which key a client connected with, so a freshly reset 个人接入密钥
-    # is never mistaken for an older personal client that is still online.
-    clients.extend({"id": k["id"], "key_id": k["id"], "key_prefix": k["key_prefix"], "name": "个人接入密钥",
-                    "key_name": k["name"], "kind": k["kind"], "owner_email": k["owner_email"],
-                    "client_type": k["client_type"], "client_label": k["client_label"], "project": k["project"],
-                    "label": k["label"],
-                    "connected": True, "personal": True, "last_used_at": site_reset.visible_time(db, k["last_used_at"])}
-                   for k in db.all("""SELECT k.id,k.key_prefix,k.project,k.name,k.kind,k.owner_email,k.client_type,k.client_label,
-                                             c.label,c.last_used_at FROM client_keys k
-                                      JOIN personal_key_clients c ON c.client_id=k.id
-                                      WHERE k.owner_email=? AND k.client_type IN ('personal','agent') AND k.revoked_at IS NULL
-                                      ORDER BY c.last_used_at DESC""", email))
+    clients = []
+    for k in db.all(CONNECTION_ROWS + """
+            ORDER BY personal, CASE WHEN c.client_id IS NULL THEN k.created_at ELSE c.last_used_at END DESC""", email):
+        can_see_time = show_times or k["personal"]
+        row = {"id": k["id"], "name": k["name"], "key_name": k["name"], "kind": k["kind"],
+               "owner_email": k["owner_email"], "client_type": k["client_type"], "project": k["project"],
+               "connected": bool(k["connected"]),
+               "last_used_at": site_reset.visible_time(db, k["last_used_at"]) if can_see_time else None}
+        if k["mcp_state"]:
+            row["connection_state"] = k["mcp_state"]
+            row["last_attempt_at"] = site_reset.visible_time(db, k["attempted_at"]) if can_see_time else None
+        if k["personal"]:
+            # The key ID distinguishes these observations from a reset or a separate IDE authorization.
+            row.update(personal=True, key_id=k["id"], key_prefix=k["key_prefix"], name="个人接入密钥",
+                       client_label=k["client_label"], label=k["label"])
+        else:
+            row.update(client=k["client"], app=k["app"],
+                       label=k["app"] or CONNECT_CLIENTS.get(k["client_type"], {}).get("label") or k["name"])
+        clients.append(row)
     annotate_dispatchers(clients, email)
     # Connection observations share one scope per id. Never expose a lost default as an available project.
     dispatch_clients = []
@@ -22116,7 +22165,7 @@ async def connect_claim(body: ClaimIn, request: Request, format: Optional[str] =
                  # shown, never evaluated: a name has no control characters (check_client_name)
                  "AR_NAME": c["name"], "AR_CLIENT_LABEL": CONNECT_CLIENTS[c["client_type"]]["label"]}
         # the default dispatch rule text travels with the claim so connect.sh needs no extra call
-        for i, rule_line in enumerate(site_brand.current().text(mcp_app.POOL_RULE_TEXT).splitlines(), 1):
+        for i, rule_line in enumerate(install_rule_text(request).splitlines(), 1):
             lines[f"AR_RULE{i}"] = rule_line
         return PlainTextResponse("".join(f"{k}={v}\n" for k, v in lines.items()), headers={"Cache-Control": "no-store"})
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
@@ -22312,12 +22361,17 @@ def revoke_labelled_agent_key(client_id: str, request: Request, user: dict = Dep
     return {"ok": True}
 
 
+def install_rule_text(request: Request) -> str:
+    lang = i18n.known(request.headers.get("X-AR-Lang"))
+    return site_brand.current().text(install_pkg.connect_rules(lang) if lang else mcp_app.POOL_RULE_TEXT)
+
+
 @app.get("/v1/dispatch-rules/text", include_in_schema=False)
-async def dispatch_rules_text():
+async def dispatch_rules_text(request: Request):
     """the default dispatch rule text, one source for connect.sh and /admin (no secret)."""
     from fastapi.responses import PlainTextResponse
-    return PlainTextResponse(site_brand.current().text(mcp_app.POOL_RULE_TEXT), media_type="text/plain; charset=utf-8",
-                             headers={"Cache-Control": "no-store"})
+    return PlainTextResponse(install_rule_text(request), media_type="text/plain; charset=utf-8",
+                             headers={"Cache-Control": "no-store", "Vary": "X-AR-Lang"})
 
 
 @app.get("/install/connect.sh", include_in_schema=False)

@@ -18,6 +18,7 @@ import io
 import json
 import re
 import tarfile
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -78,11 +79,29 @@ def site_url(host: str, public_hosts: str, tls: bool) -> str:
     return ("https://" if tls else "http://") + host
 
 
+CONNECT_SCRIPT = Path(__file__).resolve().parent / "static/connect.sh"
+
+
+@lru_cache(maxsize=5)
+def connect_instructions(lang: str) -> tuple[str, str]:
+    """Use the standalone installer's exact rule and /roan text in the console and local launcher."""
+    column = ("zh", "en", "ja", "ko", "es").index(lang) + 1
+    catalog = CONNECT_SCRIPT.read_text(encoding="utf-8").split("<<'CONNECT_MESSAGES'\n", 1)[1]
+    lines = catalog.split("\nCONNECT_MESSAGES", 1)[0].splitlines()
+    words = {row[0]: row[column] for row in (line.split("\t") for line in lines)}
+    rules = "\n".join(words[key] for key in ("rule_default", "rule_local", "rule_policy", "rule_follow"))
+    command = "\n".join(words[key] for key in ("title", "command", "task", "report"))
+    return rules, command
+
+
+def connect_rules(lang: str) -> str:
+    return connect_instructions(lang)[0]
+
+
 def connect_script(server_url: str) -> str:
     if not SAFE_URL.fullmatch(server_url):
         raise ValueError("BAD_HOST")
-    template = Path(__file__).resolve().parent / "static/connect.sh"
-    return (template.read_text(encoding="utf-8").replace("__AR_SERVER_URL__", server_url)
+    return (CONNECT_SCRIPT.read_text(encoding="utf-8").replace("__AR_SERVER_URL__", server_url)
             .replace("__INSTALL_CURL__", INSTALL_CURL))
 
 
