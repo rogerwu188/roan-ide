@@ -28,6 +28,7 @@ const GITHUB_PR_REVIEW_CHANNELS = [
 ] as const
 
 const GITHUB_PR_MUTATION_CHANNELS = [
+  'gh:submitPRReview',
   'gh:updatePRTitle',
   'gh:mergePR',
   'gh:setPRAutoMerge',

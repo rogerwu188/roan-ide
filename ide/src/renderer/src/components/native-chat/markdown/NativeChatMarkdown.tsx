@@ -1,3 +1,5 @@
+import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { rehypeChatEmojiShortcodes } from '../../../../../shared/markdown/rehype-chat-emoji-shortcodes'
 import {
   Children,
   cloneElement,
@@ -122,6 +124,7 @@ function withFileDestinations(
     mentions?.components.span ?? visualExtension?.components.span
   )
   return {
+    rehypePlugins: [...(visualExtension?.rehypePlugins ?? []), rehypeChatEmojiShortcodes],
     remarkPlugins: [
       ...(visualExtension?.remarkPlugins ?? []),
       remarkNativeChatFileDestinations,
@@ -368,6 +371,7 @@ export function NativeChatMarkdown({
   const fileLinkWindowsHost = useNativeChatFileLinkWindowsHost()
   const fileLinkRootName = useNativeChatFileLinkRootName()
   const { githubRepo } = useContext(NativeChatLinkPeekContext)
+  const linkReferences = useAppStoreKey('settings', (s) => s?.nativeChatNumberLinks !== false)
   const contentGrowing = growing || streaming
   const codeBlockContext = useMemo(
     () => ({ rowKey, growing: contentGrowing }),
@@ -382,11 +386,10 @@ export function NativeChatMarkdown({
           {...props}
           variant={variant}
           growing={contentGrowing}
-          // Only the document variant's links can peek; bare #123 links follow it.
-          githubRepo={variant === 'document' ? githubRepo?.referenceRepo : undefined}
-          linkQualifiedGitHubReferences={
-            variant === 'document' && githubRepo?.linkQualifiedGitHubReferences
-          }
+          githubRepo={linkReferences ? githubRepo?.referenceRepo : undefined}
+          linkQualifiedGitHubReferences={Boolean(
+            githubRepo?.referenceRepo || githubRepo?.linkQualifiedGitHubReferences
+          )}
           onLinkClick={onLinkClick}
           allowFileUriLinks={onLinkClick !== undefined}
           content={

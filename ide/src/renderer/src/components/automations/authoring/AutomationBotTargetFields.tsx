@@ -1,6 +1,5 @@
 import { useId } from 'react'
-import { MessageSquare } from 'lucide-react'
-import { Input } from '@/components/ui/input'
+import { AutomationResultsPicker } from './AutomationResultsPicker'
 import { Switch } from '@/components/ui/switch'
 import {
   Select,
@@ -13,18 +12,11 @@ import { useTranslate } from '@/i18n/use-translate'
 import type { AutomationBotTarget } from '../../../../../shared/automations/automation-definition'
 import type { Bot } from '../../../../../shared/bot-types'
 import { AUTOMATION_EDITOR_SECTION_LABEL_CLASS, Field } from '../automation-page-parts'
-import { botResultsPlace } from '../../../../../shared/automation-bot-target'
-import {
-  botResultsToChoice,
-  botResultsToOf,
-  withBotResultsPlace,
-  type BotResultsToChoice
-} from '../../../../../shared/automations/bot-automation-target-edit'
 import { botTargetChatTitle } from './automation-bot-runs-in-chat'
 
 type AutomationBotTargetFieldsProps = {
   target: AutomationBotTarget
-  bot: Pick<Bot, 'name' | 'slack' | 'linear'> | null
+  bot: Pick<Bot, 'name' | 'slack' | 'linear' | 'linearWorkspaces'> | null
   /** Only Slack, GitHub or Linear events start it, so each run has a thread to answer in. */
   hasEventThread: boolean
   /** This computer's ROAN IDE Cloud binds an event's run to its thread. */
@@ -49,8 +41,6 @@ export function AutomationBotTargetFields({
   const threadReady = threadReplies && hasEventThread && target.runsIn === 'new'
   const botName = bot?.name ?? ''
   const chatLabel = t('automations.botTarget.chat', "{{name}}'s Chat", { name: botName })
-  const choice = botResultsToChoice(target.resultsTo)
-  const posted = typeof target.resultsTo === 'object' ? target.resultsTo : null
   const reactId = useId()
   const runsInLabel = t('automations.botTarget.runsIn', 'Runs in')
   const resultsToLabel = t('automations.botTarget.resultsTo', 'Send results to')
@@ -89,63 +79,16 @@ export function AutomationBotTargetFields({
       </Field>
       {agentField}
       <Field labelClassName={AUTOMATION_EDITOR_SECTION_LABEL_CLASS} label={resultsToLabel}>
-        <Select
-          value={choice}
-          onValueChange={(next: BotResultsToChoice) =>
-            onChange({ ...target, resultsTo: botResultsToOf(next) })
-          }
-        >
-          <SelectTrigger aria-label={resultsToLabel} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent position="popper" side="bottom" align="start" sideOffset={4}>
-            <SelectItem value="chat">
-              <MessageSquare className="size-3.5" />
-              {chatLabel}
-            </SelectItem>
-            {/* A thread answer needs its own conversation each run, and an event that has a thread. */}
-            <SelectItem value="thread" disabled={!threadReady && choice !== 'thread'}>
-              {threadReady
-                ? t('automations.botTarget.resultsToThread', "The event's thread")
-                : threadReplies
-                  ? t(
-                      'automations.botTarget.resultsToThreadNeedsEvents',
-                      "The event's thread (only events, new conversation)"
-                    )
-                  : t(
-                      'automations.botTarget.resultsToThreadUnsupported',
-                      "The event's thread (ROAN IDE Cloud doesn't support this yet)"
-                    )}
-            </SelectItem>
-            {/* A comment goes through ROAN IDE's Linear app, so the bot must be on Linear. */}
-            <SelectItem value="linear" disabled={!bot?.linear && choice !== 'linear'}>
-              {bot?.linear
-                ? t('automations.botTarget.resultsToLinear', 'A Linear issue')
-                : t(
-                    'automations.botTarget.resultsToLinearNeedsLinear',
-                    'A Linear issue (connect Linear first)'
-                  )}
-            </SelectItem>
-            <SelectItem value="none">
-              {t('automations.botTarget.resultsToNone', 'Nowhere')}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-        {posted && choice !== 'channel' ? (
-          <Input
-            value={botResultsPlace(posted)}
-            placeholder={t(
-              'automations.botTarget.linearIssuePlaceholder',
-              'Issue key (e.g. ENG-123) or a Linear link'
-            )}
-            aria-label={t('automations.botTarget.linearIssueLabel', 'Linear issue')}
-            onChange={(event) =>
-              onChange({ ...target, resultsTo: withBotResultsPlace(posted, event.target.value) })
-            }
-          />
-        ) : null}
+        <AutomationResultsPicker
+          target={target}
+          label={resultsToLabel}
+          chatLabel={chatLabel}
+          threadReady={threadReady}
+          linear={Boolean(bot?.linearWorkspaces?.length ?? bot?.linear)}
+          onPick={(resultsTo) => onChange({ ...target, resultsTo })}
+        />
         {/* A run in the Chat itself already left its result there for the bot. */}
-        {choice === 'chat' && target.runsIn === 'new' ? (
+        {target.resultsTo === 'chat' && target.runsIn === 'new' ? (
           <div className="mt-1 flex items-start justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-0.5">
               <label htmlFor={reactId} className="text-sm">

@@ -30,6 +30,8 @@ vi.mock('../cloud-session/profile-cloud-session-owner', () => ({
   }
 }))
 
+import * as authConfig from './profile-cloud-auth-config'
+import { cloudAuthConfig } from './profile-cloud-auth-config.test-fixture'
 import { setMainHttpClient } from '../../network/http-client'
 import { installFakeAppEnvironment } from '../../../../config/scripts/test-runtime/environment/vitest-host-ports-setup'
 import {
@@ -48,6 +50,10 @@ function jsonReply(status: number, body: unknown): Response {
 
 describe('account-deletion-service', () => {
   beforeEach(() => {
+    vi.spyOn(authConfig, 'getRoanCloudAuthConfig').mockReturnValue({
+      configured: true,
+      config: cloudAuthConfig
+    })
     vi.useFakeTimers()
     vi.setSystemTime(FIXED_NOW_MS)
     installFakeAppEnvironment({ isPackaged: () => true })
@@ -76,6 +82,7 @@ describe('account-deletion-service', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.useRealTimers()
     installFakeAppEnvironment()
     setMainHttpClient(null)

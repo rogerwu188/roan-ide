@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RoanCloudAuthConfig } from '../cloud-auth/profile-cloud-auth-config'
+import { cloudAuthConfig as config } from '../cloud-auth/profile-cloud-auth-config.test-fixture'
 import type { ActiveRoanProfileState } from '../profile-index-store'
 import type { RoanCloudSession } from './profile-cloud-session-store'
 import type { RoanProfileSummary } from '../../../shared/roan-profiles/roan-profiles'
@@ -55,23 +55,6 @@ const HOUR_MS = 3_600_000
 const SERVER_ROTATION_GRACE_MS = 60_000
 const HTML_403 = '<html><body><h1>403 Forbidden</h1></body></html>'
 const HTML_502 = '<html><body><h1>502 Bad Gateway</h1></body></html>'
-
-const AUTH = 'https://auth.example.test'
-const config: RoanCloudAuthConfig = {
-  apiBaseUrl: AUTH,
-  authorizeEndpoint: `${AUTH}/authorize`,
-  sessionEndpoint: `${AUTH}/session`,
-  refreshEndpoint: `${AUTH}/refresh`,
-  capabilitiesEndpoint: `${AUTH}/capabilities`,
-  profileEndpoint: `${AUTH}/profile`,
-  orgEndpoint: `${AUTH}/org`,
-  logoutEndpoint: `${AUTH}/logout`,
-  relayTokenEndpoint: `${AUTH}/relay-token`,
-  connectorTokenEndpoint: `${AUTH}/connector-token`,
-  relayDirectorUrl: AUTH,
-  clientId: 'client-1',
-  scope: 'openid'
-}
 
 let seq = 0
 let refreshCalls = 0

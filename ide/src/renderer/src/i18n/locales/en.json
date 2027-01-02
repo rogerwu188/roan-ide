@@ -1,4 +1,75 @@
 {
+  "ambiguousNotice": {
+    "title": "Highlight ambiguous characters",
+    "copy": "Outline letters that look alike in code."
+  },
+  "chatNumberLinks": {
+    "title": "Link issue numbers in chat",
+    "description": "Open references like #123 in the current GitHub project."
+  },
+  "issueBlock": {
+    "badge": "Blocked",
+    "description": "Open issues blocking this task · {{count}}"
+  },
+  "importSteps": {
+    "pending": "Waiting",
+    "cancelled": "Import canceled",
+    "stopping": "Canceling…"
+  },
+  "browserDriving": {
+    "active": "Assistant is using this page"
+  },
+  "desktopLoad": {
+    "screen": "Keep the screen on while the computer is kept awake",
+    "load": "Load (1 min)"
+  },
+  "tableCopy": {
+    "action": "Copy table",
+    "done": "Table copied",
+    "failed": "Could not copy the table."
+  },
+  "automationHistory": {
+    "search": "Search destinations",
+    "noMatch": "No matches",
+    "show": "Show older runs ({{total}})",
+    "hide": "Hide older runs"
+  },
+  "nestedProject": {
+    "warning": "This will create a separate Git repository inside {{repo}}."
+  },
+  "newReview": {
+    "create": "New pull request",
+    "created": "Pull request created",
+    "open": "Open",
+    "from": "Source branch",
+    "into": "Target branch",
+    "title": "Title",
+    "body": "Description",
+    "draft": "Create as draft"
+  },
+  "terminalQuota": {
+    "title": "Resume command-line tools when usage resets",
+    "body": "Only tools you start in a local terminal resume at the reported reset time."
+  },
+  "terminalInventory": {
+    "previous": "Before update",
+    "partial": "Some terminals could not be listed."
+  },
+  "activityChats": {
+    "chats": "Conversations",
+    "activity": "Activity",
+    "later": "Later",
+    "remind": "Remind me",
+    "hour": "In an hour",
+    "tomorrow": "Tomorrow morning",
+    "done": "Completed",
+    "complete": "Mark as complete",
+    "back": "Move back",
+    "none": "No project",
+    "empty": "No conversations here",
+    "wake": "You have a conversation to revisit.",
+    "error": "Couldn’t load conversation history."
+  },
   "siteHook": {
     "generic": "Custom webhook",
     "sender": "Sender and signing key",
@@ -1145,7 +1216,15 @@
   "editor": {
     "richMarkdown": {
       "tooLarge": "File is larger than the {{limit}} rich editing limit. Showing source mode instead.",
-      "openAnyway": "Open anyway"
+      "openAnyway": "Open anyway",
+      "tableCellCheckbox": {
+        "label": "Toggle checkbox"
+      },
+      "toolbar": {
+        "insert": "Insert",
+        "codeBlock": "Code block",
+        "math": "Math"
+      }
     },
     "markdownPreview": {
       "tooLarge": "File is larger than the {{limit}} preview limit. Open the file to view its source.",
@@ -1962,7 +2041,8 @@
         "tabs": "Tabs",
         "terminalPanes": "Terminal Panes",
         "bots": "Bots"
-      }
+      },
+      "willLoseKeys": "These actions will lose their shortcuts: {{actions}}. Press the shortcut again to confirm."
     },
     "mcp": {
       "inspectFailed": "Unable to inspect {{directory}}.",
@@ -3479,6 +3559,9 @@
         "readFailed": "Could not read config: {{message}}",
         "readFileFallback": "Could not read config file"
       }
+    },
+    "unifiedSidebar": {
+      "lastWorkspace": "Last workspace"
     }
   },
   "menu": {
@@ -5660,7 +5743,22 @@
         "dd94111c18": "Collapse all",
         "openFileOnGitHub": "Open file on GitHub",
         "review": "Review",
-        "reviewOnGitHub": "Review on GitHub"
+        "reviewOnGitHub": "Review on GitHub",
+        "reviewApprove": "Approve",
+        "reviewApproveNote": "These changes can merge.",
+        "reviewApproved": "Pull request approved",
+        "reviewChangesRequested": "Changes requested",
+        "reviewComment": "Comment",
+        "reviewCommentNote": "Leave feedback without approving.",
+        "reviewCommented": "Review submitted",
+        "reviewFailed": "Failed to submit review",
+        "reviewOwnVerdictUnavailable": "Not available on your own pull request.",
+        "reviewPlaceholder": "Leave a comment",
+        "reviewRequestChanges": "Request changes",
+        "reviewRequestChangesNote": "Feedback that must be addressed before merging.",
+        "reviewSubmit": "Submit review",
+        "reviewSubmitAction": "Submit a review",
+        "reviewSummary": "Review summary"
       },
       "QuickOpen": {
         "1dbd3f59ff": "Move",
@@ -23672,7 +23770,9 @@
         "mentionChecking": "Checking the bot's chat…",
         "clearingHold": "Clearing this chat…",
         "sendingPreviousMessage": "Sending your previous message…",
-        "sendTemporarilyBlocked": "Can't send right now — wait for the current action to finish"
+        "sendTemporarilyBlocked": "Can't send right now — wait for the current action to finish",
+        "sendShortcutHint": "{{shortcut}} to send",
+        "escapeAgainToStop": "Press Esc again to stop"
       },
       "tool": {
         "exitCode": "exit {{value0}}",
@@ -23952,7 +24052,11 @@
         "attach": "Attach files",
         "tooManyAttachments": "An answer takes up to {{count}} files.",
         "noAttachments": "This question takes a choice only, so files cannot go with it.",
-        "attachFolded": "Open the question to attach files to its answer."
+        "attachFolded": "Open the question to attach files to its answer.",
+        "backToDraft": "Back to draft",
+        "less": "Less",
+        "full": "Full",
+        "question": "Question"
       },
       "ask": {
         "awaiting": "Awaiting user input:",
@@ -24227,7 +24331,23 @@
         "percentLabel": "Context {{percent}}% used",
         "title": "Context",
         "estimated": "Estimated from the last response.",
-        "deferredNote": "Loaded on demand. Not counted in the used total."
+        "deferredNote": "Loaded on demand. Not counted in the used total.",
+        "reportedFor": "Last reported for {{model}}",
+        "unknownModel": "Last reported usage (model unknown)",
+        "onDemand": "On demand, not counted",
+        "categories": {
+          "systemPrompt": "System prompt",
+          "systemTools": "System tools",
+          "mcpTools": "MCP tools",
+          "mcpInstructions": "MCP instructions",
+          "customAgents": "Custom agents",
+          "memoryFiles": "Memory files",
+          "skills": "Skills",
+          "messages": "Messages",
+          "autocompactBuffer": "Autocompact buffer",
+          "compactBuffer": "Compact buffer",
+          "freeSpace": "Free space"
+        }
       },
       "contextMenu": {
         "copyRoanSessionId": "Copy ROAN IDE Session ID",
@@ -25461,7 +25581,8 @@
           "switchToChatView": "Continue in chat",
           "allowAutoClose": "Allow Auto-Close",
           "scrollColorsLeft": "Scroll colors left",
-          "scrollColorsRight": "Scroll colors right"
+          "scrollColorsRight": "Scroll colors right",
+          "openTerminalCopy": "Open a copy in terminal"
         },
         "BrowserTab": {
           "moveToSplit": "Move to split",
@@ -25888,7 +26009,21 @@
         "composerMarkdownTitle": "Format Markdown as you type",
         "composerMarkdownCopy": "Shows bold, lists, headings and code blocks styled in the message box. The agent still gets exactly the Markdown you typed.",
         "composerMarkdownSearchMarkdown": "markdown",
-        "composerMarkdownSearchRichText": "rich text"
+        "composerMarkdownSearchRichText": "rich text",
+        "followUpBehaviorShortcutCopy": "Hold messages and images until the turn ends. {{shortcut}} reverses this for one message. With an empty box, it sends the first queued message now.",
+        "sendShortcutTitle": "Send messages with",
+        "sendShortcutCopy": "Choose {{shortcut}} or {{shiftShortcut}} to add new lines with Enter.",
+        "sendShortcutSearchNewLine": "new line",
+        "sendShortcutSearchShortcut": "keyboard shortcut",
+        "escapeToStopTitle": "Stop with Esc",
+        "escapeToStopCopy": "How many times to press Esc in the message box to stop the agent. The Stop button always takes one click.",
+        "escapeToStopOptionStop": "Press once",
+        "escapeToStopOptionConfirm": "Press twice",
+        "escapeToStopOptionIgnore": "Do nothing",
+        "escapeToStopSearchEscape": "escape",
+        "escapeToStopSearchStop": "stop",
+        "escapeToStopSearchTwice": "press twice",
+        "escapeToStopSearchNothing": "do nothing"
       },
       "voice": {
         "dictationLanguage": {
@@ -26971,6 +27106,10 @@
       "web": {
         "pairFromTerminal": "To pair a phone with this server, open a terminal and run `roan pair --mobile`."
       }
+    },
+    "paneHeader": {
+      "split": "Split",
+      "buttons": "Header buttons"
     }
   },
   "dashboardPopout": {
@@ -30519,7 +30658,11 @@
         "rerunPermissionDenied": "You don't have permission to rerun checks on this repository. Check your GitHub token scopes.",
         "rerunTargetNotFound": "GitHub resource to rerun was not found — it may have expired or been deleted.",
         "rerunRejected": "Could not rerun checks — {{detail}}",
-        "rerunFailed": "Failed to rerun checks: {{detail}}"
+        "rerunFailed": "Failed to rerun checks: {{detail}}",
+        "reviewBodyRequired": "Write a comment to submit this review.",
+        "reviewHeadChanged": "Refresh the pull request and review its latest commit before submitting.",
+        "reviewOwnPullRequest": "GitHub doesn't let you approve or request changes on your own pull request.",
+        "reviewPendingElsewhere": "You have a review in progress on GitHub for this pull request. Submit or discard it on GitHub first."
       },
       "gitlab": {
         "projectUnresolved": "Could not resolve GitLab project for this repository",
@@ -35784,7 +35927,9 @@
     "cancelDownload": "Cancel download",
     "downloadAgain": "Download again",
     "downloadChanged": "The file changed or expired. Download it again.",
-    "downloadDiskFull": "Free up disk space and try again.",
+    "downloadDiskFull": "There isn’t enough disk space to save the file.",
+    "downloadMismatch": "Download the file again because it failed verification.",
+    "downloadAccountChanged": "Switch back to the original account to continue the download.",
     "transferOffline": "Network disconnected. Transfers will resume automatically when you reconnect.",
     "transferBatch": "Downloaded {{done}} of {{count}}",
     "transferAll": "Download all",
@@ -35918,7 +36063,7 @@
     "runPackedCount": "Files in archive · {{total}}",
     "runMissingCount": "Files not uploaded · {{total}}",
     "runReveal": "Show in folder",
-    "runDownloadFailed": "Download failed. Try again.",
+    "runDownloadFailed": "The download failed, so please try again.",
     "runDownloadBusy": "Downloading…",
     "runActive": "Running",
     "runStopped": "Stopped",
@@ -36791,5 +36936,8 @@
     "updateArtifact": "Update artifact",
     "artifactChangeFailed": "Could not update this artifact. Try again.",
     "artifactPreviewFailed": "Could not load the preview."
+  },
+  "threads": {
+    "workspaceName": "Workspace name"
   }
 }

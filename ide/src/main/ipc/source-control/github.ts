@@ -1,4 +1,5 @@
 import { ipcMain } from 'electron'
+import { PR_REFRESH_BACKEND_INCARNATION } from '../../../shared/github/pull-requests/refresh/pull-request-refresh-types'
 import { setGitHubWorkItemMutationPort } from '../../github/work-items/github-work-item-mutation-port'
 import { electronPRRefreshRenderer } from '../../host/electron-pr-refresh-renderer'
 import type { Store } from '../../persistence/loading-store/store'
@@ -44,6 +45,11 @@ export function registerGitHubHandlers(
   runtime: Pick<RoanRuntimeService, 'notifyPullRequestChangedForRemoteClients'>
 ): void {
   setGitHubWorkItemMutationPort(broadcastGitHubWorkItemMutation)
+  // The in-process coordinator lives for the lifetime of the desktop process.
+  ipcMain.removeHandler(PR_REFRESH_BACKEND_INCARNATION)
+  ipcMain.handle(PR_REFRESH_BACKEND_INCARNATION, ({ sender, senderFrame }) =>
+    !sender.isDestroyed() && senderFrame === sender.mainFrame ? 'main' : null
+  )
   registerGitHubPRRefreshHandlers(store, stats, runtime, ipcMain, electronPRRefreshRenderer)
 
   clearChannels(GITHUB_WORK_ITEM_CHANNELS)

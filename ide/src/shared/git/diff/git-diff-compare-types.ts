@@ -53,6 +53,7 @@ export type GitDiffTextResult = {
   /** The writer's UTF-8 baseline for a modified side displayed in another encoding. */
   modifiedUtf8DiskSignature?: string
   modifiedFromCommit?: true
+  modifiedIsSymlink?: true
   largeDiffRenderLimit?: LargeDiffRenderLimit
 }
 

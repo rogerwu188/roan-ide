@@ -1,3 +1,5 @@
+import { repeatsApprovalChangeFile } from '../../../../../shared/native-chat/input/native-chat-approval-change'
+import { NativeChatApprovalChange } from './NativeChatApprovalChange'
 import { SecuritySurface } from '@/components/ui/security-surface'
 import { useId, useRef } from 'react'
 import { ShieldQuestion, X } from 'lucide-react'
@@ -105,6 +107,7 @@ export function NativeChatApprovalCard({
   const quiet = !parsedFromTerminal && url === null && !isPlanApprovalSubject(approval.subject)
   const {
     text: quietDetailText,
+    change: quietChange,
     otherArguments: quietOtherArguments,
     textRef: quietDetailRef,
     otherArgumentsRef: quietOtherArgumentsRef,
@@ -299,7 +302,8 @@ export function NativeChatApprovalCard({
                   )}
                 >
                   {countdown ? <p className="tabular-nums">{countdown}</p> : null}
-                  {approval.description ? (
+                  {approval.description &&
+                  !repeatsApprovalChangeFile(approval.description, quietChange) ? (
                     <p className="whitespace-pre-wrap break-words">{approval.description}</p>
                   ) : null}
                   {approval.decisionReason ? (
@@ -348,6 +352,8 @@ export function NativeChatApprovalCard({
                     </div>
                   ) : url !== null ? (
                     <NativeChatUrlTarget url={url} />
+                  ) : quietChange && !quietDetailOpen ? (
+                    <NativeChatApprovalChange change={quietChange} />
                   ) : quietDetailText !== null ? (
                     <>
                       <div

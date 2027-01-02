@@ -1,4 +1,75 @@
 {
+  "ambiguousNotice": {
+    "title": "Benzer karakterleri vurgula",
+    "copy": "Koddaki benzer karakterleri çerçeve içine alır."
+  },
+  "chatNumberLinks": {
+    "title": "Sohbette sorun numaralarını bağla",
+    "description": "#123 gibi başvuruları geçerli GitHub projesinde açar."
+  },
+  "issueBlock": {
+    "badge": "Engellendi",
+    "description": "Engelleyen açık sorunlar · {{count}}"
+  },
+  "importSteps": {
+    "pending": "Bekliyor",
+    "cancelled": "İçe aktarma iptal edildi",
+    "stopping": "İptal ediliyor…"
+  },
+  "browserDriving": {
+    "active": "Asistan bu sayfayı kullanıyor"
+  },
+  "desktopLoad": {
+    "screen": "Uyku engellendiğinde ekranı açık tut",
+    "load": "Yük (1 dk)"
+  },
+  "tableCopy": {
+    "action": "Tabloyu kopyala",
+    "done": "Tablo kopyalandı",
+    "failed": "Tablo kopyalanamadı."
+  },
+  "automationHistory": {
+    "search": "Hedef ara",
+    "noMatch": "Eşleşme yok",
+    "show": "Eski çalıştırmaları göster ({{total}})",
+    "hide": "Eski çalıştırmaları gizle"
+  },
+  "nestedProject": {
+    "warning": "{{repo}} içinde ayrı bir Git deposu oluşturulacak."
+  },
+  "newReview": {
+    "create": "Yeni çekme isteği",
+    "created": "Çekme isteği oluşturuldu",
+    "open": "Aç",
+    "from": "Kaynak dal",
+    "into": "Hedef dal",
+    "title": "Başlık",
+    "body": "Açıklama",
+    "draft": "Taslak oluştur"
+  },
+  "terminalQuota": {
+    "title": "Kota yenilenince komut satırı araçlarını sürdür",
+    "body": "Yalnızca yerel terminalde başlattığınız araçlar belirtilen saatte devam eder."
+  },
+  "terminalInventory": {
+    "previous": "Güncelleme öncesi terminal",
+    "partial": "Bazı terminaller gösterilemiyor."
+  },
+  "activityChats": {
+    "chats": "Konuşmalar",
+    "activity": "Etkinlik",
+    "later": "Daha sonra",
+    "remind": "Hatırlat",
+    "hour": "Bir saat sonra",
+    "tomorrow": "Yarın sabah",
+    "done": "Tamamlandı",
+    "complete": "Tamamlandı olarak işaretle",
+    "back": "Listeye geri al",
+    "none": "Proje yok",
+    "empty": "Burada konuşma yok",
+    "wake": "Gözden geçirilecek bir konuşma var.",
+    "error": "Geçmiş yüklenemedi."
+  },
   "agentLaunch": {
     "connectSsh": "Bu çalışma alanının SSH ana bilgisayarına bağlanıp tekrar deneyin.",
     "sshUnavailable": "Bu SSH ana bilgisayarında aracıyı terminalde başlatma seçeneği kullanılamıyor. Çalışma alanında bir terminal açıp aracıyı orada başlatın.",
@@ -1007,7 +1078,15 @@
   "editor": {
     "richMarkdown": {
       "tooLarge": "Dosya, {{limit}} zengin düzenleme sınırından daha büyük. Bunun yerine kaynak modu gösteriliyor.",
-      "openAnyway": "Yine de aç"
+      "openAnyway": "Yine de aç",
+      "tableCellCheckbox": {
+        "label": "Onay kutusunu değiştir"
+      },
+      "toolbar": {
+        "insert": "Ekle",
+        "codeBlock": "Kod bloğu",
+        "math": "Matematik"
+      }
     },
     "markdownPreview": {
       "tooLarge": "Dosya, {{limit}} önizleme sınırını aşıyor. Kaynağını görüntülemek için dosyayı açın.",
@@ -1822,7 +1901,8 @@
         "conflicts": "Çakışmalar"
       },
       "conflict": "{{binding}} kısayolu {{titles}} ile çakışıyor.",
-      "dashboardOff": "Pano kapalı"
+      "dashboardOff": "Pano kapalı",
+      "willLoseKeys": "Bu işlemlerin kısayolları kaldırılacak: {{actions}}. Onaylamak için tekrar basın."
     },
     "ssh": {
       "status": {
@@ -3340,6 +3420,9 @@
         "readFailed": "Yapılandırma okunamadı: {{message}}",
         "readFileFallback": "Yapılandırma dosyası okunamadı"
       }
+    },
+    "unifiedSidebar": {
+      "lastWorkspace": "Son çalışma alanı"
     }
   },
   "menu": {
@@ -5521,7 +5604,22 @@
         "dd94111c18": "Tümünü Daralt",
         "openFileOnGitHub": "Dosyayı GitHub'da aç",
         "review": "İncele",
-        "reviewOnGitHub": "GitHub'da incele"
+        "reviewOnGitHub": "GitHub'da incele",
+        "reviewApprove": "Onayla",
+        "reviewApproveNote": "Bu değişiklikler merge edilebilir.",
+        "reviewApproved": "Pull request onaylandı",
+        "reviewChangesRequested": "Değişiklik istendi",
+        "reviewComment": "Yorum yap",
+        "reviewCommentNote": "Onaylamadan geri bildirim bırakın.",
+        "reviewCommented": "İnceleme gönderildi",
+        "reviewFailed": "İnceleme gönderilemedi",
+        "reviewOwnVerdictUnavailable": "Kendi pull request'inizde kullanılamaz.",
+        "reviewPlaceholder": "Yorum bırakın",
+        "reviewRequestChanges": "Değişiklik iste",
+        "reviewRequestChangesNote": "Merge etmeden önce ele alınması gereken geri bildirim.",
+        "reviewSubmit": "İncelemeyi gönder",
+        "reviewSubmitAction": "İnceleme gönder",
+        "reviewSummary": "İnceleme özeti"
       },
       "QuickOpen": {
         "1dbd3f59ff": "Taşı",
@@ -23464,7 +23562,9 @@
         "mentionChecking": "Botun sohbeti kontrol ediliyor…",
         "clearingHold": "Bu sohbet temizleniyor…",
         "sendingPreviousMessage": "Önceki mesajınız gönderiliyor…",
-        "sendTemporarilyBlocked": "Şu anda gönderilemiyor — geçerli işlemin bitmesini bekleyin"
+        "sendTemporarilyBlocked": "Şu anda gönderilemiyor — geçerli işlemin bitmesini bekleyin",
+        "sendShortcutHint": "Göndermek için {{shortcut}}",
+        "escapeAgainToStop": "Durdurmak için Esc'ye tekrar basın"
       },
       "tool": {
         "exitCode": "çıkış {{value0}}",
@@ -23742,7 +23842,11 @@
         "attach": "Dosya ekle",
         "tooManyAttachments": "Bir yanıta en fazla {{count}} dosya eklenebilir.",
         "noAttachments": "Bu soru yalnızca seçim yanıtı kabul eder; dosya eklenemez.",
-        "attachFolded": "Yanıtına dosya eklemek için soruyu açın."
+        "attachFolded": "Yanıtına dosya eklemek için soruyu açın.",
+        "backToDraft": "Taslağa dön",
+        "less": "Daha az",
+        "full": "Tam",
+        "question": "Soru"
       },
       "ask": {
         "awaiting": "Kullanıcı girdisi bekleniyor:",
@@ -24016,7 +24120,23 @@
         "percentLabel": "Bağlamın %{{percent}} kadarı kullanıldı",
         "title": "Bağlam",
         "estimated": "Son yanıta göre tahmin edilmiştir.",
-        "deferredNote": "İhtiyaç olduğunda yüklenir. Kullanılan toplama dahil değildir."
+        "deferredNote": "İhtiyaç olduğunda yüklenir. Kullanılan toplama dahil değildir.",
+        "reportedFor": "{{model}} için son bildirilen kullanım",
+        "unknownModel": "Son bildirilen kullanım (model bilinmiyor)",
+        "onDemand": "Gerektikçe, sayılmaz",
+        "categories": {
+          "systemPrompt": "Sistem istemi",
+          "systemTools": "Sistem araçları",
+          "mcpTools": "MCP araçları",
+          "mcpInstructions": "MCP talimatları",
+          "customAgents": "Özel ajanlar",
+          "memoryFiles": "Bellek dosyaları",
+          "skills": "Beceriler",
+          "messages": "Mesajlar",
+          "autocompactBuffer": "Otomatik sıkıştırma arabelleği",
+          "compactBuffer": "Sıkıştırma arabelleği",
+          "freeSpace": "Boş alan"
+        }
       },
       "contextMenu": {
         "copyRoanSessionId": "ROAN IDE Oturum Kimliğini Kopyala",
@@ -25251,7 +25371,8 @@
           "switchToChatView": "Sohbette devam et",
           "allowAutoClose": "Otomatik Kapatmaya İzin Ver",
           "scrollColorsLeft": "Renkleri sola kaydır",
-          "scrollColorsRight": "Renkleri sağa kaydır"
+          "scrollColorsRight": "Renkleri sağa kaydır",
+          "openTerminalCopy": "Terminalde bir kopya aç"
         },
         "BrowserTab": {
           "closeOthers": "Diğerlerini Kapat",
@@ -25671,7 +25792,21 @@
         "claudeArtifactToolSearchArtifacts": "artifaktlar",
         "claudeArtifactToolSearchPublish": "yayımla",
         "claudeArtifactToolSearchTokens": "tokenlar",
-        "claudeArtifactToolTitle": "Claude Artifact aracı"
+        "claudeArtifactToolTitle": "Claude Artifact aracı",
+        "followUpBehaviorShortcutCopy": "Mesajları ve görselleri tur bitene kadar bekletin. {{shortcut}}, tek mesaj için bu davranışı tersine çevirir. Kutu boşsa sıradaki ilk mesajı hemen gönderir.",
+        "sendShortcutTitle": "Mesaj gönderme tuşu",
+        "sendShortcutCopy": "Enter ile yeni satır eklemek için {{shortcut}} veya {{shiftShortcut}} seçeneğini belirleyin.",
+        "sendShortcutSearchNewLine": "yeni satır",
+        "sendShortcutSearchShortcut": "klavye kısayolu",
+        "escapeToStopTitle": "Esc ile durdur",
+        "escapeToStopCopy": "Ajanı durdurmak için mesaj kutusunda Esc'ye kaç kez basılacağı. Durdur düğmesi her zaman tek tıklamayla çalışır.",
+        "escapeToStopOptionStop": "Bir kez bas",
+        "escapeToStopOptionConfirm": "İki kez bas",
+        "escapeToStopOptionIgnore": "Hiçbir şey yapma",
+        "escapeToStopSearchEscape": "escape",
+        "escapeToStopSearchStop": "durdur",
+        "escapeToStopSearchTwice": "iki kez bas",
+        "escapeToStopSearchNothing": "hiçbir şey yapma"
       },
       "voice": {
         "dictationLanguage": {
@@ -26704,6 +26839,10 @@
       "web": {
         "pairFromTerminal": "Bu sunucuyla bir telefon eşleştirmek için bir terminal açın ve `roan pair --mobile` komutunu çalıştırın."
       }
+    },
+    "paneHeader": {
+      "split": "Böl",
+      "buttons": "Başlık düğmeleri"
     }
   },
   "dashboardPopout": {
@@ -30101,7 +30240,11 @@
         "rerunPermissionDenied": "Bu repository'de kontrolleri yeniden çalıştırma izniniz yok. GitHub belirtecinizin kapsamlarını kontrol edin.",
         "rerunTargetNotFound": "Yeniden çalıştırılacak GitHub kaynağı bulunamadı — süresi dolmuş veya silinmiş olabilir.",
         "rerunRejected": "Kontroller yeniden çalıştırılamadı — {{detail}}",
-        "rerunFailed": "Kontroller yeniden çalıştırılamadı: {{detail}}"
+        "rerunFailed": "Kontroller yeniden çalıştırılamadı: {{detail}}",
+        "reviewBodyRequired": "Bu incelemeyi göndermek için bir yorum yazın.",
+        "reviewHeadChanged": "Pull request'i yenileyin ve göndermeden önce son commit'ini inceleyin.",
+        "reviewOwnPullRequest": "GitHub kendi pull request'inizi onaylamanıza veya değişiklik istemenize izin vermez.",
+        "reviewPendingElsewhere": "Bu pull request için GitHub'da devam eden bir incelemeniz var. Önce GitHub'da gönderin veya atın."
       },
       "gitlab": {
         "projectUnresolved": "Bu repository için GitLab projesi belirlenemedi",
@@ -35464,5 +35607,8 @@
       "hostAsleep": "{{host}} uyku modunda. Uyandırıldığında bu yönlendirmeler tekrar çalışır: uyandırmak için üzerinde bir terminal açın.",
       "hostNeedsUpdate": "Bu yönlendirmelerin çalışması için {{machine}} üzerinde {{host}} güncellenmelidir."
     }
+  },
+  "threads": {
+    "workspaceName": "Çalışma alanı adı"
   }
 }

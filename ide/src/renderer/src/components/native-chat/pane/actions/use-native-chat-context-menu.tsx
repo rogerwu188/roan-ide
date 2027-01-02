@@ -1,3 +1,5 @@
+import { getNativeChatSelectedText } from './native-chat-selected-text'
+import { isPaneHeaderButtonsTarget } from '@/components/pane-header/PaneHeaderButtons'
 import {
   useCallback,
   useRef,
@@ -9,7 +11,6 @@ import {
 import { createPortal, flushSync } from 'react-dom'
 import {
   formatNativeChatQuote,
-  nativeChatSelectionText,
   shadowTreeSelection
 } from '../../../../../../shared/native-chat/input/quotes/native-chat-quote-selection'
 import { readNativeChatTranscriptSelection } from '../../selection-quotes/native-chat-transcript-selection'
@@ -192,6 +193,9 @@ export function useNativeChatContextMenu({
 
   const onContextMenuCapture = useCallback(
     (event: React.MouseEvent<HTMLElement>) => {
+      if (isPaneHeaderButtonsTarget(event.target)) {
+        return
+      }
       event.stopPropagation()
       if (opensNativeEditableMenu(event.target)) {
         // A cancelled event opens no native menu that could consume the hint.
@@ -371,6 +375,7 @@ function keepSelectionThroughMenuPress(event: React.PointerEvent<HTMLElement>): 
   // Preserve selection on menu-opening presses; otherwise it collapses before contextmenu fires.
   if (
     (event.button === 2 || (isMacPlatform() && event.ctrlKey)) &&
+    !isPaneHeaderButtonsTarget(event.target) &&
     !opensNativeEditableMenu(event.target)
   ) {
     event.preventDefault()
@@ -403,25 +408,4 @@ function menuPointMissesSelection(x: number, y: number): boolean {
 // Why: only Chromium's own menu for a typing target carries the OS spellchecker's suggestions.
 function opensNativeEditableMenu(target: EventTarget | null): boolean {
   return findEditablePrimarySelectionPasteTarget(target) !== null
-}
-
-function getNativeChatSelectedText(root: HTMLElement | null): string {
-  const selection = window.getSelection()
-  const shadow = selection ? shadowTreeSelection(selection) : null
-  if (root && shadow) {
-    return root.contains(shadow.host) ? selection!.toString() : ''
-  }
-  if (!root || !selection || selection.isCollapsed) {
-    return ''
-  }
-  const anchor = selection.anchorNode
-  const focus = selection.focusNode
-  if (!nodeBelongsToRoot(anchor, root) || !nodeBelongsToRoot(focus, root)) {
-    return ''
-  }
-  return nativeChatSelectionText(selection, root)
-}
-
-function nodeBelongsToRoot(node: Node | null, root: HTMLElement): boolean {
-  return node !== null && root.contains(node)
 }

@@ -1,4 +1,75 @@
 {
+  "ambiguousNotice": {
+    "title": "Ähnliche Zeichen markieren",
+    "copy": "Ähnlich aussehende Zeichen im Code einrahmen."
+  },
+  "chatNumberLinks": {
+    "title": "Issue-Nummern im Chat verlinken",
+    "description": "Öffnet Verweise wie #123 im aktuellen GitHub-Projekt."
+  },
+  "issueBlock": {
+    "badge": "Blockiert",
+    "description": "Blockierende offene Issues · {{count}}"
+  },
+  "importSteps": {
+    "pending": "Wartet",
+    "cancelled": "Import abgebrochen",
+    "stopping": "Abbruch…"
+  },
+  "browserDriving": {
+    "active": "Der Assistent bedient diese Seite"
+  },
+  "desktopLoad": {
+    "screen": "Bildschirm bei deaktiviertem Ruhezustand eingeschaltet lassen",
+    "load": "Last (1 Min.)"
+  },
+  "tableCopy": {
+    "action": "Tabelle kopieren",
+    "done": "Tabelle kopiert",
+    "failed": "Die Tabelle konnte nicht kopiert werden."
+  },
+  "automationHistory": {
+    "search": "Ziele suchen",
+    "noMatch": "Keine Treffer",
+    "show": "Ältere Ausführungen anzeigen ({{total}})",
+    "hide": "Ältere Ausführungen ausblenden"
+  },
+  "nestedProject": {
+    "warning": "In {{repo}} wird ein eigenes Git-Repository erstellt."
+  },
+  "newReview": {
+    "create": "Neuer Pull Request",
+    "created": "Pull Request erstellt",
+    "open": "Öffnen",
+    "from": "Quellbranch",
+    "into": "Zielbranch",
+    "title": "Titel",
+    "body": "Beschreibung",
+    "draft": "Als Entwurf erstellen"
+  },
+  "terminalQuota": {
+    "title": "Befehlszeilentools nach Zurücksetzen des Limits fortsetzen",
+    "body": "Nur von dir lokal gestartete Terminaltools werden zur gemeldeten Zeit fortgesetzt."
+  },
+  "terminalInventory": {
+    "previous": "Terminal vor dem Update",
+    "partial": "Einige Terminals können nicht angezeigt werden."
+  },
+  "activityChats": {
+    "chats": "Unterhaltungen",
+    "activity": "Aktivität",
+    "later": "Später",
+    "remind": "Erinnern",
+    "hour": "In einer Stunde",
+    "tomorrow": "Morgen früh",
+    "done": "Erledigt",
+    "complete": "Als erledigt markieren",
+    "back": "Zurück zur Liste",
+    "none": "Kein Projekt",
+    "empty": "Keine Unterhaltungen",
+    "wake": "Eine Unterhaltung wartet auf Sie.",
+    "error": "Verlauf konnte nicht geladen werden."
+  },
   "agentLaunch": {
     "connectSsh": "Verbinde dich mit dem SSH-Host dieses Arbeitsbereichs und versuche es erneut.",
     "sshUnavailable": "Der Terminalstart ist auf diesem SSH-Host nicht verfügbar. Öffne ein Terminal im Arbeitsbereich und starte den Agenten dort.",
@@ -1007,7 +1078,15 @@
   "editor": {
     "richMarkdown": {
       "tooLarge": "Die Datei überschreitet die Grenze von {{limit}} für die visuelle Bearbeitung. Stattdessen wird der Quelltextmodus angezeigt.",
-      "openAnyway": "Trotzdem öffnen"
+      "openAnyway": "Trotzdem öffnen",
+      "tableCellCheckbox": {
+        "label": "Kontrollkästchen umschalten"
+      },
+      "toolbar": {
+        "insert": "Einfügen",
+        "codeBlock": "Codeblock",
+        "math": "Formel"
+      }
     },
     "markdownPreview": {
       "tooLarge": "Die Datei überschreitet die Vorschaugrenze von {{limit}}. Die Datei öffnen, um ihren Quelltext anzuzeigen.",
@@ -1986,7 +2065,8 @@
         "conflicts": "Konflikte"
       },
       "conflict": "{{binding}} steht in Konflikt mit {{titles}}.",
-      "dashboardOff": "Dashboard ist aus"
+      "dashboardOff": "Dashboard ist aus",
+      "willLoseKeys": "Diese Aktionen verlieren ihre Tastenkürzel: {{actions}}. Zur Bestätigung erneut drücken."
     },
     "ssh": {
       "status": {
@@ -3340,6 +3420,9 @@
         "readFailed": "Konfiguration konnte nicht gelesen werden: {{message}}",
         "readFileFallback": "Konfigurationsdatei konnte nicht gelesen werden"
       }
+    },
+    "unifiedSidebar": {
+      "lastWorkspace": "Letzter Arbeitsbereich"
     }
   },
   "menu": {
@@ -5521,7 +5604,22 @@
         "dd94111c18": "Alle einklappen",
         "openFileOnGitHub": "Datei auf GitHub öffnen",
         "review": "Prüfen",
-        "reviewOnGitHub": "Auf GitHub prüfen"
+        "reviewOnGitHub": "Auf GitHub prüfen",
+        "reviewApprove": "Genehmigen",
+        "reviewApproveNote": "Diese Änderungen können gemergt werden.",
+        "reviewApproved": "Pull Request genehmigt",
+        "reviewChangesRequested": "Änderungen angefordert",
+        "reviewComment": "Kommentieren",
+        "reviewCommentNote": "Feedback geben, ohne zu genehmigen.",
+        "reviewCommented": "Review abgesendet",
+        "reviewFailed": "Review konnte nicht abgesendet werden",
+        "reviewOwnVerdictUnavailable": "Bei deinem eigenen Pull Request nicht verfügbar.",
+        "reviewPlaceholder": "Kommentar hinterlassen",
+        "reviewRequestChanges": "Änderungen anfordern",
+        "reviewRequestChangesNote": "Feedback, das vor dem Mergen umgesetzt werden muss.",
+        "reviewSubmit": "Review absenden",
+        "reviewSubmitAction": "Review abgeben",
+        "reviewSummary": "Zusammenfassung des Reviews"
       },
       "QuickOpen": {
         "1dbd3f59ff": "Navigieren",
@@ -23461,7 +23559,9 @@
         "mentionChecking": "Chat des Bots wird geprüft…",
         "clearingHold": "Chat wird geleert…",
         "sendingPreviousMessage": "Vorherige Nachricht wird gesendet…",
-        "sendTemporarilyBlocked": "Senden ist gerade nicht möglich – warte, bis der laufende Vorgang abgeschlossen ist"
+        "sendTemporarilyBlocked": "Senden ist gerade nicht möglich – warte, bis der laufende Vorgang abgeschlossen ist",
+        "sendShortcutHint": "{{shortcut}} zum Senden",
+        "escapeAgainToStop": "Zum Stoppen erneut Esc drücken"
       },
       "tool": {
         "exitCode": "Rückgabecode {{value0}}",
@@ -23741,7 +23841,11 @@
         "attach": "Dateien anhängen",
         "tooManyAttachments": "Eine Antwort kann bis zu {{count}} Dateien enthalten.",
         "noAttachments": "Diese Frage erlaubt nur eine Auswahl, daher können keine Dateien angehängt werden.",
-        "attachFolded": "Öffne die Frage, um Dateien an die Antwort anzuhängen."
+        "attachFolded": "Öffne die Frage, um Dateien an die Antwort anzuhängen.",
+        "backToDraft": "Zurück zum Entwurf",
+        "less": "Weniger",
+        "full": "Vollständig",
+        "question": "Frage"
       },
       "ask": {
         "awaiting": "Warten auf Benutzereingabe:",
@@ -24016,7 +24120,23 @@
         "percentLabel": "Kontext zu {{percent}} % genutzt",
         "title": "Kontext",
         "estimated": "Anhand der letzten Antwort geschätzt.",
-        "deferredNote": "Bei Bedarf geladen. Nicht in der Nutzung enthalten."
+        "deferredNote": "Bei Bedarf geladen. Nicht in der Nutzung enthalten.",
+        "reportedFor": "Zuletzt gemeldet für {{model}}",
+        "unknownModel": "Zuletzt gemeldete Nutzung (Modell unbekannt)",
+        "onDemand": "Bei Bedarf, nicht mitgezählt",
+        "categories": {
+          "systemPrompt": "Systemprompt",
+          "systemTools": "Systemtools",
+          "mcpTools": "MCP-Tools",
+          "mcpInstructions": "MCP-Anweisungen",
+          "customAgents": "Eigene Agenten",
+          "memoryFiles": "Gedächtnisdateien",
+          "skills": "Skills",
+          "messages": "Nachrichten",
+          "autocompactBuffer": "Puffer für Autokomprimierung",
+          "compactBuffer": "Komprimierungspuffer",
+          "freeSpace": "Freier Platz"
+        }
       },
       "contextMenu": {
         "copyRoanSessionId": "ROAN IDE-Sitzungs-ID kopieren",
@@ -25248,7 +25368,8 @@
           "switchToChatView": "Im Chat fortsetzen",
           "allowAutoClose": "Automatisches Schließen erlauben",
           "scrollColorsLeft": "Farben nach links scrollen",
-          "scrollColorsRight": "Farben nach rechts scrollen"
+          "scrollColorsRight": "Farben nach rechts scrollen",
+          "openTerminalCopy": "Kopie im Terminal öffnen"
         },
         "BrowserTab": {
           "closeOthers": "Andere schließen",
@@ -25668,7 +25789,21 @@
         "claudeArtifactToolSearchArtifacts": "Artefakte",
         "claudeArtifactToolSearchPublish": "veröffentlichen",
         "claudeArtifactToolSearchTokens": "Tokens",
-        "claudeArtifactToolTitle": "Claudes Artifact-Tool"
+        "claudeArtifactToolTitle": "Claudes Artifact-Tool",
+        "followUpBehaviorShortcutCopy": "Nachrichten und Bilder bis zum Ende des Durchgangs zurückhalten. {{shortcut}} kehrt dies für eine Nachricht um. Bei leerem Feld wird die erste wartende Nachricht sofort gesendet.",
+        "sendShortcutTitle": "Nachrichten senden mit",
+        "sendShortcutCopy": "Wähle {{shortcut}} oder {{shiftShortcut}}, um mit Enter neue Zeilen einzufügen.",
+        "sendShortcutSearchNewLine": "neue Zeile",
+        "sendShortcutSearchShortcut": "Tastenkürzel",
+        "escapeToStopTitle": "Mit Esc stoppen",
+        "escapeToStopCopy": "Wie oft du im Nachrichtenfeld Esc drücken musst, um den Agenten zu stoppen. Die Stopp-Schaltfläche braucht immer nur einen Klick.",
+        "escapeToStopOptionStop": "Einmal drücken",
+        "escapeToStopOptionConfirm": "Zweimal drücken",
+        "escapeToStopOptionIgnore": "Nichts tun",
+        "escapeToStopSearchEscape": "escape",
+        "escapeToStopSearchStop": "stoppen",
+        "escapeToStopSearchTwice": "zweimal drücken",
+        "escapeToStopSearchNothing": "nichts tun"
       },
       "voice": {
         "dictationLanguage": {
@@ -26701,6 +26836,10 @@
       "web": {
         "pairFromTerminal": "Um ein Smartphone mit diesem Server zu koppeln, öffne ein Terminal und führe `roan pair --mobile` aus."
       }
+    },
+    "paneHeader": {
+      "split": "Bereich teilen",
+      "buttons": "Kopfzeilen-Schaltflächen"
     }
   },
   "dashboardPopout": {
@@ -30177,7 +30316,11 @@
         "rerunPermissionDenied": "Keine Berechtigung zum erneuten Ausführen von Checks in diesem Repository. GitHub-Token-Berechtigungen prüfen.",
         "rerunTargetNotFound": "GitHub-Ressource zum erneuten Ausführen nicht gefunden — sie ist möglicherweise abgelaufen oder wurde gelöscht.",
         "rerunRejected": "Checks konnten nicht erneut ausgeführt werden — {{detail}}",
-        "rerunFailed": "Checks konnten nicht erneut ausgeführt werden: {{detail}}"
+        "rerunFailed": "Checks konnten nicht erneut ausgeführt werden: {{detail}}",
+        "reviewBodyRequired": "Schreib einen Kommentar, um dieses Review abzusenden.",
+        "reviewHeadChanged": "Aktualisiere den Pull Request und prüfe seinen neuesten Commit, bevor du absendest.",
+        "reviewOwnPullRequest": "GitHub lässt dich deinen eigenen Pull Request weder genehmigen noch Änderungen daran anfordern.",
+        "reviewPendingElsewhere": "Du hast auf GitHub ein laufendes Review für diesen Pull Request. Sende es zuerst auf GitHub ab oder verwirf es."
       },
       "gitlab": {
         "projectUnresolved": "GitLab-Projekt für dieses Repository konnte nicht ermittelt werden",
@@ -35461,5 +35604,8 @@
       "hostAsleep": "{{host}} befindet sich im Ruhezustand. Diese Weiterleitungen funktionieren wieder, sobald er aufgeweckt wird: Öffne ein Terminal darauf, um ihn aufzuwecken.",
       "hostNeedsUpdate": "{{host}} benötigt ein Update auf {{machine}}, bevor diese Weiterleitungen funktionieren."
     }
+  },
+  "threads": {
+    "workspaceName": "Arbeitsbereichsname"
   }
 }

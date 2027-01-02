@@ -1,4 +1,4 @@
-# ROAN OS 0.5.287 安装指南
+# ROAN OS 0.5.290 安装指南
 
 [English](INSTALL.en.md) · [返回首页](../README.zh.md)
 
@@ -75,13 +75,13 @@
 
 ## 下载与安装
 
-1. 在[下载页](https://agents.roan.life/v1/ide/downloads)选择对应的 ROAN IDE 0.1.43 安装包。
+1. 在[下载页](https://agents.roan.life/v1/ide/downloads)选择对应的 ROAN IDE 0.1.49 安装包。
 
    | 电脑 | 安装包 |
    | --- | --- |
-   | Mac（Apple 芯片） | `ROAN-IDE-0.1.43-mac-arm64.dmg` |
-   | Mac（Intel 芯片） | `ROAN-IDE-0.1.43-mac-x64.dmg` |
-   | Windows（x64） | `ROAN-IDE-0.1.43-win-x64.exe` |
+   | Mac（Apple 芯片） | `ROAN-IDE-0.1.49-mac-arm64.dmg` |
+   | Mac（Intel 芯片） | `ROAN-IDE-0.1.49-mac-x64.dmg` |
+   | Windows（x64） | `ROAN-IDE-0.1.49-win-x64.exe` |
 
 
 

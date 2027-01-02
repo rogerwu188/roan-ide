@@ -63,7 +63,7 @@ export async function receiveFile(
   const resuming = !!resume?.completed.size
   if (resuming) {
     for (const start of resume.completed) {
-      if (!split || size == null || start < 0 || start >= size || start % step !== 0) {
+      if (size == null || start < 0 || start >= size || start % step !== 0) {
         throw new DownloadMismatch()
       }
       transferred += Math.min(step, size - start)
@@ -102,6 +102,7 @@ export async function receiveFile(
           let response: Response | undefined
           let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
           try {
+            idle.start()
             response = await fetch(url, {
               method: 'GET',
               headers,
@@ -157,7 +158,7 @@ export async function receiveFile(
               if (!chunk.value.byteLength) {
                 continue
               }
-              idle.touch()
+              idle.stop()
               renewals = 0
               if (offset + chunk.value.byteLength > end) {
                 throw new DownloadMismatch()
@@ -166,6 +167,7 @@ export async function receiveFile(
               offset += chunk.value.byteLength
               transferred += chunk.value.byteLength
               progress?.(transferred, size)
+              idle.start()
             }
             if (size != null && offset !== end) {
               if (partial) {
@@ -174,7 +176,7 @@ export async function receiveFile(
               throw new DownloadMismatch()
             }
           } finally {
-            idle.close()
+            idle.stop()
             await (reader ?? response?.body)?.cancel().catch(() => undefined)
           }
         })
@@ -226,8 +228,11 @@ export async function receiveFile(
         await retryWait(delay, signal)
       }
     }
-    if (split && !fallback && resume) {
-      resume.completed.add(start)
+    if (resume && size) {
+      // A full GET covers every range, including the single range of a small file.
+      for (let part = start; part < end; part += step) {
+        resume.completed.add(part)
+      }
       await resume.commit()
     }
   }

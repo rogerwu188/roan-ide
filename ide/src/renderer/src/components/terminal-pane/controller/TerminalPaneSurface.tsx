@@ -1,4 +1,6 @@
-import { Suspense, useState } from 'react'
+import { TerminalLinkTooltip } from '../links/TerminalLinkTooltip'
+import { TerminalUrlHover } from '../links/http/TerminalUrlHover'
+import { Fragment, Suspense, useState } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { TerminalRestoringPlaceholder } from '../mounting/TerminalRestoringPlaceholder'
 import { terminalPaneMenuAgentIdProps } from '../context-menu/terminal-pane-menu-agent-session-actions'
@@ -147,6 +149,20 @@ export function TerminalPaneSurface({
 
   return (
     <>
+      {isVisible &&
+        !contextMenu.open &&
+        managedPanes.map((pane) => (
+          <Fragment key={pane.leafId}>
+            <TerminalLinkTooltip tooltip={pane.linkTooltip} />
+            <TerminalUrlHover
+              paneId={pane.id}
+              terminal={pane.terminal}
+              linkTooltip={pane.linkTooltip}
+              worktreeId={worktreeId}
+              paneTransportsRef={paneTransportsRef}
+            />
+          </Fragment>
+        ))}
       <div
         ref={setContainerRef}
         className="terminal-pane-root absolute inset-0 min-h-0 min-w-0"

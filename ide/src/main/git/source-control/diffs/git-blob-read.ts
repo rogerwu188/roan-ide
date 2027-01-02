@@ -1,5 +1,8 @@
-import { readFile, stat } from 'node:fs/promises'
-import { isBinaryBuffer } from '../../../../shared/file-preview/binary-buffer'
+import { filePreviewForPath } from '../../../../shared/file-preview/file-preview-kind'
+import { previewLfsBlob } from './git-lfs-image'
+import { readWorkingTreeSymlink } from './git-symlink-blob-read'
+import { readFile, lstat } from 'node:fs/promises'
+import { isBinaryBuffer, hasPdfHeader } from '../../../../shared/file-preview/binary-buffer'
 import { isMissingGitBlobPath } from '../../../../shared/git/diff/git-blob-absence'
 import { readGitCommandFailureStderr } from '../../../../shared/git/commands/git-command-failure-text'
 
@@ -22,6 +25,8 @@ import { subprojectCommitText } from '../submodules/submodule-gitlink-oid'
 export type GitDiffReadOptions = GitRuntimeOptions & GitDiffEncodingOptions
 
 export type GitBlobReadResult = {
+  isSymlink?: boolean
+  lfsPointer?: string
   content: string
   isBinary: boolean
   exists: boolean
@@ -173,6 +178,10 @@ async function readGitBlob(
   const { mode, hasDriver } = selectedConversion
   const retainUtf8DiskSignature = mode === 'checkout'
   if (!(await hasDriver)) {
+    const preview = await previewLfsBlob(worktreePath, filePath, raw, options)
+    if (preview) {
+      return preview
+    }
     return bufferToBlob(raw, filePath, options, retainUtf8DiskSignature)
   }
   try {
@@ -246,7 +255,10 @@ export async function readWorkingTreeFile(
 ): Promise<GitBlobReadResult> {
   let fileStat
   try {
-    fileStat = await stat(filePath)
+    fileStat = await lstat(filePath)
+    if (fileStat.isSymbolicLink()) {
+      return readWorkingTreeSymlink(filePath)
+    }
   } catch (error) {
     // Only ENOENT proves deletion; other stat errors leave presence unknown.
     const missing = (error as NodeJS.ErrnoException)?.code === 'ENOENT'
@@ -273,7 +285,8 @@ async function bufferToBlob(
   options: GitDiffEncodingOptions | undefined,
   retainUtf8DiskSignature = false
 ): Promise<GitBlobReadResult> {
-  const isBinary = isBinaryBuffer(buffer)
+  const isBinary =
+    isBinaryBuffer(buffer) || (filePreviewForPath(filePath)?.kind === 'pdf' && hasPdfHeader(buffer))
   // Encode previewable binaries for the renderer.
   const isPreviewableBinary = isImageOrPdfPreviewPath(filePath)
   const inspectLegacy =

@@ -1,4 +1,5 @@
 import type {
+  BrowserImportProgress,
   BrowserDataImportCategoryResults,
   BrowserDataImportRequest,
   BrowserDataImportResult,
@@ -37,6 +38,10 @@ export async function importBrowserDataFromBrowser(
     renderer: Electron.WebContents
     isRegisteredSshTarget: (targetId: string) => Promise<boolean>
     signal?: AbortSignal
+    onProgress?: (
+      category: BrowserImportProgress['category'],
+      status: BrowserImportProgress['status']
+    ) => void
   }
 ): Promise<BrowserDataImportResult> {
   const { passwords, cookies, history, extensions } = request.categories
@@ -97,7 +102,8 @@ export async function importBrowserDataFromBrowser(
     const categories: BrowserDataImportCategoryResults = {}
 
     const passwordsAndCookies = (async () => {
-      if (passwords) {
+      if (passwords && !deps.signal?.aborted) {
+        deps.onProgress?.('passwords', 'running')
         categories.passwords = await runIsolated(
           () => importPasswordsCategory(browser, request.profileId, getSharedKey, deps.signal),
           (error) => ({
@@ -110,8 +116,10 @@ export async function importBrowserDataFromBrowser(
             error
           })
         )
+        deps.onProgress?.('passwords', categories.passwords.status)
       }
-      if (cookies) {
+      if (cookies && !deps.signal?.aborted) {
+        deps.onProgress?.('cookies', 'running')
         categories.cookies = await runIsolated(
           () =>
             importCookiesCategory(
@@ -125,18 +133,26 @@ export async function importBrowserDataFromBrowser(
             ),
           (error) => ({ status: 'error', importedCookies: 0, skippedCookies: 0, error })
         )
+        deps.onProgress?.('cookies', categories.cookies.status)
       }
     })()
 
+    if (history) {
+      deps.onProgress?.('history', 'running')
+    }
     const historyTask = history
       ? runIsolated(
           () => importHistoryCategory(browser, deps.signal),
           (error) => ({ status: 'error' as const, importedCount: 0, skippedCount: 0, error })
         ).then((result) => {
           categories.history = result
+          deps.onProgress?.('history', result.status)
         })
       : Promise.resolve()
 
+    if (extensions) {
+      deps.onProgress?.('extensions', 'running')
+    }
     const extensionsTask = extensions
       ? runIsolated<BrowserExtensionsImportCategoryResult>(
           async () => {
@@ -158,6 +174,7 @@ export async function importBrowserDataFromBrowser(
           })
         ).then((result) => {
           categories.extensions = result
+          deps.onProgress?.('extensions', result.status)
         })
       : Promise.resolve()
 

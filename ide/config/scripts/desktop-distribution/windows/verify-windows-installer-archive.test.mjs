@@ -121,13 +121,13 @@ describe('verify-windows-installer-archive', () => {
     expect(paths).toEqual([
       'resources/agent-browser-win32-x64.exe',
       'resources/app.asar.unpacked/out/cli/index.js',
+      'resources/ripgrep/win32-arm64/rg.exe',
+      'resources/ripgrep/win32-x64/rg.exe',
       'resources/roand-template/roand-template.json',
       'resources/roand-template/roand.js',
       'resources/roand-template/targets/win32-arm64/agent-browser-win32-arm64.exe',
       'resources/roand-template/targets/win32-arm64/bin/roan.exe',
-      'resources/roand-template/targets/win32-x64/bin/roan.exe',
-      'resources/ripgrep/win32-arm64/rg.exe',
-      'resources/ripgrep/win32-x64/rg.exe'
+      'resources/roand-template/targets/win32-x64/bin/roan.exe'
     ])
   })
 })

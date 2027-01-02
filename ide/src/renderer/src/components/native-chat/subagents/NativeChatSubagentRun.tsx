@@ -1,3 +1,7 @@
+import {
+  NativeChatSubagentProgress,
+  NativeChatSubagentQuestions
+} from './NativeChatSubagentProgress'
 import { Bot } from 'lucide-react'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
 import { useNow } from '@/lib/window-activity/use-now'
@@ -75,44 +79,58 @@ function NativeChatSubagentRow({
   const state = normalizeSubagentState(agent.state)
   const details = subagentDetails(agent, t)
   return (
-    <NativeChatEventRow
-      icon={<Bot aria-hidden className="size-3.5" />}
-      badge={state === 'working' ? 'running' : state === 'failed' ? 'failed' : null}
-      staticWorkingBadge
-      label={agent.label}
-      action={
-        onOpen ? (
-          <NativeChatEventOpenButton
-            name={t('components.native-chat.backgroundTasks.openAgent', 'Open {{value0}}', {
-              value0: agent.label
-            })}
-            onOpen={() => onOpen(agent.id)}
-          />
-        ) : null
-      }
-      timestamp={agent.startedAt ?? null}
-      disclosureKey={disclosureKey}
-      details={
-        details ? (
-          <>
-            {details.text ? <p>{details.text}</p> : null}
-            {details.result ? (
-              <NativeChatMarkdown
-                content={details.result}
-                variant="document"
-                renderCodeBlock={NativeChatCodeBlock}
-                className="text-sm"
-              />
-            ) : null}
-            {details.facts ? (
-              <p className="text-xs text-chat-foreground-faint">{details.facts}</p>
-            ) : null}
-          </>
-        ) : null
-      }
-    >
-      <span className="text-chat-foreground">{agent.label}</span>
-    </NativeChatEventRow>
+    <>
+      <NativeChatEventRow
+        icon={<Bot aria-hidden className="size-3.5" />}
+        badge={state === 'working' ? 'running' : state === 'failed' ? 'failed' : null}
+        staticWorkingBadge
+        label={agent.label}
+        action={
+          onOpen ? (
+            <NativeChatEventOpenButton
+              name={t('components.native-chat.backgroundTasks.openAgent', 'Open {{value0}}', {
+                value0: agent.label
+              })}
+              onOpen={() => onOpen(agent.id)}
+            />
+          ) : null
+        }
+        timestamp={agent.startedAt ?? null}
+        disclosureKey={disclosureKey}
+        details={
+          details ? (
+            <>
+              {details.text ? <p>{details.text}</p> : null}
+              {details.result ? (
+                <NativeChatMarkdown
+                  content={details.result}
+                  variant="document"
+                  renderCodeBlock={NativeChatCodeBlock}
+                  className="text-sm"
+                />
+              ) : null}
+              {details.facts ? (
+                <p className="text-xs text-chat-foreground-faint">{details.facts}</p>
+              ) : null}
+            </>
+          ) : null
+        }
+      >
+        <span className="text-chat-foreground">{agent.label}</span>
+      </NativeChatEventRow>
+      <NativeChatSubagentProgress
+        agent={agent}
+        elapsed={
+          agent.startedAt != null && (state === 'working' || agent.settledAt != null) ? (
+            <SubagentElapsed
+              startedAt={agent.startedAt - (agent.earlierRunsMs ?? 0)}
+              settledAt={agent.settledAt ?? null}
+              counting={state === 'working'}
+            />
+          ) : null
+        }
+      />
+    </>
   )
 }
 
@@ -138,7 +156,10 @@ export function NativeChatSubagentRun({
   if (header.total === 1) {
     // One row either way, and its name says more than "1 subagent".
     return (
-      <NativeChatSubagentRows block={block} disclosureId={disclosureId} onOpen={onOpenSubagent} />
+      <>
+        <NativeChatSubagentRows block={block} disclosureId={disclosureId} onOpen={onOpenSubagent} />
+        <NativeChatSubagentQuestions agents={block.agents} onOpen={onOpenSubagent} />
+      </>
     )
   }
   const { working, headline, verdict, alertState, alert, clockStartedAt } = header
@@ -150,41 +171,50 @@ export function NativeChatSubagentRun({
           alert
         })
   return (
-    // Closed until the reader opens it: a turn can start many subagents, and the reply matters more.
-    <NativeChatEventRow
-      icon={<Bot aria-hidden className="size-3.5" />}
-      badge={
-        working ? 'running' : (alertState ?? header.verdictState) === 'failed' ? 'failed' : null
-      }
-      staticWorkingBadge
-      label={[headline, summary, header.tokens].filter(Boolean).join(', ')}
-      disclosureKey={
-        disclosureId === undefined ? undefined : `subagent-roster:${disclosureId}:${block.groupId}`
-      }
-      detailsAreRows
-      chevronInline
-      details={
-        <NativeChatSubagentRows block={block} disclosureId={disclosureId} onOpen={onOpenSubagent} />
-      }
-    >
-      <span className="whitespace-normal [overflow-wrap:anywhere]">
-        <span className="text-chat-foreground">{headline}</span>{' '}
-        <span className="inline-block max-w-full align-top tabular-nums">{`· ${summary}`}</span>
-        {clockStartedAt !== null ? (
-          <span className="hidden tabular-nums @sm/event-row:inline">
-            {' · '}
-            <SubagentElapsed
-              startedAt={clockStartedAt}
-              settledAt={header.settledAt}
-              counting={working}
-            />
-          </span>
-        ) : null}
-        {header.tokens !== null ? (
-          <span className="hidden tabular-nums @md/event-row:inline">{` · ${header.tokens}`}</span>
-        ) : null}
-      </span>
-    </NativeChatEventRow>
+    <>
+      {/* Closed until the reader opens it: a turn can start many subagents, and the reply matters more. */}
+      <NativeChatEventRow
+        icon={<Bot aria-hidden className="size-3.5" />}
+        badge={
+          working ? 'running' : (alertState ?? header.verdictState) === 'failed' ? 'failed' : null
+        }
+        staticWorkingBadge
+        label={[headline, summary, header.tokens].filter(Boolean).join(', ')}
+        disclosureKey={
+          disclosureId === undefined
+            ? undefined
+            : `subagent-roster:${disclosureId}:${block.groupId}`
+        }
+        detailsAreRows
+        chevronInline
+        details={
+          <NativeChatSubagentRows
+            block={block}
+            disclosureId={disclosureId}
+            onOpen={onOpenSubagent}
+          />
+        }
+      >
+        <span className="whitespace-normal [overflow-wrap:anywhere]">
+          <span className="text-chat-foreground">{headline}</span>{' '}
+          <span className="inline-block max-w-full align-top tabular-nums">{`· ${summary}`}</span>
+          {clockStartedAt !== null ? (
+            <span className="hidden tabular-nums @sm/event-row:inline">
+              {' · '}
+              <SubagentElapsed
+                startedAt={clockStartedAt}
+                settledAt={header.settledAt}
+                counting={working}
+              />
+            </span>
+          ) : null}
+          {header.tokens !== null ? (
+            <span className="hidden tabular-nums @md/event-row:inline">{` · ${header.tokens}`}</span>
+          ) : null}
+        </span>
+      </NativeChatEventRow>
+      <NativeChatSubagentQuestions agents={block.agents} onOpen={onOpenSubagent} />
+    </>
   )
 }
 

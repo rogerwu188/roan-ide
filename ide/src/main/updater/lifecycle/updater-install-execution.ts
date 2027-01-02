@@ -1,3 +1,4 @@
+import { macRestartMetadata } from '../mac-install/restart-metadata'
 import { app } from 'electron'
 import * as installerSessionRelease from './updater-installer-session-release'
 import { withUpdaterSpan } from '../../observability/instrumentation'
@@ -8,7 +9,10 @@ import {
   setMacInstallPreflightInProgress
 } from '../mac-install/updater-mac-install'
 import { getMacUpdateRunningInstances } from '../mac-install/macos-update-running-instances'
-import { commitServeSupervisorPark } from './serve-supervisor-install-park'
+import {
+  commitServeSupervisorPark,
+  refreshDesktopRestartCommit
+} from './serve-supervisor-install-park'
 import { armUpdateInstallExitWatchdog } from '../update-install-exit-watchdog'
 import { getLinuxPackageType } from '../linux-package/linux-update-package-type'
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
@@ -119,7 +123,11 @@ export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight
         if (!canProceed()) {
           return
         }
-        await commitServeSupervisorPark(() => getMacUpdateRunningInstances())
+        await commitServeSupervisorPark(
+          () => getMacUpdateRunningInstances(),
+          Date.now,
+          this.updateInstallMode === 'interactive' ? macRestartMetadata(pendingVersion) : undefined
+        )
         // Deferred staging begins inside the native install call below.
         await (this.isMacStagingDeferredToInstall() ? prepareThisProcessShipItStaging() : null)
         recordUpdaterLifecycle('quit_and_install_invoking_native', {
@@ -266,6 +274,7 @@ export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight
     if (!this.isAwaitingMacStaging()) {
       return
     }
+    void refreshDesktopRestartCommit()
     this.clearMacDeferredStagingTimer()
     // Commit before fallible cleanup inside Squirrel's event so the watchdog and native quit listener still run.
     this.commitInFlightInstall()

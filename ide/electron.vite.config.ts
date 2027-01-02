@@ -37,17 +37,11 @@ import { reactPluginOptions } from './config/build-plugins/react-compiler'
 import { BUNDLED_MAIN_DEPENDENCIES } from './config/build-plugins/bundled-main-dependencies'
 import { resolveBuildSourceCommit } from './config/scripts/build-identity/build-source-commit.mjs'
 
-// Official CI alone injects ROAN_BUILD_IDENTITY (stable|rc) and ROAN_POSTHOG_WRITE_KEY secrets; other builds substitute literal null.
-// Compile-time substitution gates telemetry at module load without runtime env fallback; declarations live in src/types/build-constants.d.ts.
+// Keep release identity independent of telemetry. Desktop builds never embed a telemetry key.
 const roanBuildIdentity = process.env.ROAN_BUILD_IDENTITY
 const ROAN_BUILD_IDENTITY_LITERAL =
   roanBuildIdentity === 'stable' || roanBuildIdentity === 'rc'
     ? JSON.stringify(roanBuildIdentity)
-    : 'null'
-const roanPostHogWriteKey = process.env.ROAN_POSTHOG_WRITE_KEY
-const ROAN_POSTHOG_WRITE_KEY_LITERAL =
-  typeof roanPostHogWriteKey === 'string' && roanPostHogWriteKey.length > 0
-    ? JSON.stringify(roanPostHogWriteKey)
     : 'null'
 const roanDiagnosticsTokenUrl = process.env.ROAN_DIAGNOSTICS_TOKEN_URL
 const ROAN_DIAGNOSTICS_TOKEN_URL_LITERAL =
@@ -229,7 +223,7 @@ export const electronViteConfig: UserConfig = {
     },
     define: {
       ROAN_BUILD_IDENTITY: ROAN_BUILD_IDENTITY_LITERAL,
-      ROAN_POSTHOG_WRITE_KEY: ROAN_POSTHOG_WRITE_KEY_LITERAL,
+      ROAN_POSTHOG_WRITE_KEY: 'null',
       ROAN_DIAGNOSTICS_TOKEN_URL: ROAN_DIAGNOSTICS_TOKEN_URL_LITERAL,
       ROAN_BUILD_COMMIT: ROAN_BUILD_COMMIT_LITERAL,
       ...DARK_BUILD_DEFINES

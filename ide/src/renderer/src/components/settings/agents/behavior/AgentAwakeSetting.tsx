@@ -1,4 +1,5 @@
 import type { GlobalSettings } from '../../../../../../shared/settings/global-settings-types'
+import { Switch } from '../../../ui/switch'
 import { Label } from '../../../ui/label'
 import {
   getAgentAwakeDescription,
@@ -81,6 +82,14 @@ export function AgentAwakeSetting({
           ]}
         />
       </div>
+      <Label className="flex w-full justify-between py-2">
+        {t('desktopLoad.screen', 'Keep the screen on while the computer is kept awake')}
+        <Switch
+          disabled={mode === 'off' || blocked}
+          checked={mode !== 'off' && settings.keepScreenOn === true}
+          onCheckedChange={(keepScreenOn) => updateSettings({ keepScreenOn })}
+        />
+      </Label>
     </SearchableSetting>
   )
 }

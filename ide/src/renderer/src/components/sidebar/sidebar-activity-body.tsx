@@ -1,3 +1,6 @@
+import { Button } from '@/components/ui/button'
+import { MessagesSquare } from 'lucide-react'
+import { useTranslate } from '@/i18n/use-translate'
 import React from 'react'
 import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
 import { useAppStore } from '@/store'
@@ -23,15 +26,36 @@ export function SidebarActivityBody({
   countTarget?: HTMLElement | null
 }): React.JSX.Element | null {
   const hiddenByRailPage = useAppStore(selectRailPageHidesWorkspaceList)
+  const t = useTranslate()
+  const chats =
+    props.active !== false && !hiddenByRailPage ? (
+      <Button
+        className="mx-2 my-1 justify-start"
+        variant="ghost"
+        size="sm"
+        onClick={() => window.dispatchEvent(new CustomEvent('roan:show-conversations'))}
+      >
+        <MessagesSquare />
+        {t('activityChats.chats', 'Conversations')}
+      </Button>
+    ) : null
   if (!inbox) {
-    return <SidebarAgentsList {...props} />
+    return (
+      <>
+        {chats}
+        <SidebarAgentsList {...props} />
+      </>
+    )
   }
   return props.active && !hiddenByRailPage ? (
-    <ActivityInbox
-      actionsTarget={props.optionsTarget}
-      countTarget={countTarget}
-      readFilter={props.readFilter}
-      setReadFilter={props.setReadFilter}
-    />
+    <>
+      {chats}
+      <ActivityInbox
+        actionsTarget={props.optionsTarget}
+        countTarget={countTarget}
+        readFilter={props.readFilter}
+        setReadFilter={props.setReadFilter}
+      />
+    </>
   ) : null
 }

@@ -10,6 +10,7 @@ import type { SearchFileResult, SearchOptions, SearchResult } from './code-searc
 import { pushSearchMatch, sortedSearchFiles } from './text-search-match-accumulator'
 import {
   splitSearchGlobPatterns,
+  normalizeRootSearchInclude,
   toGitGlobPathspecs,
   toRgExcludeGlobs,
   toRgIncludeGlobs
@@ -60,7 +61,10 @@ export function buildRgArgs(query: string, target: string, opts: SearchOptionsLi
     ...(!opts.caseSensitive ? ['--ignore-case'] : []),
     ...(opts.wholeWord ? ['--word-regexp'] : []),
     ...ripgrepPatternModeArgs(query, opts.useRegex),
-    ...toRgIncludeGlobs(opts.includePattern ?? '').flatMap((glob) => ['--glob', glob]),
+    ...toRgIncludeGlobs(normalizeRootSearchInclude(opts.includePattern) ?? '').flatMap((glob) => [
+      '--glob',
+      glob
+    ]),
     ...toRgExcludeGlobs(opts.excludePattern ?? '').flatMap((glob) => ['--glob', glob]),
     // Last so a broad include like `*` cannot re-include VCS metadata; later rg globs win.
     '--glob',

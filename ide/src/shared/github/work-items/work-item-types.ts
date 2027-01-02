@@ -43,6 +43,8 @@ export type GitHubWorkItem = {
   stateReason?: GitHubIssueStateReason | null
   url: string
   labels: string[]
+  labelColors?: Record<string, string>
+  openBlockerCount?: number
   updatedAt: string
   /** Cross-repo lists merge on it; older hosts omit it. */
   createdAt?: string

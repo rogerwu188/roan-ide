@@ -277,9 +277,6 @@ export function UsageRosterPanel({
     [actionsAvailable, onRefreshProvider, isProviderRefreshing]
   )
 
-  const showMachineSwitcher =
-    machine !== undefined && (machine.hasOtherMachines || machine.pickedHostId !== null)
-
   return (
     <div className="@container w-full text-xs">
       <div className="flex items-center justify-between gap-2 px-3.5 pb-2 pt-3">
@@ -287,7 +284,7 @@ export function UsageRosterPanel({
           <span className="shrink-0 text-[13px] font-semibold text-foreground">
             {t('auto.components.status.bar.UsageRosterPanel.title', 'Usage')}
           </span>
-          {showMachineSwitcher && machine ? (
+          {machine?.shownHostId ? (
             <UsageMachineSwitcher machine={machine} />
           ) : (
             <span className="truncate text-[11px]">

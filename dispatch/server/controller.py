@@ -51,7 +51,7 @@ def upgrade(db):
     columns = {r[1] for r in db.conn.execute("PRAGMA table_info(project_controllers)")}
     fields = {"auto_owner": "TEXT", "wait_minutes": "INTEGER NOT NULL DEFAULT 30",
               "warned_at": "TEXT", "pending_task": "TEXT", "pool_task": "TEXT", "pool_lease": "INTEGER",
-              "return_to": "TEXT", "last_takeover": "TEXT"}
+              "return_to": "TEXT", "last_takeover": "TEXT", "startup_failures": "INTEGER NOT NULL DEFAULT 0"}
     for key, spec in fields.items():
         if key not in columns:
             db.conn.execute(f"ALTER TABLE project_controllers ADD COLUMN {key} {spec}")
@@ -245,10 +245,13 @@ def take(s, user, seat, member, body, now):
 
 
 def occupy(s, seat, now, owner, bound, task, lease, previous=None):
+    # A manual takeover or reclaim is conclusive. An automatic grant precedes
+    # executor startup and must preserve the failure streak until the AI responds.
     changed = s.db.run("""UPDATE project_controllers SET sequence=sequence+1,state='active',holder=?,
-                       connection=?,deadline=?,warned_at=NULL,pending_task=NULL,pool_task=?,pool_lease=?,return_to=?
+                       connection=?,deadline=?,warned_at=NULL,pending_task=NULL,pool_task=?,pool_lease=?,return_to=?,
+                       startup_failures=CASE WHEN ? IS NULL THEN 0 ELSE startup_failures END
                        WHERE project=? AND sequence=?""", brief.encode(owner), bound, expiry(s, seat, now),
-                       task, lease, previous, seat["project"], seat["sequence"])
+                       task, lease, previous, previous, seat["project"], seat["sequence"])
     if not changed.rowcount:
         raise error(409, "CONTROLLER_STALE", current=current(s, seat["project"], now)[0])
 
@@ -338,7 +341,7 @@ def activity(s, seat, now):
     holder = seat["controller"].copy()
     holder.pop("deadline")
     holder["last_seen_at"] = now
-    s.db.run("""UPDATE project_controllers SET holder=?,deadline=?,warned_at=NULL,pending_task=NULL
+    s.db.run("""UPDATE project_controllers SET holder=?,deadline=?,warned_at=NULL,pending_task=NULL,startup_failures=0
               WHERE project=? AND sequence=?""", brief.encode(holder), expiry(s, seat, now),
              seat["project"], seat["sequence"])
 

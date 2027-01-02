@@ -198,13 +198,20 @@ export function registerDaemonManagementHandlers(
     }
   )
 
-  ipc.handle(
-    'pty:management:listSessions',
-    async (): Promise<{ sessions: DaemonSessionInfo[]; degraded: boolean }> => {
-      const { sessions } = await collectOwnerSessions(getDaemonAdapters())
-      return { sessions, degraded: isDaemonDegraded() }
+  ipc.handle('pty:management:listSessions', async () => {
+    const provider = getDaemonProvider()
+    const adapters = provider ? [...getAllDaemonAdapters(provider)] : []
+    const { sessions, unlistedVersions } = await collectOwnerSessions(adapters)
+    const current = provider ? getCurrentDaemonAdapter(provider).protocolVersion : 0
+    return {
+      sessions: sessions.map((session) => ({
+        ...session,
+        olderHost: session.protocolVersion < current
+      })),
+      listingIncomplete: unlistedVersions.size > 0 || isHoldingForNewerProtocolDaemon(),
+      degraded: isDaemonDegraded()
     }
-  )
+  })
 
   // Stop sessions across current and legacy adapters while leaving daemon processes alive.
   ipc.handle(

@@ -24,6 +24,8 @@
     // The CLI runs on Node 24; Node20 models synchronous ESM imports from CommonJS.
     "module": "Node20",
     "moduleResolution": "Node16",
+    // Shared network helpers also run directly from TypeScript under Node 24.
+    "rewriteRelativeImportExtensions": true,
     "rootDir": "../src",
     "outDir": "../out"
   }

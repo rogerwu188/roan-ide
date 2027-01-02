@@ -1,3 +1,4 @@
+import { MachineLoad } from './MachineLoad'
 import React, { useId, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, Laptop, LocateFixed, Search, Server } from 'lucide-react'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
@@ -10,6 +11,7 @@ import { appStoreActions } from '@/store/actions'
 import { normalizeUsageMachine } from '../../../../../shared/agent-usage/display/usage-machine'
 import {
   LOCAL_EXECUTION_HOST_ID,
+  parseExecutionHostId,
   type ExecutionHostId
 } from '../../../../../shared/execution-host/execution-host'
 import { STATUS_BAR_CONTEXT_MENU_EXEMPT_PROPS } from '../composition/status-bar-context-menu-policy'
@@ -220,7 +222,7 @@ function UsageMachinePickerContent({
       align={align}
       sideOffset={5}
       collisionPadding={COLLISION_PADDING}
-      className="z-[80] w-[268px] max-w-[calc(100vw-2rem)]"
+      className="z-[80] w-96 max-w-[calc(100vw-2rem)]"
       onKeyDown={handleKeyDown}
       onEscapeKeyDown={(event) => {
         event.stopPropagation()
@@ -291,6 +293,7 @@ function UsageMachinePickerContent({
           filtered.map((option, filteredIndex) => {
             const index = filteredIndex + 1
             const isLocal = option.hostId === LOCAL_EXECUTION_HOST_ID
+            const host = parseExecutionHostId(option.hostId)
             const isWorkspace = option.hostId === machine.followHostId
             const isSelected = option.hostId === machine.pickedHostId
             const badge =
@@ -334,8 +337,13 @@ function UsageMachinePickerContent({
                       />
                     )}
                   </span>
-                  <span className="min-w-0 truncate" title={option.label}>
-                    {option.label}
+                  <span className="min-w-0 flex-1" title={option.label}>
+                    <span className="block truncate">{option.label}</span>
+                    {!option.unreachable && (isLocal || host?.kind === 'runtime') && (
+                      <MachineLoad
+                        environmentId={host?.kind === 'runtime' ? host.environmentId : null}
+                      />
+                    )}
                   </span>
                 </span>
                 <span className="inline-flex shrink-0 items-center gap-1.5">

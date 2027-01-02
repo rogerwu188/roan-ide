@@ -8,11 +8,11 @@ const sites = new Map<string, ChatSite>()
 const checked = new Map<string, string | undefined>()
 const listeners = new Set<() => void>()
 let auth: RoanAuthStatus | null = null
-let revision = 0
 
 function notify() {
-  revision++
-  for (const listener of listeners) listener()
+  for (const listener of listeners) {
+    listener()
+  }
 }
 
 export function subscribeChatSites(listener: () => void) {
@@ -34,19 +34,27 @@ export function setChatAuth(status: RoanAuthStatus | null) {
 
 export function rememberChatSite(id: string, site: ChatSite) {
   const previous = sites.get(id)
-  if (previous?.owner === site.owner && previous.name === site.name) return
+  if (previous?.owner === site.owner && previous.name === site.name) {
+    return
+  }
   sites.set(id, site)
   notify()
 }
 
 export function lookupChatSite(id: string, providerId?: string) {
-  if (!auth?.reviewOwner || sites.has(id) || !window.api?.roan?.chatSite) return
-  if (checked.has(id) && (!providerId || checked.get(id) === providerId)) return
+  if (!auth?.reviewOwner || sites.has(id) || !window.api?.roan?.chatSite) {
+    return
+  }
+  if (checked.has(id) && (!providerId || checked.get(id) === providerId)) {
+    return
+  }
   checked.set(id, providerId)
   void window.api.roan
     .chatSite(id, providerId)
     .then((site) => {
-      if (site && !sites.has(id)) rememberChatSite(id, site)
+      if (site && !sites.has(id)) {
+        rememberChatSite(id, site)
+      }
     })
     .catch(() => {
       checked.delete(id)
@@ -55,16 +63,21 @@ export function lookupChatSite(id: string, providerId?: string) {
 
 const working = new Set<string>()
 export function setLiveActivity(id: string, active: boolean) {
-  if (active) working.add(id)
-  else if (working.delete(id)) {
+  if (active) {
+    working.add(id)
+  } else if (working.delete(id)) {
     const owner = sites.get(id)?.owner
-    if (owner) readQuotaAfterTurn(owner)
+    if (owner) {
+      readQuotaAfterTurn(owner)
+    }
   }
 }
 
 export function hasRunningLiveChat(owner: string) {
   for (const id of working) {
-    if (sites.get(id)?.owner === owner) return true
+    if (sites.get(id)?.owner === owner) {
+      return true
+    }
   }
   return false
 }
@@ -72,7 +85,9 @@ export function hasRunningLiveChat(owner: string) {
 export const CHAT_KEY = 'roan.pool-chat.v1.'
 const taskSites = new Map<string, ChatSite | null>()
 function taskSite(tab: string) {
-  if (!taskSites.has(tab)) taskSites.set(tab, readTaskSite(tab) ?? null)
+  if (!taskSites.has(tab)) {
+    taskSites.set(tab, readTaskSite(tab) ?? null)
+  }
   return taskSites.get(tab)
 }
 
@@ -85,13 +100,15 @@ function readTaskSite(tab: string): ChatSite | undefined {
       auth?.reviewOwner &&
       (legacy === auth.reviewOwner ||
         saved(JSON.stringify([auth.reviewOwner, tab]))?.owner === auth.reviewOwner)
-    )
+    ) {
       return
+    }
     const account = auth?.accounts?.find(
       (a) => saved(JSON.stringify([a.owner, tab]))?.owner === a.owner || legacy === a.owner
     )
-    if (account)
+    if (account) {
       return { owner: account.owner, name: account.siteName || new URL(account.baseUrl).host }
+    }
   } catch {
     // Unavailable storage leaves only in-memory bindings.
   }
@@ -100,9 +117,13 @@ function readTaskSite(tab: string): ChatSite | undefined {
 
 export function otherChatSite(id: string, tab = structuredAgentSessionDraftScopeKey(id)) {
   const owner = auth?.reviewOwner
-  if (!owner) return
+  if (!owner) {
+    return
+  }
   const site = sites.get(id) ?? taskSite(tab)
-  if (!site || site.owner === owner) return
+  if (!site || site.owner === owner) {
+    return
+  }
   const account = auth?.accounts?.find((a) => a.owner === site.owner)
   return account?.siteName || site.name
 }
@@ -112,9 +133,13 @@ export function otherSiteText(site: string, t = translate) {
 }
 
 export function useOtherChatSite(sessionId?: string, tab?: string) {
-  useSyncExternalStore(subscribeChatSites, () => revision)
+  const owner = useSyncExternalStore(subscribeChatSites, () => auth?.reviewOwner)
   useEffect(() => {
-    if (sessionId) lookupChatSite(sessionId)
-  }, [sessionId, auth?.reviewOwner])
-  return sessionId || tab ? otherChatSite(sessionId ?? tab!, tab) : undefined
+    if (owner && sessionId) {
+      lookupChatSite(sessionId)
+    }
+  }, [sessionId, owner])
+  return useSyncExternalStore(subscribeChatSites, () =>
+    sessionId || tab ? otherChatSite(sessionId ?? tab!, tab) : undefined
+  )
 }

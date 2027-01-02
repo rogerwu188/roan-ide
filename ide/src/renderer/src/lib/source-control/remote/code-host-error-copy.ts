@@ -68,6 +68,14 @@ const COPY: Record<CodeHostFailureCode, (detail: string | null) => string | null
       'codeHost.errors.github.pullRequestPermissionDenied',
       EN['github.pullRequestPermissionDenied']
     ),
+  'github.reviewBodyRequired': () =>
+    translate('codeHost.errors.github.reviewBodyRequired', EN['github.reviewBodyRequired']),
+  'github.reviewHeadChanged': () =>
+    translate('codeHost.errors.github.reviewHeadChanged', EN['github.reviewHeadChanged']),
+  'github.reviewOwnPullRequest': () =>
+    translate('codeHost.errors.github.reviewOwnPullRequest', EN['github.reviewOwnPullRequest']),
+  'github.reviewPendingElsewhere': () =>
+    translate('codeHost.errors.github.reviewPendingElsewhere', EN['github.reviewPendingElsewhere']),
   'github.pullRequestNotFound': () =>
     translate('codeHost.errors.github.pullRequestNotFound', EN['github.pullRequestNotFound']),
   'github.pullRequestUpdateFailed': (detail) =>

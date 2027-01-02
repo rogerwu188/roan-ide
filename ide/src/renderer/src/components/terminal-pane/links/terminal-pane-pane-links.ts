@@ -1,3 +1,4 @@
+import { terminalUrlHovers } from '@/lib/pane-manager/terminal-links/terminal-url-hover'
 import type { ILinkProvider } from '@xterm/xterm'
 import {
   mayCheckFileLinkTargetUnprompted,
@@ -201,7 +202,6 @@ export function installTerminalPaneLinkHandling(context: PaneLinkContext): void 
     )
   }
 
-  let oscTooltipHoverToken = 0
   pane.terminal.options.linkHandler = {
     allowNonHttpProtocols: true,
     activate: (event, text) => {
@@ -219,24 +219,24 @@ export function installTerminalPaneLinkHandling(context: PaneLinkContext): void 
         pane.terminal.clearSelection()
       }
     },
-    hover: (_event, text) => {
+    hover: (event, text, range) => {
       refreshLocalHostnameForLink(text)
-      oscTooltipHoverToken += 1
-      const hoverToken = oscTooltipHoverToken
+      terminalUrlHovers.get(pane.terminal)?.hover(event, text, range)
+      pane.linkTooltip.show(event, range, text)
       const hint = getUrlOpenLinkHint(pane.id)
-      pane.linkTooltip.textContent = `${text} (${hint})`
-      pane.linkTooltip.style.display = ''
+      pane.linkTooltip.setLabel(text, `${text} (${hint})`)
       void formatTerminalUrlTooltip(text, hint, getHttpLinkSourceOwnerForPane(pane.id)).then(
-        (nextText) => {
-          if (hoverToken === oscTooltipHoverToken && nextText) {
-            pane.linkTooltip.textContent = nextText
+        (label) => {
+          if (label) {
+            pane.linkTooltip.setLabel(text, label)
           }
-        }
+        },
+        () => undefined
       )
     },
     leave: () => {
-      oscTooltipHoverToken += 1
-      pane.linkTooltip.style.display = 'none'
+      terminalUrlHovers.get(pane.terminal)?.leave()
+      pane.linkTooltip.hide()
     }
   }
 }
@@ -272,6 +272,7 @@ function createReplyFileLinkProvider(
               host.runtimeEnvironmentId,
               terminalHandle,
               openLinkHint,
+              range,
               { isBufferValid }
             )
           }

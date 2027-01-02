@@ -54,7 +54,9 @@ export function EditorDiffFileSurface({
     )
   }
 
-  const isEditable = activeFile.diffSource === 'unstaged'
+  const isEditable =
+    activeFile.diffSource === 'unstaged' &&
+    !(diffContent.kind === 'text' && diffContent.modifiedIsSymlink)
   if (diffContent.kind === 'binary') {
     if (diffContent.tooLarge) {
       return <DiffTooLargeNotice forConnection={diffContent.tooLargeForConnection} />
@@ -92,7 +94,9 @@ export function EditorDiffFileSurface({
     )
   }
 
-  const modifiedDiffContent = editBuffer ?? diffContent.modifiedContent
+  const modifiedDiffContent = diffContent.modifiedIsSymlink
+    ? diffContent.modifiedContent
+    : (editBuffer ?? diffContent.modifiedContent)
   const largeDiffSaveContentAvailable = !(
     diffContent.largeDiffRenderLimit?.limited === true &&
     editBuffer === undefined &&
@@ -108,6 +112,7 @@ export function EditorDiffFileSurface({
     ) : null
 
   if (
+    !diffContent.modifiedIsSymlink &&
     isMarkdown &&
     mdViewMode === 'preview' &&
     diffContent.largeDiffRenderLimit?.limited !== true

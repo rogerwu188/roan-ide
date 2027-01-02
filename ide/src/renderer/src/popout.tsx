@@ -16,6 +16,7 @@ import { useTranslate } from './i18n/use-translate'
 import { useAppStore } from './store/index'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import type { GlobalSettings } from '../../shared/settings/global-settings-types'
+import { WindowProviders } from './app-shell/WindowProviders'
 import { getOrCreateRendererRoot } from './app-shell/startup/react-renderer-root'
 import { setReactCommitCascadeRendererSurface } from './diagnostics/react-commits/react-commit-cascade-telemetry'
 import { installOsFileDropCancellationGuard } from './lib/files/drop/os-file-drop-cancellation-guard'
@@ -114,7 +115,9 @@ function PopoutRoot(): React.JSX.Element {
         'The dashboard could not finish rendering. Retry to remount it, or reopen it.'
       )}
     >
-      <DashboardPopoutRoot />
+      <WindowProviders>
+        <DashboardPopoutRoot />
+      </WindowProviders>
     </RecoverableRenderErrorBoundary>
   )
 }

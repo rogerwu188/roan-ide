@@ -66,7 +66,14 @@ export type BrowserDataImportCategoryResults = {
   extensions?: BrowserExtensionsImportCategoryResult
 }
 
+export type BrowserImportProgress = {
+  runId: string
+  category: BrowserImportCategory
+  status: 'running' | BrowserImportCategoryStatus
+}
+
 export type BrowserDataImportRequest = {
+  runId?: string
   profileId: string
   browserFamily: string
   browserProfile?: string

@@ -99,3 +99,11 @@ export function retireStructuredAgentSessionTab(args: {
   inFlightRetirements.set(key, promise)
   return promise
 }
+
+export async function settledStructuredAgentSessionTabRetirement(
+  target: RuntimeClientTarget,
+  worktreeId: string,
+  sessionId: string
+): Promise<void> {
+  await inFlightRetirements.get(retirementKey(target, worktreeId, sessionId))
+}

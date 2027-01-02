@@ -71,8 +71,7 @@ const AgentDashboardSidebarHost = lazyWithRetry(
   () => import('../dashboard/sidebar/AgentDashboardSidebarHost')
 )
 
-const MIN_WIDTH = 220
-const MAX_WIDTH = 500
+const SIDEBAR_WIDTHS = { minWidth: 220, maxWidth: 500 }
 
 type SidebarProps = {
   worktreeScrollOffsetRef: React.MutableRefObject<number>
@@ -186,8 +185,7 @@ function Sidebar({
   const { containerRef, onResizeStart } = useSidebarResize<HTMLDivElement>({
     isOpen: sidebarOpen,
     width: sidebarWidth,
-    minWidth: MIN_WIDTH,
-    maxWidth: MAX_WIDTH,
+    ...SIDEBAR_WIDTHS,
     deltaSign: 1,
     setWidth: setSidebarWidth,
     onDraftWidthChange: setSidebarLiveWidth
@@ -327,6 +325,14 @@ function Sidebar({
                 sensors={sidebarSectionDragSensors}
                 modifiers={sidebarSectionDragModifiers}
                 collisionDetection={pointerWithin}
+                onDragStart={({ activatorEvent }) => {
+                  if (
+                    activatorEvent instanceof MouseEvent &&
+                    document.activeElement instanceof HTMLElement
+                  ) {
+                    document.activeElement.blur()
+                  }
+                }}
                 onDragEnd={({ active, over }) => {
                   if (botsShown && over && active.id !== over.id) {
                     setProjectsFirst(!projectsFirst)

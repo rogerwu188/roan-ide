@@ -1,7 +1,6 @@
 import { nativeChatProseToMarkdown } from '../../../../../../shared/native-chat/transcript/row-content/native-chat-prose'
 // Keep estimates arithmetic over cached metrics; per-measurement block scans would traverse the whole transcript.
 
-import { NATIVE_CHAT_TURN_DIFF_FILE_LIMIT } from '../../../../../../shared/native-chat/tools/native-chat-turn-diffs'
 import { agentMessageIsCompact } from '../../../../../../shared/agent-session/view/messages/agent-message-presentation'
 import { nativeChatMessageDrawsOneLineRow } from '../../../../../../shared/native-chat/transcript/events/native-chat-activity-rows'
 import type { NativeChatMessage } from '../../../../../../shared/native-chat/native-chat-types'
@@ -255,8 +254,9 @@ export function estimateNativeChatRowHeight(
   }
   if (chrome.hasTurnDiff) {
     const files = chrome.turnDiffFileCount ?? 0
-    const shownFiles = shownRowCount(files, NATIVE_CHAT_TURN_DIFF_FILE_LIMIT)
-    height += TURN_DIFF_PX * scale * (1 + shownFiles + (shownFiles < files ? 1 : 0))
+    const shownFiles = shownRowCount(files, NATIVE_CHAT_TURN_DIFF_SHOWN_FILES)
+    height +=
+      TURN_DIFF_PX * scale * ((files === 1 ? 0 : 1) + shownFiles + (shownFiles < files ? 1 : 0))
     partCount += 1
   }
   if (chrome.hasOpenedPullRequests) {
@@ -267,3 +267,5 @@ export function estimateNativeChatRowHeight(
   height += Math.max(0, partCount - 1) * NATIVE_CHAT_ROW_GAP_PX
   return Math.min(ROW_MAX_PX, Math.max(ROW_MIN_PX, height))
 }
+
+export const NATIVE_CHAT_TURN_DIFF_SHOWN_FILES = 5

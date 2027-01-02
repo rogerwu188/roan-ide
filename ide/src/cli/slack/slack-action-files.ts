@@ -164,7 +164,7 @@ export async function saveDownload(
   cwd: string,
   out: string | undefined,
   file: DownloadedFile,
-  request: Fetch = (input, init) => fetch(input, init)
+  request?: Fetch
 ): Promise<string> {
   const link = file.url && file.ticket ? { url: file.url, ticket: file.ticket } : undefined
   if (file.data === undefined && !link) {
@@ -179,7 +179,11 @@ export async function saveDownload(
     if (file.data !== undefined) {
       await handle.writeFile(Buffer.from(file.data, 'base64'))
     } else if (link) {
-      await streamDownload(handle, file, link, request)
+      if (!request && !('bun' in process.versions)) {
+        const { installFetchDispatcher } = await import('../../main/network/fetch-dispatcher.js')
+        installFetchDispatcher()
+      }
+      await streamDownload(handle, file, link, request ?? fetch)
     }
     saved = true
     return toWslCallerPath(path)

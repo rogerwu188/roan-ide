@@ -6,7 +6,8 @@ import { addBillableTokens, NO_TOKENS, type ClaudeBillableTokens } from './claud
 import { shouldForceAutomationUsageScan } from '../usage/provider-lifecycle/automation-usage-scan-forcing'
 import {
   isRunWorktreeEntry,
-  matchAutomationUsageSessions
+  matchAutomationUsageSessions,
+  pinnedSessionPredatesRun
 } from '../usage/provider-lifecycle/automation-usage-session-match'
 
 type ClaudeUsageStateAccess = {
@@ -82,6 +83,9 @@ export async function resolveAutomationRunUsage(
     return unavailable('no_matching_session', 'Run session metadata is incomplete.')
   }
 
+  if (pinnedSessionPredatesRun(access.getState().sessions, input)) {
+    return unavailable('no_matching_session', 'No Claude usage session matched this run.')
+  }
   const scanState = await access.refresh(
     shouldForceAutomationUsageScan(
       access.getState().scanState,

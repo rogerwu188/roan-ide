@@ -34,7 +34,10 @@ import type {
   BrowserCaptureSelectionScreenshotArgs,
   GrabIntent
 } from '../../../shared/browser/element-grab/browser-grab-types'
-import type { BrowserDataImportRequest } from '../../../shared/browser/import/browser-data-import-types'
+import type {
+  BrowserDataImportRequest,
+  BrowserImportProgress
+} from '../../../shared/browser/import/browser-data-import-types'
 import type {
   BrowserClientHostCookieImportArgs,
   BrowserProfileCookieImportArgs
@@ -248,6 +251,11 @@ export const browserPageInteractionAndSessionsApi = {
   sessionDetectBrowsers: () => ipcRenderer.invoke('browser:session:detectBrowsers'),
   sessionDetectBrowsersForClientHost: (args: { environmentId: string }) =>
     ipcRenderer.invoke('browser:session:detectBrowsersForClientHost', args),
+  cancelDataImport: (id: string) => ipcRenderer.invoke('browser:session:cancelDataImport', id),
+  onImportProgress: (callback: (progress: BrowserImportProgress) => void) =>
+    subscribeToIpc('browser:session:importProgress', (_event, progress: BrowserImportProgress) =>
+      callback(progress)
+    ),
   sessionImportDataFromBrowser: (args: BrowserDataImportRequest) =>
     ipcRenderer.invoke('browser:session:importDataFromBrowser', args),
   sessionClientRouteImportSources: (args: { environmentId: string } | { sshTargetId: string }) =>

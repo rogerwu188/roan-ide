@@ -1,3 +1,4 @@
+import { LandingWorkspaces } from './LandingWorkspaces'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ExternalLink, FolderPlus, GitBranchPlus, Star, X } from 'lucide-react'
 import { cn } from '../../../lib/class-names'
@@ -244,11 +245,11 @@ export default function Landing(): React.JSX.Element {
   ])
 
   const projectScoped = isProjectWindow()
-  const handleCreateWorkspace = (): void => {
+  const handleCreateWorkspace = (prefilledName?: string): void => {
     if (projectScoped && openProjectWindowCreateComposer('unknown')) {
       return
     }
-    openModal('new-workspace-composer', { telemetrySource: 'unknown' })
+    openModal('new-workspace-composer', { telemetrySource: 'unknown', prefilledName })
   }
 
   return (
@@ -276,17 +277,22 @@ export default function Landing(): React.JSX.Element {
               </button>
             )}
 
-            <button
-              className={LANDING_ACTION_BUTTON_CLASS}
-              onClick={handleCreateWorkspace}
-              onPointerEnter={NewWorkspaceComposerModal.preload}
-              onFocus={NewWorkspaceComposerModal.preload}
-            >
-              <GitBranchPlus className="size-3.5" />
-              {createActionLabel}
-            </button>
+            {(!hasProjects || projectScoped) && (
+              <button
+                className={LANDING_ACTION_BUTTON_CLASS}
+                onClick={() => handleCreateWorkspace()}
+                onPointerEnter={NewWorkspaceComposerModal.preload}
+                onFocus={NewWorkspaceComposerModal.preload}
+              >
+                <GitBranchPlus className="size-3.5" />
+                {createActionLabel}
+              </button>
+            )}
           </div>
 
+          {hasProjects && !projectScoped && (
+            <LandingWorkspaces create={handleCreateWorkspace} label={createActionLabel} />
+          )}
           <LandingShortcutList shortcuts={shortcuts} />
         </div>
       </div>

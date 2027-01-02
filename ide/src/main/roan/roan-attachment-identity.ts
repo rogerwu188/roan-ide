@@ -118,28 +118,68 @@ export async function resolveIdentity(expectedOwner: unknown): Promise<Identity>
     )
   }
   if (typeof expectedOwner !== 'string' || !expectedOwner) {
-    return fail(
-      'ROAN_ACCOUNT_CHANGED',
-      translateMain('roan.accountChangedReopenTheTask', 'Account changed. Reopen the task.')
-    )
+    return ownerCheckFailure(false)
   }
   const owner = await currentReviewOwner(baseUrl, keyInfo)
   if (!owner || owner !== expectedOwner) {
-    return fail(
-      'ROAN_ACCOUNT_CHANGED',
-      translateMain('roan.accountChangedReopenTheTask', 'Account changed. Reopen the task.')
-    )
+    return ownerCheckFailure(owner ? false : undefined)
   }
   return { ok: true, cred: { baseUrl, key: keyInfo.key }, owner }
 }
 
-/** 账号在异步操作期间是否仍是同一个（换账号后不再登记 / 写入）。 */
-export async function stillSameOwner(cred: Credential, owner: string): Promise<boolean> {
+export function ownerCheckFailure(same: false | undefined): Failure {
+  return same === false
+    ? fail(
+        'ROAN_ACCOUNT_CHANGED',
+        translateMain('roan.accountChangedReopenTheTask', 'Account changed. Reopen the task.')
+      )
+    : fail(
+        'ACCOUNT_UNAVAILABLE',
+        translateMain(
+          'roan.lostConnectionToROANOSTryAgainLater',
+          'Lost connection to ROAN OS. Try again later.'
+        )
+      )
+}
+
+// Missing credentials or an unavailable identity lookup cannot prove a switch.
+export async function checkAttachmentOwner(
+  cred: Credential,
+  owner: string,
+  timeoutMs?: number
+): Promise<boolean | undefined> {
   if (roanBaseUrl() !== cred.baseUrl) {
     return false
   }
   const keyInfo = await loadRoanKey(cred.baseUrl)
-  return keyInfo.key === cred.key && (await currentReviewOwner(cred.baseUrl, keyInfo)) === owner
+  if (!keyInfo.key) {
+    return undefined
+  }
+  if (keyInfo.key !== cred.key) {
+    return false
+  }
+  const current = await currentReviewOwner(cred.baseUrl, keyInfo, timeoutMs)
+  if (!current) {
+    return undefined
+  }
+  // A remote lookup can finish after a site or account switch.
+  if (current !== owner || roanBaseUrl() !== cred.baseUrl) {
+    return false
+  }
+  if (!keyInfo.email) {
+    const latest = await loadRoanKey(cred.baseUrl)
+    return latest.key ? latest.key === cred.key : undefined
+  }
+  return true
+}
+
+// A background transfer can outlive the short sign-in probe. Retry only an inconclusive check.
+export async function confirmAttachmentOwner(cred: Credential, owner: string) {
+  return (await checkAttachmentOwner(cred, owner)) ?? checkAttachmentOwner(cred, owner, 20_000)
+}
+
+export async function stillSameOwner(cred: Credential, owner: string): Promise<boolean> {
+  return (await checkAttachmentOwner(cred, owner)) === true
 }
 
 export function cleanProject(project: unknown): string {

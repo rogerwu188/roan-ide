@@ -1,3 +1,4 @@
+import { showSavedFileInFinder } from '../../../filesystem/macos-file-flags'
 import { randomUUID } from 'node:crypto'
 import { link, open, rename, rm, stat, type FileHandle } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -57,6 +58,7 @@ export async function promoteDownloadedFile(
   if (!destinationExisted) {
     await assertDestinationStillUnclaimed(destinationPath)
     await rename(tempPath, destinationPath)
+    await showSavedFileInFinder(destinationPath)
     return
   }
 
@@ -66,6 +68,7 @@ export async function promoteDownloadedFile(
     await rename(destinationPath, backupPath)
     backupCreated = true
     await rename(tempPath, destinationPath)
+    await showSavedFileInFinder(destinationPath)
     await cleanupLocalTransferPath(backupPath)
   } catch (error) {
     if (backupCreated) {
@@ -98,6 +101,7 @@ export async function promoteDownloadedFileWithoutOverwrite(
     try {
       await (hardLinks ? link(tempPath, target) : copyIntoNewFile(tempPath, target))
       await cleanupLocalTransferPath(tempPath)
+      await showSavedFileInFinder(target)
       return target
     } catch (error) {
       const code = errnoCodeOrUnknown(error)

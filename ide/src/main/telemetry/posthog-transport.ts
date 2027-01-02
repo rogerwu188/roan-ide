@@ -79,6 +79,10 @@ let sdkLoad: Promise<void> | null = null
 
 // The SDK is bundled into its own lazy chunk; loading it at startup costs ~58ms before any window (#35752).
 export function loadPostHogSdk(): Promise<void> {
+  // Keep the import itself unreachable in desktop builds so no vendor endpoints ship in a lazy chunk.
+  if (typeof ROAN_POSTHOG_WRITE_KEY !== 'undefined' && ROAN_POSTHOG_WRITE_KEY === null) {
+    return Promise.resolve()
+  }
   return (sdkLoad ??= import('posthog-node').then((module) => {
     sdk = module
   }))

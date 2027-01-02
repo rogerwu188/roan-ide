@@ -1,3 +1,4 @@
+import { OlderRunsButton, recentAutomationRuns } from './OlderRunsButton'
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { cn } from '@/lib/class-names'
@@ -62,7 +63,7 @@ export function formatAutomationRunCountSummary(
 }
 
 export function AutomationRunHistory({
-  runs,
+  runs: history,
   automationId,
   worktreeMap,
   notice,
@@ -85,6 +86,11 @@ export function AutomationRunHistory({
     runId: null
   }))
 
+  const [expandedFor, setExpandedFor] = useState<string | null>(null)
+  const recent = React.useMemo(() => recentAutomationRuns(history), [history])
+  const expanded = expandedFor === automationId
+  const runs = expanded ? history : recent
+  const hidden = history.length - recent.length
   const selectedRunId =
     selectedRunState.automationId === automationId ? selectedRunState.runId : null
   const selectedIndex = selectedRunId ? runs.findIndex((run) => run.id === selectedRunId) : -1
@@ -119,8 +125,26 @@ export function AutomationRunHistory({
     useFlushSync: false
   })
 
+  const revealAfterExpand = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (expanded && revealAfterExpand.current) {
+      const index = runs.findIndex((r) => r.id === revealAfterExpand.current)
+      revealAfterExpand.current = null
+      if (index !== -1) {
+        virtualizer.scrollToIndex(index, { align: 'auto' })
+      }
+    }
+  }, [expanded, runs, virtualizer])
   useRevealAutomationRun(
-    (runId) => runs.findIndex((run) => run.id === runId),
+    (runId) => {
+      const index = runs.findIndex((run) => run.id === runId)
+      if (index === -1 && !expanded && history.some((run) => run.id === runId)) {
+        revealAfterExpand.current = runId
+        setSelectedRunState({ automationId, runId })
+        setExpandedFor(automationId)
+      }
+      return index
+    },
     (index) => {
       // The returned-to run becomes the current row, so arrow keys continue from it.
       const run = runs[index]
@@ -340,6 +364,21 @@ export function AutomationRunHistory({
             </div>
           ) : null}
         </div>
+        {!notice && hidden > 0 && (
+          <OlderRunsButton
+            count={hidden}
+            expanded={expanded}
+            onToggle={() => {
+              if (expanded) {
+                if (!recent.some((run) => run.id === selectedRunId)) {
+                  setSelectedRunState({ automationId, runId: null })
+                }
+                virtualizer.scrollToIndex(0)
+              }
+              setExpandedFor(expanded ? null : automationId)
+            }}
+          />
+        )}
       </div>
     </div>
   )

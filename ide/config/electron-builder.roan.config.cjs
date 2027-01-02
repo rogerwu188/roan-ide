@@ -183,7 +183,8 @@ module.exports = {
     artifactName: 'ROAN-IDE-${version}-win-${arch}.${ext}',
     oneClick: false,
     perMachine: false,
-    allowToChangeInstallationDirectory: true,
+    // roan-install-directory.nsh brings its own folder page; the built-in one would clash with it.
+    allowToChangeInstallationDirectory: false,
     createDesktopShortcut: true,
     createStartMenuShortcut: true,
     shortcutName: 'ROAN IDE',

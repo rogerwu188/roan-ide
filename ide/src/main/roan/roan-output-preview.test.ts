@@ -12,6 +12,7 @@ import {
   STORE
 } from './roan-chat-storage.test-fixture'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DownloadJournal } from './roan-download-journal'
 import { saveChatOutput } from './roan-chat-attachments'
 import { previewChatOutput } from './roan-output-preview'
 import { reviewOwner } from './roan-review-comments'
@@ -213,6 +214,60 @@ describe('saveChatOutput', () => {
     expect(gets[0].url).toContain('/dl/')
     expect(gets[0].headers.authorization).toBeUndefined()
     expect(await readdir(dir)).toEqual(['saved.txt'])
+  })
+
+  it('keeps verified downloads private when the final account lookup times out', async () => {
+    const taskId = task()
+    const out = addOutput(taskId, 'r.txt', encode('verified'))
+    const input = { expectedOwner: owner(), project: 'p-chat', taskId, id: out.id }
+    const journal = new DownloadJournal(dir, dir)
+    const request = fetch
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url === `${BASE}/v1/me`) {
+        throw new DOMException('timeout', 'TimeoutError')
+      }
+      const response = await request(url, init)
+      if (url.startsWith(STORE)) {
+        mock.email = ''
+      }
+      return response
+    })
+    const save = () => journal.run(input, (job) => saveChatOutput(input, choose, job))
+    expect(await save()).toMatchObject({ ok: false, errorCode: 'ACCOUNT_UNAVAILABLE' })
+    expect(await readdir(dir)).not.toContain('saved.txt')
+    expect(await journal.pending(input)).toHaveLength(1)
+    mock.email = 'alice@example.invalid'
+    expect(await save()).toEqual({ ok: true })
+    expect(await readFile(picked, 'utf8')).toBe('verified')
+    expect(storageCalls()).toHaveLength(1)
+  })
+
+  it('refuses a stale identity response if credentials changed during the final lookup', async () => {
+    const taskId = task()
+    const out = addOutput(taskId, 'r.txt', encode('verified'))
+    const input = { expectedOwner: owner(), project: 'p-chat', taskId, id: out.id }
+    const journal = new DownloadJournal(dir, dir)
+    const request = fetch
+    const { key, email } = mock
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url === `${BASE}/v1/me`) {
+        mock.key = 'replacement'
+        return json({ email })
+      }
+      const response = await request(url, init)
+      if (url.startsWith(STORE)) {
+        mock.email = ''
+      }
+      return response
+    })
+    try {
+      const result = await journal.run(input, (job) => saveChatOutput(input, choose, job))
+      expect(result).toMatchObject({ ok: false, errorCode: 'ROAN_ACCOUNT_CHANGED' })
+      expect(await readdir(dir)).not.toContain('saved.txt')
+      expect(await journal.pending(input)).toHaveLength(1)
+    } finally {
+      mock.key = key
+    }
   })
 
   it('publishes concurrent authorized downloads without overwriting a file or escaping Downloads', async () => {

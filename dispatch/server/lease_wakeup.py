@@ -251,6 +251,9 @@ class Dispatch:
                 self._expire(tid, poll)
 
     def _dispatch(self):
+        asyncio.create_task(self._choose())
+
+    async def _choose(self):
         with self.lock:
             self.dirty = False
             ready = [p for p in self.polls if p.ready()]
@@ -260,7 +263,9 @@ class Dispatch:
         try:
             if not ready:
                 return
-            poll, choice, blocked, expiry = self.select(ready, held, misses)
+            # The same cold candidate and policy reads as a direct lease.
+            # Keep timers, revision checks and delivery on the owning loop.
+            poll, choice, blocked, expiry = await asyncio.to_thread(self.select, ready, held, misses)
             with self.lock:
                 if revision != self.revision:
                     return

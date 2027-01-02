@@ -889,7 +889,14 @@ class _LockedConn:
 
     @property
     def in_transaction(self):
-        return self._c.in_transaction
+        # sqlite3 connection attributes can wait on SQLite's connection mutex
+        # while holding the GIL. Never touch the busy writer from a reader.
+        if not self._lock.acquire(blocking=False):
+            return self._transaction_owner is not None
+        try:
+            return self._c.in_transaction
+        finally:
+            self._lock.release()
 
     @property
     def owned(self):
@@ -897,7 +904,9 @@ class _LockedConn:
         return self._transaction_owner == threading.get_ident()
 
     def changes(self):
-        return self._c.total_changes
+        # The WAL keeper can wait on the Python lock without stalling other threads.
+        with self._lock:
+            return self._c.total_changes
 
     @contextmanager
     def reading(self, *, display=False):
@@ -972,7 +981,7 @@ class _LockedConn:
                 finally:
                     self._lock.release()
             # A bare SAVEPOINT on the shared connection (nobody owns it): only that connection sees its rows.
-            elif not self._c.in_transaction or self._transaction_owner is not None:
+            elif self._transaction_owner is not None or not self.in_transaction:
                 if (result := self._point(sql, args)) is not None:
                     return result
         if word.startswith(("SELECT", "PRAGMA", "EXPLAIN")):
@@ -2036,6 +2045,7 @@ def stop_task(t: dict, code: str, detail: str, by: str, result: Optional[str] = 
                      attempt, code, detail[:2000], result, now(), js, ja, t["id"])
         if cur.rowcount == 1:
             db.event(t["id"], "failed", {"error_code": code} | ev)
+            controller_watch.failed(sys.modules[__name__], t)
             task_append.close_task(sys.modules[__name__], t["id"], f"任务已结束（{code}），追加未获回复", now())
             receipts.finished(db, t["id"], now())
             if expired_host:
@@ -4461,7 +4471,7 @@ async def check_worker(request: Request, authorization: Optional[str]):
     unauthorized = HTTPException(401, {"error_code": "UNAUTHORIZED"})
     if not token or not isinstance(wid, str) or not wid:
         raise unauthorized
-    known = worker_identity(wid, token_hash(token))
+    known = await asyncio.to_thread(worker_identity, wid, token_hash(token))
     if known["removed"]:
         tid = request.path_params.get("task_id")
         if not tid or not db.one("""SELECT 1 FROM tasks WHERE id=? AND worker_id=?
@@ -4716,6 +4726,15 @@ async def storage_loop():
         await asyncio.sleep(600)
 
 
+def _prune_snapshots():
+    automations.prune(sys.modules[__name__])
+    worker_access.prune(db, now)
+    ide_hooks.cleanup(sys.modules[__name__])
+    retention.prune(db, "ide_feedback", "expires<=?", now(), limit=20)
+    retention.prune(db, "lease_replies", "created_at<? AND reply IS NULL", now(-86400), limit=500)
+    retention.prune(db, "project_token_days", "day<?", now(-89 * 86400)[:10], limit=200)
+
+
 async def reaper_loop():
     last_attach = 0.0
     overdue_at = waiting_at = float("-inf")
@@ -4730,11 +4749,10 @@ async def reaper_loop():
             try:
                 if reap is reap_waiting:
                     if asyncio.get_running_loop().time() >= waiting_at:
-                        waiting_at = asyncio.get_running_loop().time() + reap_waiting()
-                elif reap is reap_overdue:
-                    await asyncio.to_thread(reap)  # merge/inbox history may span many batches
+                        waiting_at = asyncio.get_running_loop().time() + await asyncio.to_thread(reap_waiting)
                 else:
-                    reap()
+                    # Even a short indexed lookup may need to page in a cold database.
+                    await asyncio.to_thread(reap)
             except Exception as e:  # never let the reaper die
                 print(f"reaper error ({reap.__name__}): {e!r}", flush=True)
         if db.quota_enabled:
@@ -4746,12 +4764,7 @@ async def reaper_loop():
         if loop_t - last_attach >= ATTACH_REAP_S:
             last_attach = loop_t
             try:
-                automations.prune(sys.modules[__name__])
-                worker_access.prune(db, now)
-                ide_hooks.cleanup(sys.modules[__name__])
-                retention.prune(db, "ide_feedback", "expires<=?", now(), limit=20)
-                retention.prune(db, "lease_replies", "created_at<? AND reply IS NULL", now(-86400), limit=500)
-                retention.prune(db, "project_token_days", "day<?", now(-89 * 86400)[:10], limit=200)
+                await asyncio.to_thread(_prune_snapshots)
             except Exception as e:
                 print(f"token snapshot reaper error: {type(e).__name__}", flush=True)
             try:
@@ -4796,8 +4809,8 @@ async def reaper_loop():
         # While a lease is live, keep the original granularity for expiry,
         # startup silence and stalls. From idle, its commit wakes us immediately.
         try:
-            active = db.one("""SELECT 1 FROM tasks INDEXED BY active_worker_tasks
-                               WHERE kind='run' AND status IN ('leased','running') LIMIT 1""")
+            active = await asyncio.to_thread(db.one, """SELECT 1 FROM tasks INDEXED BY active_worker_tasks
+                                           WHERE kind='run' AND status IN ('leased','running') LIMIT 1""")
         except Exception as e:
             print(f"reaper error (active leases): {type(e).__name__}", flush=True)
             active = True
@@ -4855,6 +4868,7 @@ async def after_listen(balance=None):
         return
     while site_migration.TARGET_PENDING:
         await asyncio.sleep(0.5)
+    mcp_asgi.warmup()
     # Mark the ledger work as pending before anything waits. Until these rows exist, the ledger reports
     # itself complete, and a bill read in that gap would be taken as final.
     usage_maintenance.schedule(db)
@@ -10239,6 +10253,7 @@ def fail_queued(t: dict, code: str, msg: str) -> None:
     if db.run("""UPDATE tasks SET status='failed', error_code=?, error_msg=?, finished_at=? WHERE id=? AND
                  status='queued'""", code, msg, now(), t["id"]).rowcount == 1:
         db.event(t["id"], "failed", {"error_code": code})
+        controller_watch.failed(sys.modules[__name__], t)
         task_append.close_task(sys.modules[__name__], t["id"], f"任务未能开始（{code}），追加未获回复", now())
         receipts.finished(db, t["id"], now())
 
@@ -25502,7 +25517,9 @@ async def retry_busy(write, task_id: Optional[str] = None, owner: Optional[Worke
     """Retry only the liveness write, never replay usage or other side effects."""
     for attempt in range(3):
         try:
-            return write()
+            # Both BEGIN IMMEDIATE and COMMIT can wait for storage. Keep the
+            # transaction on one writer thread, with the request's context.
+            return await uplink.off_loop(write)
         except sqlite3.OperationalError as exc:
             if (getattr(exc, "sqlite_errorcode", 0) & 255) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
                 raise
@@ -27657,6 +27674,56 @@ async def _wait_for_choice(wake, ticket, request, deadline):
     return not shutting_down() and (watcher is None or watcher.cancelled())
 
 
+def _poll_worker(worker_id):
+    w = require_worker(worker_id)
+    if w["status"] == "offline" or worker_token_kind(worker_id) == "revoked" or cloud_hosts.draining(db, worker_id):
+        return None
+    return w
+
+
+def _poll_heartbeat(worker_id, offer, memory):
+    """Refresh liveness before admission, including on return from a long disconnect."""
+    w = _poll_worker(worker_id)
+    if not w or offer.get("retired") or shutting_down():
+        return False
+    note_memory_return(w, {"mem": {"high": False, **memory}} if memory else None)
+    if memory:
+        tighten_memory(w, memory)
+    return db.run("UPDATE workers SET last_heartbeat_at=? WHERE id=? AND status!='offline'",
+                  now(), worker_id).rowcount == 1
+
+
+def _return_undelivered(w, task):
+    # A retry may already have recovered the same reply. Never undo that grant.
+    with db.conn.transaction():
+        if not w["_request_id"] or not db.one(
+                "SELECT 1 FROM lease_replies WHERE worker_id=? AND request_id=? AND replayed",
+                w["id"], w["_request_id"]):
+            unlease(task["id"], w["id"], leased_at=task["leased_at"], attempt=task["attempt"])
+
+
+async def _claim_poll(w, request, offer):
+    # A cold candidate search, policy check or grant commit can take seconds.
+    # Cancelling the request does not stop the writer. Collect its exact result
+    # before releasing the poll's reservation and verified inputs.
+    claim = asyncio.create_task(asyncio.to_thread(try_lease, w))
+    try:
+        task = await asyncio.shield(claim)
+        if not task or not (await request.is_disconnected() or offer.get("retired")):
+            return task
+    except asyncio.CancelledError:
+        try:
+            task = await claim
+        except refs.Preflight as check:
+            check.release()
+        else:
+            if task:
+                await asyncio.to_thread(_return_undelivered, w, task)
+        raise
+    await asyncio.to_thread(_return_undelivered, w, task)
+    offer["retired"] = True
+
+
 @app.post("/w/lease", dependencies=[Depends(worker_auth)])
 async def lease(body: LeaseIn, request: Request, wait: int = LEASE_POLL_SECONDS):
     # Re-registration cannot upgrade a poll already opened by an older process.
@@ -27689,26 +27756,20 @@ async def lease(body: LeaseIn, request: Request, wait: int = LEASE_POLL_SECONDS)
     if repair_poll:
         repair_polling[body.worker_id] = repair_polling.get(body.worker_id, 0) + 1
     try:
+        await uplink.prepare_poll()
         while True:
             # a poll whose worker died (e.g. restarted) must not take tasks it can never run
             if shutting_down() or await request.is_disconnected() or offer.get("retired"):
                 return {"task": None}
-            w = require_worker(body.worker_id)
-            if worker_token_kind(w["id"]) == "revoked":  # revoked while this poll was open
+            if not await uplink.off_loop(_poll_heartbeat, body.worker_id, offer, memory):
                 return {"task": None}
-            if cloud_hosts.draining(db, w["id"]):
+            memory = None  # a long poll must not replay this sample after a newer heartbeat
+            # Recheck retirement and access after the write. A poll delayed past
+            # the reply window must not take work that nobody will receive.
+            if shutting_down() or offer.get("retired") or asyncio.get_running_loop().time() - opened > LEASE_REPLY_SECONDS:
                 return {"task": None}
-            if w["status"] == "offline":  # a poll left over from before /w/offline: no task, no heartbeat
-                return {"task": None}
-            # An authenticated poll refreshes liveness. Admission must see the
-            # same timestamp on this first request after a long disconnect.
-            note_memory_return(w, {"mem": {"high": False, **memory}} if memory else None)
-            if memory:
-                tighten_memory(w, memory)
-                memory = None  # a long poll must not replay this sample after a newer heartbeat
-            w["last_heartbeat_at"] = now()
-            db.run("UPDATE workers SET last_heartbeat_at=? WHERE id=?", w["last_heartbeat_at"], w["id"])
-            if shutting_down():  # an outstanding long poll must not claim new work
+            w = await asyncio.to_thread(_poll_worker, body.worker_id)
+            if not w or offer.get("retired") or shutting_down():
                 return {"task": None}
             enrollment = _req_enrollment(request)
             w["_enrollment"] = enrollment
@@ -27758,7 +27819,7 @@ async def lease(body: LeaseIn, request: Request, wait: int = LEASE_POLL_SECONDS)
                     continue  # authenticate again after parking
                 w["_choice"] = ticket.choice
             try:
-                task = None if draining() else try_lease(w)
+                task = None if draining() else await _claim_poll(w, request, offer)
             except refs.Preflight as check:
                 if verified:
                     verified.release()
@@ -27788,14 +27849,7 @@ async def lease(body: LeaseIn, request: Request, wait: int = LEASE_POLL_SECONDS)
             if verified:
                 verified.release()
                 verified = None
-            # A registration can also overtake the final disconnect check. Only return
-            # an undelivered grant, never one already recovered by a retry.
-            if task and (await request.is_disconnected() or offer.get("retired")):
-                with db.conn.transaction():
-                    if not w["_request_id"] or not db.one(
-                            "SELECT 1 FROM lease_replies WHERE worker_id=? AND request_id=? AND replayed",
-                            w["id"], w["_request_id"]):
-                        unlease(task["id"], w["id"], leased_at=task["leased_at"], attempt=task["attempt"])
+            if offer.get("retired"):
                 return {"task": None}
             if task and not w["_request_id"] and not w["_completion_replay"] and has_feature(w, "output_recovery"):
                 output_recovery.offer(sys.modules[__name__], task, w, enrollment)
@@ -28344,10 +28398,9 @@ def _req_enrollment(request) -> Optional[tuple]:
     return getattr(getattr(request, "state", None), "enrollment", None)
 
 
-@app.post("/w/tasks/{task_id}/complete", dependencies=[Depends(worker_auth)])
-async def complete(task_id: str, body: CompleteIn, request: Request = None):
+def _record_completion(task_id, body, enrollment):
     with db.conn.transaction():
-        result = late_results.receive(sys.modules[__name__], task_id, body, _req_enrollment(request))
+        result = late_results.receive(sys.modules[__name__], task_id, body, enrollment)
         if isinstance(result, dict) and result.get("ok"):
             workspaces.ended(sys.modules[__name__], task_id, body.leased_at)
         if (body.cloud_snapshot and isinstance(result, dict) and result.get("ok") is True
@@ -28358,8 +28411,15 @@ async def complete(task_id: str, body: CompleteIn, request: Request = None):
             proof = session_slim.finished(sys.modules[__name__], task_id, body.worker_id)
             if proof and proof["attempt"] == body.attempt and proof["leased_at"] == body.leased_at:
                 result["managed_checkout_v1"] = proof
+    return result
+
+
+@app.post("/w/tasks/{task_id}/complete", dependencies=[Depends(worker_auth)])
+async def complete(task_id: str, body: CompleteIn, request: Request = None):
+    # Keep the entire receipt (including usage and controller state) atomic.
+    result = await asyncio.to_thread(_record_completion, task_id, body, _req_enrollment(request))
     if (body.status == "succeeded" and isinstance(result, dict) and result.get("ok")
-            and db.one("SELECT 1 FROM work_snapshots WHERE tid=?", task_id)):
+            and await asyncio.to_thread(db.one, "SELECT 1 FROM work_snapshots WHERE tid=?", task_id)):
         await asyncio.to_thread(work_snapshot.reap, sys.modules[__name__], task_id)
     return result
 
@@ -28871,6 +28931,8 @@ def _complete(task_id: str, body: CompleteIn, principal=None):
         note_gemini_call(t, status, body.result or {})
     if status == "succeeded":
         controller_watch.receipt(sys.modules[__name__], t)
+    elif status == "failed":
+        controller_watch.failed(sys.modules[__name__], t)
     finishing.complete(db, t, body, now)
     db.run("""UPDATE tasks SET status=?, result=?, error_code=?, error_msg=?, finished_at=?,
               lease_expires_at=NULL WHERE id=?""",
@@ -28955,7 +29017,9 @@ async def healthz(ha_nonce: str = ""):
         return JSONResponse({"ok": True, "instance": HEALTH_INSTANCE, "nonce": ha_nonce},
                             headers={"Cache-Control": "no-store"})
     if config.self_managed():
-        return {"ok": True, "version": releases.display(current_version()["version"])}
+        # Looking up the current release may fault in a cold directory or version file.
+        version = await asyncio.to_thread(current_version)
+        return {"ok": True, "version": releases.display(version["version"])}
     return {"ok": True}
 
 

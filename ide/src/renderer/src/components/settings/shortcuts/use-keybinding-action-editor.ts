@@ -150,18 +150,20 @@ export function useKeybindingActionEditor() {
       nextBindings === null
         ? removeBindingOverride(explicitOverrides, actionId)
         : { ...explicitOverrides, [actionId]: nextBindings }
+    const resolved = resolveKeybindingOverrides(
+      platform,
+      next,
+      keybindingSnapshot?.defaultOverrides ?? {},
+      inactiveFloatingWorkspaceActionIds(floatingWorkspaceShortcutsActive)
+    )
     const blockingConflict = findKeybindingConflictsForDefinitions(
       definitions,
       platform,
-      resolveKeybindingOverrides(
-        platform,
-        next,
-        keybindingSnapshot?.defaultOverrides ?? {},
-        inactiveFloatingWorkspaceActionIds(floatingWorkspaceShortcutsActive)
-      ),
+      resolved,
       {
         ignoredActionIds: ignoredConflictActionIds,
-        includeMainProcessInterception: true
+        includeMainProcessInterception: true,
+        includeWorkspaceCapture: true
       }
     ).find((conflict) => conflict.actionIds.includes(actionId))
     if (blockingConflict) {
@@ -180,6 +182,31 @@ export function useKeybindingActionEditor() {
       return false
     }
 
+    // Inherited bindings can yield silently when the resolver applies a new override.
+    const losses = definitions.flatMap((other) => {
+      if (other.id === actionId || ignoredConflictActionIds.includes(other.id)) {
+        return []
+      }
+      const after = getEffectiveKeybindingsForDefinition(other, platform, resolved, definitions)
+      const lost = getEffectiveKeybindingsForDefinition(
+        other,
+        platform,
+        keybindings,
+        definitions
+      ).filter((key) => !after.includes(key))
+      return lost.length ? [`${other.title} (${formatKeybindingList(lost, platform)})`] : []
+    })
+    if (losses.length) {
+      const warning = t(
+        'settings.shortcuts.willLoseKeys',
+        'These actions will lose their shortcuts: {{actions}}. Press the shortcut again to confirm.',
+        { actions: losses.join(', ') }
+      )
+      if (errors[actionId] !== warning) {
+        setErrors((prev) => ({ ...prev, [actionId]: warning }))
+        return false
+      }
+    }
     setErrors((prev) => ({ ...prev, [actionId]: undefined }))
     try {
       await (shouldReset

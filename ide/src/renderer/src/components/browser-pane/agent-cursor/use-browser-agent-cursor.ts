@@ -1,3 +1,6 @@
+import { isOnScreen } from './browser-page-visibility'
+import { useTranslate } from '@/i18n/use-translate'
+import { resetBrowserPinchZoom } from '../host-guest/viewport/browser-pinch-zoom'
 import { useEffect, useLayoutEffect, type RefObject } from 'react'
 import type { BrowserAgentCursorEvent } from '../../../../../shared/browser/automation/browser-agent-activity-contract'
 import { createAgentCursor, type AgentCursorController } from './agent-cursor-motion'
@@ -12,20 +15,6 @@ import { forceLayoutReflow } from '@/lib/overlay-interaction/force-layout-reflow
 const AGENT_ACTIVE_ATTRIBUTE = 'data-agent-active'
 const GLOW_FADE_FALLBACK_MS = 450
 const CURSOR_LAYER_REMOVE_FALLBACK_MS = 2000
-
-/** Whether a person could see the page right now; hidden pages take the cursor without waiting. */
-function isOnScreen(page: HTMLElement, rect: DOMRect): boolean {
-  return (
-    document.visibilityState === 'visible' &&
-    rect.width > 0 &&
-    rect.height > 0 &&
-    rect.right > 0 &&
-    rect.bottom > 0 &&
-    rect.left < window.innerWidth &&
-    rect.top < window.innerHeight &&
-    page.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-  )
-}
 
 function getRunningOpacityTransition(glow: HTMLElement): Animation | null {
   if (typeof glow.getAnimations !== 'function') {
@@ -60,6 +49,8 @@ export function useBrowserAgentCursor(
   getHost: () => HTMLElement | null,
   isActive = true
 ): void {
+  const t = useTranslate()
+  const label = t('browserDriving.active', 'Assistant is using this page')
   useLayoutEffect(() => {
     if (isActive) {
       notifyBrowserAgentPageRevealed(browserPageId)
@@ -211,6 +202,11 @@ export function useBrowserAgentCursor(
       const glow = document.createElement('div')
       glow.className = 'browser-agent-cursor-glow'
       layer.appendChild(glow)
+      const status = document.createElement('span')
+      status.className =
+        'absolute bottom-2 right-2 rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-sm'
+      status.textContent = label
+      layer.appendChild(status)
       host.appendChild(layer)
       const cursor = createAgentCursor(layer, {
         reducedMotion: readPrefersReducedMotion,
@@ -297,6 +293,9 @@ export function useBrowserAgentCursor(
       },
       setActive: (nextActive, options) => {
         active = nextActive
+        if (nextActive && pageRef.current) {
+          void resetBrowserPinchZoom(pageRef.current)
+        }
         if (!nextActive) {
           deferredReplay.clear()
           deactivate()
@@ -317,5 +316,5 @@ export function useBrowserAgentCursor(
       detach()
       removeDrawn()
     }
-  }, [browserPageId, pageRef, getHost])
+  }, [browserPageId, pageRef, getHost, label])
 }

@@ -5,8 +5,12 @@ import { normalizeRelativePath } from '../../../../shared/file-access/cross-plat
  * plausible-looking file. Not derived from the basename: a valid long name plus a suffix can
  * exceed NAME_MAX.
  */
-export function runtimeSiblingTempPath(relativePath: string, kind: 'save' | 'upload'): string {
-  const normalized = normalizeRelativePath(relativePath)
+export function runtimeSiblingTempPath(
+  relativePath: string,
+  kind: 'save' | 'upload',
+  worktreePath?: string | null
+): string {
+  const normalized = normalizeRelativePath(relativePath, worktreePath)
   const dir = normalized.slice(0, normalized.lastIndexOf('/') + 1)
   const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
   return `${dir}.roan-${kind}-${nonce}`

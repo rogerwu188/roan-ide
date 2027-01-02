@@ -237,6 +237,7 @@ function PullRequestPageItem({
   const stateActions = usePullRequestStateActions({
     item: statusItem,
     headSha: details?.headSha,
+    verdictReady: detailsLoaded && !!details?.headSha && !filesUnavailable,
     repoPath,
     repoId: effectiveRepoId,
     sourceContext,

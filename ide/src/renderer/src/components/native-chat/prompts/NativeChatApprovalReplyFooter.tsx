@@ -1,3 +1,9 @@
+import {
+  nativeChatEnterAction,
+  nativeChatSendShortcut
+} from '../../../../../shared/native-chat/input/composer/native-chat-send-shortcut'
+import { isMacPlatform } from '../pane/routing/native-chat-shortcut'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useLayoutEffect, useRef } from 'react'
 import { ImeTextarea } from '@/lib/text-input/ime/ime-text-field'
 import { cn } from '@/lib/class-names'
@@ -23,6 +29,7 @@ export function NativeChatApprovalReplyFooter({
   wrapOptions: boolean
   children: React.ReactNode
 }): React.JSX.Element {
+  const sendShortcut = useAppStoreKey('settings', nativeChatSendShortcut)
   const t = useTranslate()
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const typed = words.value.trim() !== ''
@@ -68,7 +75,8 @@ export function NativeChatApprovalReplyFooter({
           maxLength={APPROVAL_DECLINE_WORDS_MAX_LENGTH}
           onChange={(event) => words.onChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
+            const enter = nativeChatEnterAction(event, sendShortcut, isMacPlatform())
+            if (enter === 'send' || enter === 'alternate') {
               event.preventDefault()
               if (!event.repeat && typed) {
                 words.onSend()

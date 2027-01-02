@@ -32,7 +32,9 @@ export function NativeChatLinkPeekProvider({
   isVisible = true,
   children
 }: {
-  fileLinkContext: NativeChatFileLinkContext | null
+  fileLinkContext:
+    | (Pick<NativeChatFileLinkContext, 'worktreeId'> & Partial<NativeChatFileLinkContext>)
+    | null
   /** The workspace's host when the caller knows it, as a bot's folder does: a same-id twin the
    *  active selection names on another host must not answer its GitHub links. */
   hostId?: ExecutionHostId

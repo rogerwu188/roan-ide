@@ -30,7 +30,9 @@ export type DiffSection = {
   contentGeneration?: number
 }
 
-/** Only unstaged sections can be edited and saved back to their file. */
-export function isEditableDiffSection(section: Pick<DiffSection, 'area'>): boolean {
-  return section.area === 'unstaged'
+export function isEditableDiffSection(section: Pick<DiffSection, 'area' | 'diffResult'>): boolean {
+  return (
+    section.area === 'unstaged' &&
+    !(section.diffResult?.kind === 'text' && section.diffResult.modifiedIsSymlink)
+  )
 }

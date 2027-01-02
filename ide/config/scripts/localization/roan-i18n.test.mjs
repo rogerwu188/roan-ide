@@ -11,10 +11,10 @@ function catalog(root, language) {
       return
     }
     for (const [key, child] of Object.entries(value)) {
-      visit(child, path ? path + '.' + key : key)
+      visit(child, path ? `${path}.${key}` : key)
     }
   }
-  visit(JSON.parse(readFileSync(root + '/i18n/locales/' + language + '.json', 'utf8')), '')
+  visit(JSON.parse(readFileSync(`${root}/i18n/locales/${language}.json`, 'utf8')), '')
   return entries
 }
 
@@ -22,10 +22,13 @@ function placeholders(text) {
   return (text.match(/{{[^}]+}}/g) ?? []).sort()
 }
 
-for (const root of ['src/renderer/src', 'mobile/src']) {
+for (const [root, locales] of Object.entries({
+  'src/renderer/src': ['zh', 'ko', 'es', 'ja', 'zh-Hant'],
+  'mobile/src': ['zh', 'ko', 'es']
+})) {
   const english = catalog(root, 'en')
-  for (const locale of ['zh', 'ko', 'es']) {
-    test(root + ' ' + locale + ' covers all English keys and preserves variables', () => {
+  for (const locale of locales) {
+    test(`${root} ${locale} covers all English keys and preserves variables`, () => {
       const local = catalog(root, locale)
       for (const [key, source] of english) {
         const translation = local.get(key)
@@ -34,7 +37,9 @@ for (const root of ['src/renderer/src', 'mobile/src']) {
       }
       // Some Spanish plural families have additional one/many forms.
       for (const [key, value] of local) {
-        if (english.has(key)) continue
+        if (english.has(key)) {
+          continue
+        }
         const sibling = key.replace(/_(?:many|one)$/, '_other')
         assert.ok(locale === 'es' && english.has(sibling), key)
         assert.deepEqual(placeholders(value), placeholders(english.get(sibling)), key)
@@ -44,8 +49,10 @@ for (const root of ['src/renderer/src', 'mobile/src']) {
 }
 
 const han = /\p{Script=Han}/u
-// Protocol values, prompts, language endonyms, and search aliases are not translated UI.
+const dictationConverter = 'src/shared/speech/dictation/traditional-chinese.ts'
+// Protocol values, dictation data, prompts, language endonyms, and search aliases are not UI.
 const nonUi = new Map([
+  [dictationConverter, ['海里', '余', '餘', '斗', '只', '隻', '出', '戏', '齣', '周', '週', '丰']],
   ['src/main/persistence/profile-state/startup/profile-state-runtime-preflight.ts', ['雪 🐋']],
   ['src/shared/text/own-retained-string.ts', ['\ud800a\udfff\u0000\u6f22']],
   [
@@ -69,10 +76,15 @@ const nonUi = new Map([
 
 function* sources(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const path = directory + '/' + entry.name
-    if (/^(?:node_modules|dist|__tests__|__fixtures__|fixtures|tests)$/.test(entry.name)) continue
-    if (entry.isDirectory()) yield* sources(path)
-    else if (/\.[cm]?[jt]sx?$/.test(path) && !/\.(?:spec|test|fixture)\./.test(path)) yield path
+    const path = `${directory}/${entry.name}`
+    if (/^(?:node_modules|dist|__tests__|__fixtures__|fixtures|tests)$/.test(entry.name)) {
+      continue
+    }
+    if (entry.isDirectory()) {
+      yield* sources(path)
+    } else if (/\.[cm]?[jt]sx?$/.test(path) && !/\.(?:spec|test|fixture)\./.test(path)) {
+      yield path
+    }
   }
 }
 
@@ -81,7 +93,9 @@ test('desktop UI literals are localized and ROAN defaults match the English cata
   const english = catalog('src/renderer/src', 'en')
   for (const file of sources('src')) {
     const source = readFileSync(file, 'utf8')
-    if (!source.includes('roan.') && !han.test(source) && !/\\u[\da-f]{4}/i.test(source)) continue
+    if (!source.includes('roan.') && !han.test(source) && !/\\u[\da-f]{4}/i.test(source)) {
+      continue
+    }
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
     function visit(node) {
       if (
@@ -91,14 +105,19 @@ test('desktop UI literals are localized and ROAN defaults match the English cata
       ) {
         const [key, fallback] = node.arguments
         if (key && ts.isStringLiteralLike(key) && key.text.startsWith('roan.')) {
-          assert.ok(english.has(key.text), file + ' missing ' + key.text)
+          assert.ok(english.has(key.text), `${file} missing ${key.text}`)
           if (fallback && ts.isStringLiteralLike(fallback)) {
-            assert.equal(fallback.text, english.get(key.text), file + ' ' + key.text)
+            assert.equal(fallback.text, english.get(key.text), `${file} ${key.text}`)
           }
         }
       }
       if (ts.isStringLiteralLike(node) || ts.isJsxText(node) || ts.isTemplateLiteralToken(node)) {
         const value = node.text
+        const transliterationRules =
+          file === dictationConverter &&
+          ts.isNoSubstitutionTemplateLiteral(node) &&
+          ts.isVariableDeclaration(node.parent) &&
+          node.parent.name.getText(tree) === 'rules'
         const promptPattern =
           file === 'src/shared/agent-launch/startup/agent-prompt-injection.ts' &&
           ts.isTaggedTemplateExpression(node.parent) &&
@@ -107,12 +126,13 @@ test('desktop UI literals are localized and ROAN defaults match the English cata
         if (
           han.test(value) &&
           !promptPattern &&
+          !transliterationRules &&
           (ts.isJsxText(node) ||
             ts.isJsxAttribute(node.parent) ||
             !nonUi.get(file)?.includes(value))
         ) {
           const { line } = tree.getLineAndCharacterOfPosition(node.getStart(tree))
-          errors.push(file + ':' + (line + 1) + ' ' + value.slice(0, 75))
+          errors.push(`${file}:${line + 1} ${value.slice(0, 75)}`)
         }
       }
       ts.forEachChild(node, visit)

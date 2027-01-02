@@ -1,3 +1,4 @@
+import type { PaneLinkTooltip } from '@/lib/pane-manager/terminal-links/pane-link-tooltip'
 import type { IDisposable, Terminal, ITerminalOptions } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import type { ImageAddon } from '@xterm/addon-image'
@@ -126,7 +127,7 @@ export type ManagedPane = {
   stablePaneId: TerminalLeafId
   terminal: Terminal
   container: HTMLElement
-  linkTooltip: HTMLElement
+  linkTooltip: PaneLinkTooltip
   fitAddon: FitAddon
   searchAddon: SearchAddon
   getLoadedSearchAddon?: () => SearchAddon | null
@@ -148,7 +149,7 @@ export type PaneRenderingDiagnostics = {
 
 export type ManagedPaneInternal = {
   xtermContainer: HTMLElement
-  linkTooltip: HTMLElement
+  linkTooltip: PaneLinkTooltip
   terminalTuiScrollSensitivity?: () => number | undefined
   terminalGpuAcceleration: GlobalSettings['terminalGpuAcceleration']
   gpuRenderingEnabled: boolean

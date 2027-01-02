@@ -1,3 +1,4 @@
+import { extractGitHubLabelData } from '../../../../shared/github/work-items/label-colors'
 import type { GitHubRepositoryIdentity as OwnerRepo } from '../../../../shared/github/repositories/repository-identity'
 import { isDefaultGitHubHost } from '../../../../shared/github/repositories/repository-identity-key'
 import {
@@ -14,11 +15,27 @@ import {
   deriveWorkItemCheckSummary,
   type MainWorkItem
 } from './work-item-field-coercion'
+function openBlockerCountFromUnknown(item: Record<string, unknown>): number | undefined {
+  const summary = item.issue_dependencies_summary ?? item.issueDependenciesSummary
+  if (!summary || typeof summary !== 'object') {
+    return undefined
+  }
+  const count =
+    'blocked_by' in summary
+      ? summary.blocked_by
+      : 'blockedBy' in summary
+        ? summary.blockedBy
+        : undefined
+  return typeof count === 'number' && Number.isSafeInteger(count) && count > 0 ? count : undefined
+}
+
 export function mapIssueWorkItem(
   item: Record<string, unknown>,
   ownerRepo: OwnerRepo | null = null
 ): MainWorkItem {
+  const openBlockerCount = openBlockerCountFromUnknown(item)
   return {
+    ...(openBlockerCount ? { openBlockerCount } : {}),
     id: `issue:${String(item.number)}`,
     type: 'issue',
     number: Number(item.number),
@@ -28,15 +45,7 @@ export function mapIssueWorkItem(
       'state_reason' in item ? item.state_reason : item.stateReason
     ),
     url: String(item.html_url ?? item.url ?? ''),
-    labels: Array.isArray(item.labels)
-      ? item.labels
-          .map((label) =>
-            typeof label === 'object' && label !== null && 'name' in label
-              ? String((label as { name?: unknown }).name ?? '')
-              : ''
-          )
-          .filter(Boolean)
-      : [],
+    ...extractGitHubLabelData(item.labels),
     updatedAt: String(item.updated_at ?? item.updatedAt ?? ''),
     ...createdAtFromUnknown(item),
     ...authorFieldsFromUnknown(item),
@@ -88,15 +97,7 @@ export function mapPullRequestWorkItem(
             ? 'draft'
             : 'open',
     url: String(item.html_url ?? item.url ?? ''),
-    labels: Array.isArray(item.labels)
-      ? item.labels
-          .map((label) =>
-            typeof label === 'object' && label !== null && 'name' in label
-              ? String((label as { name?: unknown }).name ?? '')
-              : ''
-          )
-          .filter(Boolean)
-      : [],
+    ...extractGitHubLabelData(item.labels),
     updatedAt: String(item.updated_at ?? item.updatedAt ?? ''),
     ...createdAtFromUnknown(item),
     ...authorFieldsFromUnknown(item),

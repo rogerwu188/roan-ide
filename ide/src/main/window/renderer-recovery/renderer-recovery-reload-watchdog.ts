@@ -181,6 +181,23 @@ export function createRendererRecoveryReloadWatchdog(args: {
 
   // ERR_ABORTED transfers ownership to a replacement; the cap still bounds a silent replacement.
   const onLoadRejected = (reload: RecoveryReload, errorCode: string): void => {
+    if (reload !== inFlight) {
+      return
+    }
+    if (
+      process.platform === 'linux' &&
+      reload.details.reason === 'crashed' &&
+      errorCode === 'ERR_FAILED' &&
+      reload.milestone !== 'dom-ready' &&
+      !rendererWebContents.isDestroyed() &&
+      rendererWebContents.getOSProcessId() === 0
+    ) {
+      // A late render-process-gone event may already own the next recovery.
+      clearTimer()
+      timer = setTimeout(() => fail(reload, errorCode), 450)
+      timer.unref?.()
+      return
+    }
     if (errorCode !== 'ERR_ABORTED') {
       fail(reload, errorCode)
       return

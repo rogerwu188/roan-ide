@@ -37,7 +37,7 @@ export const BACKEND_CATALOG_IPC_INVOKE_CHANNELS = (
     ['repos:add', 'repos:create', 'repos:update', 'repos:removeForHost'],
     ['repos:reorder', 'repos:reorderForHost', 'repos:isGitAvailable'],
     ['repos:clone', 'repos:checkCloneTarget', 'repos:cloneAbort'],
-    ['repos:getDefaultCreateProjectParent', 'repos:getBaseRefDefault'],
+    ['repos:enclosingGitRepo', 'repos:getDefaultCreateProjectParent', 'repos:getBaseRefDefault'],
     ['repos:searchBaseRefs', 'repos:searchBaseRefDetails'],
     ['projects:list', 'projects:create', 'projects:deleteStandalone', 'projects:update'],
     ['projects:getMultiRepoStatus', 'projects:getCompanionFileDiff', 'projects:probeMemberPath'],

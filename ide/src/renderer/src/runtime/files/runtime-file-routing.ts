@@ -137,9 +137,13 @@ export function getRelativePathInsideWorktree(
   return relativePathInsideRoot(worktreePath, absolutePath)
 }
 
-export function joinRuntimeRelativePath(basePath: string, relativePath: string): string {
-  const normalizedBase = normalizeRelativePath(basePath)
-  const normalizedRelative = normalizeRelativePath(relativePath)
+export function joinRuntimeRelativePath(
+  basePath: string,
+  relativePath: string,
+  worktreePath?: string | null
+): string {
+  const normalizedBase = normalizeRelativePath(basePath, worktreePath)
+  const normalizedRelative = normalizeRelativePath(relativePath, worktreePath)
   if (!normalizedBase) {
     return normalizedRelative
   }

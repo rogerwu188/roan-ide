@@ -88,7 +88,7 @@ export function getManagedStatusLineScript(target: 'local' | 'posix' = 'local'):
         `"http://127.0.0.1:%ROAN_AGENT_HOOK_PORT%${CLAUDE_STATUSLINE_PATHNAME}"`,
         '--connect-timeout 0.5 --max-time 1.5 --noproxy "127.0.0.1"',
         '-H "Content-Type: application/x-www-form-urlencoded"',
-        '-H "X-ROAN IDE-Agent-Hook-Token: %ROAN_AGENT_HOOK_TOKEN%"',
+        '-H "X-ROAN-Agent-Hook-Token: %ROAN_AGENT_HOOK_TOKEN%"',
         '--data-urlencode "paneKey=%ROAN_PANE_KEY%"',
         '--data-urlencode "%ROAN_STATUSLINE_CONFIG_DIR_FIELD%"',
         '--data-urlencode "env=%ROAN_AGENT_HOOK_ENV%"',

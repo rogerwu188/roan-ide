@@ -36,7 +36,7 @@ import { streamAndHashDownload } from './roand-release-stream'
 const digest = '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'
 const asset = 'roan-server-linux-x64.tar.gz'
 const manifest = 'roan-server-sha256sums.txt'
-const publishedReleaseUrl = 'https://ide.roan.example.com/releases'
+const publishedReleaseUrl = 'https://github.com/roan/roan/releases'
 const servers: Server[] = []
 const tempDirs: string[] = []
 

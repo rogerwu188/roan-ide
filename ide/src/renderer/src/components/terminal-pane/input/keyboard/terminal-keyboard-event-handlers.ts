@@ -215,7 +215,8 @@ export function createTerminalKeyboardEventHandlers(context: EventContext) {
       getModifierState: (key: string) => e.getModifierState(key)
     }
     const action = resolveShortcutEvent(shortcutEvent)
-    if (!action) {
+    // An earlier shortcut handler already consumed the key.
+    if (!action || (action.type === 'sendInput' && e.defaultPrevented)) {
       return
     }
     // Covering chat owns find and selection; the hidden terminal buffer is not the visible surface.

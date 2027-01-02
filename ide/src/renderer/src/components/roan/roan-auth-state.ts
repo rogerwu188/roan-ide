@@ -179,10 +179,11 @@ export function roanIdentity(status: RoanAuthStatus, t = translate): RoanIdentit
       ? t('roan.admin', 'Admin')
       : me?.role === 'owner'
         ? t('roan.projectOwner', 'Project owner')
-        : serverText(me, 'role_label') ||
-          (me?.role === 'member'
-            ? t('roan.member', 'Member')
-            : me?.role || t('roan.roleUnconfirmed', 'Role unconfirmed'))
+        : me?.role === 'member'
+          ? t('roan.member', 'Member')
+          : serverText(me, 'role_label') ||
+            me?.role ||
+            t('roan.roleUnconfirmed', 'Role unconfirmed')
   const name = me?.name?.trim() || t('roan.signedIn', 'Signed in')
   return {
     name,

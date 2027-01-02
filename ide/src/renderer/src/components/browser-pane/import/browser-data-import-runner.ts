@@ -50,6 +50,7 @@ function summarizeCookieWarning(summary: BrowserCookieImportSummary): string | u
 
 /** Runs selected import categories; paired remote runtime hosts route cookies through the store. */
 export async function runBrowserDataImport(args: {
+  runId?: string
   profileId: string
   option: BrowserImportSourceOption
   categoriesToRun: BrowserDataImportSelection
@@ -101,6 +102,7 @@ export async function runBrowserDataImport(args: {
   }
 
   const response = await window.api.browser.sessionImportDataFromBrowser({
+    runId: args.runId,
     profileId: args.profileId,
     browserFamily: args.option.browserFamily,
     browserProfile: args.option.profileDirectory,
@@ -130,7 +132,6 @@ export async function runBrowserDataImport(args: {
           }
         : cookies
     if (cookies.status !== 'error') {
-      useAppStore.getState().recordFeatureInteraction?.('cookie-import')
       void useAppStore
         .getState()
         .fetchBrowserSessionProfiles()

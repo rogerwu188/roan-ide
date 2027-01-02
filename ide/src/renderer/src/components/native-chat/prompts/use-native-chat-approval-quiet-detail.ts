@@ -1,10 +1,14 @@
+import { approvalDetailPreview } from '../../../../../shared/agent-session/requests/prompts/agent-session-approval-detail-preview'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   KEPT_PROMPT_VIEWS,
   useNativeChatViewState
 } from '../pane/ownership/native-chat-view-memory'
-import { approvalDetailPreview } from '../../../../../shared/agent-session/requests/prompts/agent-session-approval-detail-preview'
 import type { ChatApproval } from '../../../../../shared/native-chat/input/native-chat-interactive-prompt'
+import {
+  readNativeChatApprovalChange,
+  type NativeChatApprovalChange
+} from '../../../../../shared/native-chat/input/native-chat-approval-change'
 import { readShellApprovalDetail } from '../../../../../shared/agent-session/requests/prompts/agent-session-approval-shell-detail'
 
 /** A quiet approval's clamped detail: a shell call's command, its other arguments, and whether Details shows. */
@@ -22,6 +26,8 @@ export function useNativeChatApprovalQuietDetail(
   open: boolean
   setOpen: (open: boolean) => void
   showsToggle: boolean
+  /** The change the detail writes, previewed until Details opens. */
+  change: NativeChatApprovalChange | null
 } {
   const [open, setOpen] = useNativeChatViewState(
     memoryKey === undefined ? undefined : `approval-detail:${memoryKey}`,
@@ -57,6 +63,11 @@ export function useNativeChatApprovalQuietDetail(
     }
     return () => observer.disconnect()
   }, [text, otherArguments, open])
-  const showsToggle = text !== null && (open || clamped || approvalDetailPreview(text) !== text)
-  return { text, otherArguments, textRef, otherArgumentsRef, open, setOpen, showsToggle }
+  const change = useMemo(
+    () => (detail === null || shellDetail ? null : readNativeChatApprovalChange(detail)),
+    [detail, shellDetail]
+  )
+  const showsToggle =
+    text !== null && (open || clamped || change !== null || approvalDetailPreview(text) !== text)
+  return { change, text, otherArguments, textRef, otherArgumentsRef, open, setOpen, showsToggle }
 }

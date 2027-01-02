@@ -12,6 +12,7 @@ export type PtyManagementSession = {
   cols: number
   rows: number
   createdAt: number
+  olderHost?: boolean
   protocolVersion: number
 }
 
@@ -52,7 +53,11 @@ export type PtyManagementSeveredDaemonRestartResult =
 export type PtyManagementApi = {
   asyncIoHealth: () => Promise<DaemonAsyncIoStatus>
   // degraded: new PTYs fall back to local spawning without daemon persistence.
-  listSessions: () => Promise<{ sessions: PtyManagementSession[]; degraded: boolean }>
+  listSessions: () => Promise<{
+    sessions: PtyManagementSession[]
+    degraded: boolean
+    listingIncomplete?: boolean
+  }>
   killAll: () => Promise<{
     killedCount: number
     remainingCount: number

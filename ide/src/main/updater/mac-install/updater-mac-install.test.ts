@@ -13,6 +13,7 @@ vi.mock('electron', async () => {
     powerMonitor: new EventEmitter()
   }
 })
+vi.mock('./roan-mac-eligibility', () => ({ needsManualMacUpdate: async () => false }))
 vi.mock('./shipit-leftover-recovery', () => ({ prepareThisProcessShipItStaging: () => null }))
 vi.mock('./macos-shipit-scheduling', () => ({ configureMacShipItScheduling: () => {} }))
 vi.mock('../electron-updater-loader', () => ({ loadElectronAutoUpdater: () => jsUpdater }))

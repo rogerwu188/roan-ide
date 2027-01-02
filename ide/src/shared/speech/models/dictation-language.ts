@@ -3,7 +3,12 @@ import type { SpeechModelManifest } from '../speech-types'
 export const DICTATION_LANGUAGE_AUTO = 'auto'
 
 export function preferredDictationLanguage(setting: string | undefined, locale: string): string {
-  if (setting && setting !== DICTATION_LANGUAGE_AUTO) return setting
+  if (setting && setting !== DICTATION_LANGUAGE_AUTO) {
+    return setting
+  }
+  if (/^zh-(Hant|TW|HK|MO)\b/i.test(locale)) {
+    return 'zh-Hant'
+  }
   const code = locale.split('-')[0]
   return DICTATION_LANGUAGES.includes(code) ? code : DICTATION_LANGUAGE_AUTO
 }
@@ -35,5 +40,6 @@ export function engineDictationLanguage(
   model: Pick<SpeechModelManifest, 'dictationLanguages'>,
   setting: string | undefined
 ): string | undefined {
-  return setting && model.dictationLanguages?.includes(setting) ? setting : undefined
+  const language = setting === 'zh-Hant' ? 'zh' : setting
+  return language && model.dictationLanguages?.includes(language) ? language : undefined
 }

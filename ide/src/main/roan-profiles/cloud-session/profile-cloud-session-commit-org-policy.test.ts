@@ -15,7 +15,7 @@ vi.mock('../cloud-auth/profile-cloud-client', async (importOriginal) => ({
   revokeRoanCloudSession: revoke
 }))
 
-import { getRoanCloudAuthConfig } from '../cloud-auth/profile-cloud-auth-config'
+import { cloudAuthConfig } from '../cloud-auth/profile-cloud-auth-config.test-fixture'
 import { beginCloudConnectAttempt } from '../cloud-auth/profile-cloud-connect-attempts'
 import { commitExchangedCloudSession } from './profile-cloud-session-commit'
 
@@ -30,16 +30,8 @@ const exchange: RoanCloudSessionExchangeResponse = {
 
 function commitUnder(state: RoanManagedPolicyLoadState) {
   policy.state = state
-  const configState = getRoanCloudAuthConfig(
-    { ROAN_CLOUD_API_URL: 'http://127.0.0.1:9', ROAN_CLOUD_CLIENT_ID: 'client' },
-    false,
-    false
-  )
-  if (!configState.configured) {
-    throw new Error('expected a configured ROAN IDE Cloud')
-  }
   return commitExchangedCloudSession({
-    config: configState.config,
+    config: cloudAuthConfig,
     profileId: 'p1',
     userDataPath: '/nonexistent-user-data',
     attempt: beginCloudConnectAttempt(),

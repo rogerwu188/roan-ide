@@ -230,7 +230,7 @@ def _post_to_roan(payload: dict[str, Any]) -> None:
         method="POST",
         headers={
             "Content-Type": "application/json",
-            "X-ROAN IDE-Agent-Hook-Token": token,
+            "X-ROAN-Agent-Hook-Token": token,
         },
     )
     try:

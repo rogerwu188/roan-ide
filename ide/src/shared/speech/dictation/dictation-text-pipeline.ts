@@ -1,3 +1,4 @@
+import { traditionalChinese } from './traditional-chinese'
 import type { DictationTerm } from './dictation-dictionary'
 import { createDictationDictionary } from './dictation-term-spelling'
 import { engineDictationLanguage } from '../models/dictation-language'
@@ -43,6 +44,12 @@ export function createDictationTextPipeline(
       ? null
       : (text: string) => removeFillerWords(text, languages, settings?.correctionWord)
   const spellTerms = createDictationDictionary(terms, languages)
+  if (settings?.dictationLanguage === 'zh-Hant' && languages?.includes('zh')) {
+    return (text) => {
+      const converted = traditionalChinese(dropFillers ? dropFillers(text) : text)
+      return spellTerms ? spellTerms(converted) : converted
+    }
+  }
   if (!dropFillers || !spellTerms) {
     return dropFillers ?? spellTerms
   }

@@ -1,3 +1,9 @@
+import type {
+  PowerSaveBlocker,
+  PlatformAwakeAssertion,
+  Logger,
+  AgentAwakeServiceOptions
+} from './agent-awake-service-options'
 import { powerMonitor, powerSaveBlocker } from 'electron'
 import {
   normalizeComputerAwakeMode,
@@ -11,38 +17,10 @@ import { AgentAwakeStatusLease, type AgentAwakeStatus } from './agent-awake-stat
 /** A pane working on a WSL host, stamped with this machine's receipt time, never the host's clock. */
 export type WslHostAwakeStatus = { paneKey: string; receivedAt: number; monitoring?: boolean }
 
-type PowerSaveBlocker = {
-  start: (type: 'prevent-app-suspension' | 'prevent-display-sleep') => number
-  stop: (id: number) => void
-  isStarted: (id: number) => boolean
-}
-
-type PlatformAwakeAssertion = {
-  start: (reason: string) => boolean | void
-  stop: (reason: string) => void
-  dispose: () => void
-}
-
-type PowerMonitorEventSource = {
-  on: (event: 'resume', listener: () => void) => void
-  off: (event: 'resume', listener: () => void) => void
-}
-
-type Logger = Pick<Console, 'debug' | 'warn'>
-
-type AgentAwakeServiceOptions = {
-  blocker?: PowerSaveBlocker
-  linuxAssertion?: PlatformAwakeAssertion
-  logger?: Logger
-  macosAssertion?: PlatformAwakeAssertion
-  now?: () => number
-  platform?: NodeJS.Platform
-  powerMonitor?: PowerMonitorEventSource | null
-}
-
 export class AgentAwakeService {
   private mode: ComputerAwakeMode = 'off'
   private blockedByTeam = false
+  private keepScreenOn = false
   private blockerId: number | null = null
   // Why separate from published active: a failing blocker must not be retried on every hook heartbeat.
   private blockRequested = false
@@ -92,6 +70,15 @@ export class AgentAwakeService {
     } else {
       this.unsubscribeResume = null
     }
+  }
+
+  setKeepScreenOn(enabled: boolean): void {
+    if (this.keepScreenOn === enabled) {
+      return
+    }
+    this.keepScreenOn = enabled
+    this.stopBlocker('screen-setting')
+    this.refresh('screen-setting')
   }
 
   setEnabled(enabled: boolean): void {
@@ -226,7 +213,7 @@ export class AgentAwakeService {
         'macOS system',
         reason
       )
-      if (this.platform !== 'darwin' || !macosAssertionActive) {
+      if (this.keepScreenOn || this.platform !== 'darwin' || !macosAssertionActive) {
         held = this.startBlocker(reason, runningStatusCount)
       } else {
         this.stopBlocker('macos-assertion-active', runningStatusCount)
@@ -266,8 +253,7 @@ export class AgentAwakeService {
     }
     try {
       // Windows ignores display-only power requests when RDP is disconnected; prevent-app-suspension holds PowerRequestSystemRequired (#63214).
-      const blockerType =
-        this.platform === 'win32' ? 'prevent-app-suspension' : 'prevent-display-sleep'
+      const blockerType = this.keepScreenOn ? 'prevent-display-sleep' : 'prevent-app-suspension'
       const id = this.blocker.start(blockerType)
       this.blockerId = id
       return this.reconcileBlocker('post-start')

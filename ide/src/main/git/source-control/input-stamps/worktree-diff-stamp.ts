@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, stat, lstat } from 'node:fs/promises'
 import * as path from 'node:path'
 import { mapWithConcurrency } from '../../../../shared/concurrency/map-with-concurrency'
 import { joinWslUncGitPath } from '../../../../shared/file-access/wsl-paths'
@@ -247,7 +247,7 @@ export async function readFileStampComponent(filePath: string): Promise<StampCom
 
 export async function readWorkingTreeComponent(filePath: string): Promise<StampComponent> {
   try {
-    const stats = await stat(filePath)
+    const stats = await lstat(filePath)
     // Inodes detect atomic replacement, but zero/unstable network-redirector values cannot improve the stamp.
     const inode = isUsableInode(stats.ino) ? String(stats.ino) : MISSING
     const mtimeMs = requireTimestampMs(stats.mtimeMs)

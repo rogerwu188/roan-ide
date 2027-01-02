@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { installFakeAppEnvironment } from '../../../../config/scripts/test-runtime/environment/vitest-host-ports-setup'
 import { hasAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
+import { mainI18n, setMainResourceLanguage } from '../../i18n/main-translate'
 import {
   allowsPlaintextRoanCloudSession,
   getRoanCloudAuthConfig,
@@ -16,6 +17,13 @@ const DEV_OVERRIDES = {
 }
 
 describe('ROAN IDE cloud auth config read from the installed app environment', () => {
+  const originalLanguage = mainI18n.language
+  beforeAll(async () => {
+    await setMainResourceLanguage('zh')
+  })
+  afterAll(async () => {
+    await setMainResourceLanguage(originalLanguage)
+  })
   afterEach(() => installFakeAppEnvironment())
 
   it('refuses dev auth, plaintext sessions and HTTP endpoints in a packaged host', () => {
@@ -27,9 +35,7 @@ describe('ROAN IDE cloud auth config read from the installed app environment', (
       configured: false,
       setupMessage: 'ROAN IDE 请使用调度中心登录。'
     })
-    expect(getRoanPushGatewayUrl({ ROAN_PUSH_GATEWAY_URL: 'http://127.0.0.1:9000' })).toBe(
-      'https://agents.roan.example.com'
-    )
+    expect(getRoanPushGatewayUrl({ ROAN_PUSH_GATEWAY_URL: 'http://127.0.0.1:9000' })).toBe('')
     // ROAN: Orca 云端账号接口不存在，打包后也保持未配置（登录只走调度中心网页授权）。
     expect(getRoanCloudAuthConfig({})).toEqual({
       configured: false,
@@ -37,7 +43,7 @@ describe('ROAN IDE cloud auth config read from the installed app environment', (
     })
   })
 
-  it('allows the dev overrides in an unpackaged host', () => {
+  it('keeps cloud sign-in disabled even with development overrides', () => {
     installFakeAppEnvironment({ isPackaged: () => false })
 
     expect(isRoanCloudDevAuthEnabled(DEV_OVERRIDES)).toBe(false)

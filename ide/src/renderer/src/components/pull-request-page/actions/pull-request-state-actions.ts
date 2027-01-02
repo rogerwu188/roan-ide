@@ -1,3 +1,6 @@
+import { useGitHubOperationOwner } from '@/lib/work-items/github/useGitHubOperationScope'
+import { submitPullRequestReview } from './submit-review'
+import type { GitHubPRReviewEvent } from '../../../../../shared/github/pull-requests/pr-review-submission'
 import { useCallback, useState } from 'react'
 import { useShallow } from '@/store/shallow'
 import { useConfirmationDialog } from '@/components/dismiss/confirmation/confirmation-dialog-context'
@@ -19,6 +22,14 @@ export type PullRequestStateActions = {
   canMutateState: boolean
   /** Merge and ready-for-review need a registered repo or a runtime environment. */
   canMergeWithRepoContext: boolean
+  reviewPending: boolean
+  reviewHeadSha: string | undefined
+  reviewScope: string
+  repoId: string | null
+  repoPath: string | null
+  account?: string
+  verdictReady: boolean
+  submitReview: (event: GitHubPRReviewEvent, body: string) => Promise<boolean>
   statePending: boolean
   mergePending: boolean
   readyPending: boolean
@@ -33,6 +44,7 @@ export type PullRequestStateActions = {
 export function usePullRequestStateActions({
   item,
   headSha,
+  verdictReady,
   repoPath,
   repoId,
   sourceContext,
@@ -42,6 +54,7 @@ export function usePullRequestStateActions({
   onMutated
 }: {
   item: GitHubWorkItem
+  verdictReady: boolean
   headSha: string | undefined
   repoPath: string | null
   repoId: string | null
@@ -61,6 +74,15 @@ export function usePullRequestStateActions({
   const mergeTarget = useAppStore(
     useShallow((s) => getGitHubRepoRoutingTarget(s, item.repoId ?? repoId ?? null, sourceContext))
   )
+  const [reviewPending, setReviewPending] = useState(false)
+  const { scope, expectedGhAccount, target, hasRepo } = useGitHubOperationOwner({
+    target: mergeTarget,
+    repoId: repoId ?? item.repoId,
+    repoPath,
+    sourceContext
+  })
+  const localRepo =
+    target.kind === 'local' && hasRepo && window.api.gh.submitPRReview ? repoPath : null
   const prRepo = resolvePullRequestRepo(item, projectOrigin)
   const canMutateWithRepoContext =
     !!repoPath || !!projectOrigin || mergeTarget.kind === 'environment'
@@ -87,6 +109,31 @@ export function usePullRequestStateActions({
   )
 
   return {
+    reviewPending,
+    verdictReady,
+    reviewScope: scope,
+    reviewHeadSha: headSha,
+    repoPath: localRepo,
+    repoId,
+    account: expectedGhAccount?.user,
+    submitReview: async (event, body) => {
+      if (!localRepo || reviewPending || (event !== 'COMMENT' && !verdictReady)) {
+        return false
+      }
+      return submitPullRequestReview({
+        item,
+        event,
+        body,
+        commitId: headSha ?? null,
+        repoId,
+        repoPath: localRepo,
+        sourceContext,
+        prRepo,
+        expectedGhAccount,
+        setReviewPending,
+        onMutated
+      })
+    },
     canMutateState,
     canMergeWithRepoContext,
     statePending,

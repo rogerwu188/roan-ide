@@ -1,3 +1,4 @@
+import { canDragOutFile, writeFileExplorerDragOut } from '../mutations/file-explorer-drag-out'
 import { useLatchedOpen } from '@/app-shell/root-surfaces/use-latched-open'
 import React from 'react'
 import { ChevronRight, CircleAlert, CircleSlash, Link, Loader2 } from 'lucide-react'
@@ -165,6 +166,9 @@ export function FileExplorerRow({
                 ? [...selectedPaths]
                 : [node.path]
             writeWorkspaceFileDragPaths(event.dataTransfer, paths, node.path)
+            if (canDragOutFile(node, paths.length)) {
+              writeFileExplorerDragOut(event.dataTransfer, node)
+            }
             const sourceOwner = resolveDragSourceOwner?.(paths)
             writeWorkspaceFileDragSourceIfResolved(
               event.dataTransfer,

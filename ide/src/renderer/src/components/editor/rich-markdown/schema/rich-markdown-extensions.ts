@@ -12,8 +12,9 @@ import { Code } from '@tiptap/extension-code'
 import Image from '@tiptap/extension-image'
 import Placeholder from '@tiptap/extension-placeholder'
 import { RichMarkdownTaskItem } from '../lists/rich-markdown-task-item'
-import { createRichMarkdownTable } from '../tables/rich-markdown-table'
-import { TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
+import { RichMarkdownCellCheckbox } from '../tables/rich-markdown-cell-checkbox'
+import { createRichMarkdownTable, richMarkdownTableCells } from '../tables/rich-markdown-table'
+import { TableRow } from '@tiptap/extension-table'
 import { BlockMath, InlineMath } from '@tiptap/extension-mathematics'
 import { MARKDOWN_MATH_KATEX_SETTINGS } from '../../../../../../shared/markdown/markdown-math-rules'
 import { createRichMarkdownExtension } from './rich-markdown-extension'
@@ -266,8 +267,8 @@ export function createRichMarkdownExtensions({
     ...createRoanDetailsExtensions(),
     createRichMarkdownTable(htmlSuperscriptLinks),
     TableRow,
-    TableHeader,
-    TableCell,
+    ...richMarkdownTableCells,
+    RichMarkdownCellCheckbox,
     InlineMath.configure({
       katexOptions: { ...MARKDOWN_MATH_KATEX_SETTINGS, throwOnError: false }
     }),

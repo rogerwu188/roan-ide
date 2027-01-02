@@ -73,6 +73,7 @@ export function VoiceDictationLanguageSetting({
     ...new Set([
       ...(language === DICTATION_LANGUAGE_AUTO ? [] : [language]),
       ...DICTATION_LANGUAGES,
+      'zh-Hant',
       ...(selectedModel?.dictationLanguages ?? [])
     ])
   ]

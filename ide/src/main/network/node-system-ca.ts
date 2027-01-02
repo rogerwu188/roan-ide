@@ -1,9 +1,10 @@
+import type { AgentOptions } from 'node:http'
 import { delimiter, isAbsolute } from 'node:path'
 import process from 'node:process'
 import * as tls from 'node:tls'
-import type { Agent as UndiciAgent } from 'undici'
+import type { Dispatcher as UndiciDispatcher } from 'undici'
 
-// Keep in sync with src/shared/network/os-ca-policy.ts (zero relative imports so Node 24 can import directly).
+// Keep in sync with src/shared/network/os-ca-policy.ts.
 const ROAN_OS_CA_POLICY_SET_ENV = 'ROAN_OS_CA_POLICY_SET'
 const CA_POLICY_FLAG_RE =
   /(?:^|[\s"'])--(?:(?:no[-_])?use[-_](?:system|bundled|openssl)[-_]ca|experimental[-_](?:default[-_])?config[-_]file)(?=$|[\s="'])/
@@ -12,13 +13,13 @@ const UNDICI_GLOBAL_DISPATCHER_SYMBOLS = [
   Symbol.for('undici.globalDispatcher.1')
 ] as const
 
-let initialized = false
+let initialization: Promise<void> | undefined
 let enabled = false
 let startupGlobalDispatchers: readonly unknown[] = []
 let sysCerts: readonly string[] | null = null
 let sysFailed = false
 let mergedCa: readonly string[] | undefined
-let dispatcherP: Promise<UndiciAgent> | null = null
+let dispatcherP: Promise<UndiciDispatcher> | null = null
 let dispatcherCa: readonly string[] | null = null
 
 function hasExplicitCaPolicy(env: NodeJS.ProcessEnv): boolean {
@@ -93,31 +94,45 @@ function resolveOsTrustCa(): readonly string[] | undefined {
   }
 }
 
-/** Opt ROAN IDE's headless HTTP client into per-request OS CA trust; never mutates Node TLS defaults. */
-export function enableOsTrustForRoanRequests(): void {
-  if (initialized) {
+// Importing undici/lib/global installs an Agent. Check for a preload before importing it,
+// then record our own dispatcher so later custom trust policies still take precedence.
+async function initializeRoandFetch(): Promise<void> {
+  if ('bun' in process.versions) {
+    enabled = true
     return
   }
-  initialized = true
-  if (!('bun' in process.versions)) {
-    // Skip process-wide if any global fetch dispatcher is already installed before ROAN IDE starts.
-    if (readGlobalDispatchers().some((value) => value !== undefined)) {
-      return
-    }
-    // Trigger Node's built-in lazy global dispatcher so later setGlobalDispatcher() calls are detectable by identity.
-    // On any throw or rejection from a custom global fetch, fail safe and skip ROAN IDE OS trust.
-    if (typeof globalThis.fetch === 'function') {
-      try {
-        void Promise.resolve(globalThis.fetch('data:,')).catch(() => {
-          enabled = false
-        })
-      } catch {
-        return
-      }
-    }
-    startupGlobalDispatchers = readGlobalDispatchers()
+
+  const existing = readGlobalDispatchers()
+  // --use-env-proxy configures both Node HTTP and fetch before user modules run.
+  // A preload can also install an EnvHttpProxyAgent with its own trust settings.
+  // An ESM import of node:http itself initializes Node's lazy fetch dispatcher.
+  const { globalAgent } = process.getBuiltinModule('node:http')
+  const httpOptions: AgentOptions | undefined = Reflect.get(globalAgent, 'options')
+  const envProxy =
+    httpOptions?.proxyEnv === process.env &&
+    existing.every((value) => value?.constructor?.name === 'EnvHttpProxyAgent')
+  if (!envProxy && existing.some((value) => value !== undefined)) {
+    return
   }
+  try {
+    const ready = globalThis.fetch('data:,')
+    startupGlobalDispatchers = readGlobalDispatchers()
+    await ready
+  } catch {
+    return
+  }
+  const { installFetchDispatcher } = await import('./fetch-dispatcher.ts')
+  if (hasCustomGlobalDispatcher()) {
+    return
+  }
+  installFetchDispatcher()
+  startupGlobalDispatchers = readGlobalDispatchers()
   enabled = true
+}
+
+/** Opt roand into per-request OS CA trust without changing Node's TLS defaults. */
+export function enableOsTrustForRoanRequests(): Promise<void> {
+  return (initialization ??= initializeRoandFetch())
 }
 
 /** Check policy on every call and return the memoized default+system CA list for ROAN IDE's own HTTPS requests. */
@@ -129,13 +144,12 @@ function isHttpsUrl(input: string | URL): boolean {
   return input instanceof URL ? input.protocol === 'https:' : /^https:/i.test(input.trim())
 }
 
-function getNodeOsTrustDispatcher(ca: readonly string[]): Promise<UndiciAgent> {
+function getNodeOsTrustDispatcher(ca: readonly string[]): Promise<UndiciDispatcher> {
   if (!dispatcherP || dispatcherCa !== ca) {
     const previous = dispatcherP
     dispatcherCa = ca
-    // Import Agent directly so bundlers skip undici's optional node:sqlite cache store.
-    dispatcherP = import('undici/lib/dispatcher/agent.js')
-      .then((mod) => new mod.default({ connect: { ca: [...ca] } }))
+    dispatcherP = import('./fetch-dispatcher.ts')
+      .then(({ createFetchDispatcher }) => createFetchDispatcher(ca))
       .catch((error) => {
         dispatcherP = null
         dispatcherCa = null

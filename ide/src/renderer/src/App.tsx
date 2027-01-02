@@ -1,15 +1,12 @@
-import { useAppStore } from '@/store'
+import { WindowProviders } from './app-shell/WindowProviders'
 import { PluginUpdateReviewHost } from './components/plugins/dialogs/PluginUpdateReviewHost'
 import { useCallback, useEffect, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { RecoverableRenderErrorBoundary } from '@/components/error-boundaries/RecoverableRenderErrorBoundary'
 import { Toaster } from '@/components/ui/sonner'
-import { TooltipProvider } from '@/components/ui/tooltip'
-import { ConfirmationDialogProvider } from './components/dismiss/confirmation/confirmation-dialog'
 import { BrowserWebAuthnAccountDialog } from './components/browser-pane/page-prompts/browser-webauthn-account-dialog'
 import { BrowserExtensionInstallDialog } from './components/browser-pane/page-prompts/browser-extension-install-dialog'
 import { BrowserPagePrompts } from './components/browser-pane/page-prompts/browser-page-prompts'
-import { LinkRoutingPreferenceDialogProvider } from './components/link-actions/link-routing-preference-dialog'
 import { SkillFreshnessNudge } from './components/skills/freshness/SkillFreshnessNudge'
 import PinnedTabCloseDialog from './components/terminal-pane/layout/close/PinnedTabCloseDialog'
 import RunningTerminalCloseDialog from './components/terminal-pane/layout/close/RunningTerminalCloseDialog'
@@ -58,9 +55,7 @@ import { installActiveWorktreeRemovalSuccessor } from './lib/workspace/activatio
 import { isManagedAuthBlocked } from '../../shared/roan-profiles/roan-managed-auth-gate'
 import { ManagedSignInGateHost } from './components/roan-profiles/ManagedSignInGateHost'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
-import { RoanRoot } from './components/roan/RoanRoot'
-import { RoanBootScreen } from './components/roan/RoanLoginGate'
-import { initRoanAuth, useRoanAuth } from './components/roan/roan-auth-state'
+import { RoanDesktopGate } from './components/roan/RoanDesktopGate'
 
 // Local browser pages and the Space window have no event source on paired web clients.
 const desktop = !isWebClientLocation()
@@ -156,53 +151,40 @@ function WorkspaceApp(): React.JSX.Element {
       style={layoutStyle}
     >
       <PersistedUIWriter />
-      <TooltipProvider>
-        {managedAuthBlocked ? (
-          <ManagedSignInGateHost />
-        ) : (
-          <>
-            <ConfirmationDialogProvider>
-              {desktop && <BrowserPagePrompts />}
-              <AddToChatPointMenuHost />
-              <LinkRoutingPreferenceDialogProvider>
-                <AppBackgroundServices />
-                {showsDockBadge && (
-                  <UnreadDockBadgeSync floatingTerminalOpen={floatingWorkspace.open} />
-                )}
-                {desktop && <SpaceWindowStatePublisher />}
-                <CollapsedSidebarHeaderWidthContext.Provider
-                  value={layout.collapsedSidebarHeaderWidth}
-                >
-                  <AppWorkspaceShell layout={layout} floatingWorkspace={floatingWorkspace} />
-                </CollapsedSidebarHeaderWidthContext.Provider>
-                {nativeControls.active && (
-                  <TitleBarOverlaySync layout={layout} nativeControls={nativeControls} />
-                )}
-                <AppRootSurfaces
-                  floatingWorkspace={floatingWorkspace}
-                  onboardingGate={onboardingGate}
-                />
-                {desktop && <BrowserWebAuthnAccountDialog />}
-                {desktop && <BrowserExtensionInstallDialog />}
-              </LinkRoutingPreferenceDialogProvider>
-            </ConfirmationDialogProvider>
-            <PlainSshTerminalPanels />
-            <PluginShotReplayMount />
-            <PluginUpdateReviewHost />
-          </>
-        )}
-        {createPortal(
-          <RecoverableRenderErrorBoundary
-            boundaryId="overlay.toasts"
-            surface="overlay"
-            compact
-            className="fixed right-4 bottom-4 z-50 max-h-[calc(100dvh-2rem)] max-w-sm rounded-lg border bg-popover shadow-md"
-          >
-            <Toaster closeButton toastOptions={{ className: 'font-sans text-sm' }} />
-          </RecoverableRenderErrorBoundary>,
-          document.body
-        )}
-      </TooltipProvider>
+      {managedAuthBlocked ? (
+        <ManagedSignInGateHost />
+      ) : (
+        <>
+          {desktop && <BrowserPagePrompts />}
+          <AddToChatPointMenuHost />
+          <AppBackgroundServices />
+          {showsDockBadge && <UnreadDockBadgeSync floatingTerminalOpen={floatingWorkspace.open} />}
+          {desktop && <SpaceWindowStatePublisher />}
+          <CollapsedSidebarHeaderWidthContext.Provider value={layout.collapsedSidebarHeaderWidth}>
+            <AppWorkspaceShell layout={layout} floatingWorkspace={floatingWorkspace} />
+          </CollapsedSidebarHeaderWidthContext.Provider>
+          {nativeControls.active && (
+            <TitleBarOverlaySync layout={layout} nativeControls={nativeControls} />
+          )}
+          <AppRootSurfaces floatingWorkspace={floatingWorkspace} onboardingGate={onboardingGate} />
+          {desktop && <BrowserWebAuthnAccountDialog />}
+          {desktop && <BrowserExtensionInstallDialog />}
+          <PlainSshTerminalPanels />
+          <PluginShotReplayMount />
+          <PluginUpdateReviewHost />
+        </>
+      )}
+      {createPortal(
+        <RecoverableRenderErrorBoundary
+          boundaryId="overlay.toasts"
+          surface="overlay"
+          compact
+          className="fixed right-4 bottom-4 z-50 max-h-[calc(100dvh-2rem)] max-w-sm rounded-lg border bg-popover shadow-md"
+        >
+          <Toaster closeButton toastOptions={{ className: 'font-sans text-sm' }} />
+        </RecoverableRenderErrorBoundary>,
+        document.body
+      )}
       {!managedAuthBlocked && (
         <>
           <SkillFreshnessNudge />
@@ -225,36 +207,13 @@ function WorkspaceApp(): React.JSX.Element {
   )
 }
 
-function RoanDesktopGate({ children }: { children: React.ReactNode }): React.JSX.Element {
-  const auth = useRoanAuth()
-  useEffect(() => {
-    // Workspace hydration runs only after the sign-in gate opens.
-    if (!useAppStore.getState().settings) {
-      try {
-        const settings = window.api.settings?.getSync?.()
-        if (settings) {
-          useAppStore.setState({ settings })
-        }
-      } catch (error) {
-        console.warn('[i18n] Could not read sign-in language', error)
-      }
-    }
-    initRoanAuth()
-  }, [])
-  if (auth.loading) {
-    return <RoanBootScreen />
-  }
-  return (
-    <>
-      {children}
-      <RoanRoot />
-    </>
-  )
-}
-
 function App(): React.JSX.Element {
   if (!desktop) {
-    return <WorkspaceApp />
+    return (
+      <WindowProviders>
+        <WorkspaceApp />
+      </WindowProviders>
+    )
   }
   return (
     <RoanDesktopGate>

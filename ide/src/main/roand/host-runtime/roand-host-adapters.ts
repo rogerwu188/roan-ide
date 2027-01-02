@@ -13,7 +13,6 @@ import { getRoandCliLauncherPath } from '../serve-startup/roand-cli-launcher'
 import { createRoandSecretStore, type RoandSecretStore } from '../credentials/roand-secret-store'
 import { setSpeechServiceFactories } from '../../speech/speech-runtime-service'
 import { roandSpeechServiceFactories } from './roand-speech-services'
-import { enableOsTrustForRoanRequests } from '../../network/node-system-ca'
 
 let quitRegisteredHandlers = (): void => {}
 
@@ -61,7 +60,6 @@ export function stampRoandAppVersion(installRoot: () => string = resolveRoandIns
 }
 
 export function installRoandHostAdapters(): void {
-  enableOsTrustForRoanRequests()
   stampRoandAppVersion()
   setAppEnvironment(createNodeAppEnvironment())
   roandSecretStore = createRoandSecretStore()

@@ -27,10 +27,17 @@ import {
 import { ChecksPanelLoadingAnnouncement } from '@/components/right-sidebar/checks-panel/presentation/checks-panel-loading-announcement'
 import { ConversationTab } from '../conversation/tab'
 import { ChecksTab } from '../checks/tab'
-import { PRFilesCombinedDiffViewer } from '../files/combined-diff-viewer'
+import { lazyWithPreload } from '@/app-shell/startup/lazy-with-retry'
 import { PRFilesLoading } from '../files/files-loading'
 import { getBrokenChecks } from '../../../../../shared/source-control/checks/pr-checks-fix-prompt'
 
+const PRFilesCombinedDiffViewer = lazyWithPreload(
+  () =>
+    import('../files/combined-diff-viewer').then((module) => ({
+      default: module.PRFilesCombinedDiffViewer
+    })),
+  { reloadKey: 'pull-request-page-files' }
+)
 export function PullRequestPageTabs({
   tab,
   onTabChange,
@@ -93,6 +100,7 @@ export function PullRequestPageTabs({
   onFixingChecksChange: (fixing: boolean) => void
 }): React.JSX.Element {
   const t = useTranslate()
+  React.useEffect(() => PRFilesCombinedDiffViewer.preload(), [])
   const brokenChecksCount = getBrokenChecks(checks).length
   const hasFiles = files.length > 0
   const prRepo = React.useMemo(
@@ -247,21 +255,23 @@ export function PullRequestPageTabs({
               {t('auto.components.PullRequestPage.6ad2c1ab9c', 'No files changed.')}
             </div>
           ) : (
-            <PRFilesCombinedDiffViewer
-              files={files}
-              comments={comments}
-              repoPath={repoPath ?? ''}
-              repoId={effectiveRepoId ?? ''}
-              sourceContext={sourceContext}
-              prNumber={workItem.number}
-              prRepo={prRepo}
-              prUrl={workItem.url}
-              headSha={details?.headSha}
-              baseSha={details?.baseSha}
-              pendingViewedPaths={pendingViewedPaths}
-              onCommentAdded={appendOptimisticComment}
-              onViewedChange={handlePRFileViewedChange}
-            />
+            <React.Suspense fallback={<PRFilesLoading />}>
+              <PRFilesCombinedDiffViewer
+                files={files}
+                comments={comments}
+                repoPath={repoPath ?? ''}
+                repoId={effectiveRepoId ?? ''}
+                sourceContext={sourceContext}
+                prNumber={workItem.number}
+                prRepo={prRepo}
+                prUrl={workItem.url}
+                headSha={details?.headSha}
+                baseSha={details?.baseSha}
+                pendingViewedPaths={pendingViewedPaths}
+                onCommentAdded={appendOptimisticComment}
+                onViewedChange={handlePRFileViewedChange}
+              />
+            </React.Suspense>
           )}
         </TabsContent>
       </div>

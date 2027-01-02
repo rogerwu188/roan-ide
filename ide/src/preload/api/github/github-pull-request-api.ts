@@ -1,3 +1,4 @@
+import type { GitHubPRReviewEvent } from '../../../shared/github/pull-requests/pr-review-submission'
 import type { GhAccountBinding } from '../../../shared/github/accounts/account-binding'
 import type { AppStarSource } from '../../../shared/github/repositories/gh-star-source'
 import type { GhAuthDiagnostic } from '../../../shared/github/accounts/auth-types'
@@ -192,6 +193,16 @@ export type GithubPullRequestApi = {
     args: GitHubRepoSelectorArgs & {
       prNumber: number
       reviewers: string[]
+      prRepo?: GitHubOwnerRepo | null
+    }
+  ) => Promise<{ ok: true } | { ok: false; error: string }>
+  submitPRReview?: (
+    args: GitHubRepoSelectorArgs & {
+      prNumber: number
+      reviewEvent: GitHubPRReviewEvent
+      expectedGhAccount?: GhAccountBinding | null
+      body: string
+      commitId?: string | null
       prRepo?: GitHubOwnerRepo | null
     }
   ) => Promise<{ ok: true } | { ok: false; error: string }>

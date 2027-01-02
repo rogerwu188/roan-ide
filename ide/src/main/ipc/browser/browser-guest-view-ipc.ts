@@ -1,3 +1,5 @@
+import { listenForBrowserPinchZoom } from '../../browser/guest-lifecycle/input/browser-pinch-zoom'
+import { BROWSER_PINCH_ZOOM_CHANNEL } from '../../../shared/browser/guest-lifecycle/browser-pinch-zoom'
 import { ipcMain, webContents, type IpcMainInvokeEvent } from 'electron'
 import { browserManager } from '../../browser/guest-lifecycle/manager/browser-manager'
 import { recordWindowPageAudioMuted } from '../../browser/guest-lifecycle/manager/window-page-rows'
@@ -44,6 +46,8 @@ export function pageGuest(
 }
 
 export function registerBrowserGuestViewHandlers(): void {
+  ipcMain.removeAllListeners?.(BROWSER_PINCH_ZOOM_CHANNEL)
+  listenForBrowserPinchZoom(ipcMain)
   ipcMain.removeHandler('browser:openDevTools')
   ipcMain.removeHandler('browser:closeDevTools')
   ipcMain.removeHandler('browser:setDevToolsDockBounds')

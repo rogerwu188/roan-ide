@@ -26,7 +26,7 @@ export function resolveEndpointCurlConfigLines(indent: string): string[] {
     `${indent}  roan_hook_token_cfg_line=`,
     // Verify the sibling file matches the active token (handles rollbacks, mixed versions, and PTY-env fallbacks) with zero forks.
     `${indent}  [ ! -r "$roan_hook_token_cfg_cand" ] || { IFS= read -r roan_hook_token_cfg_line; } 2>/dev/null < "$roan_hook_token_cfg_cand"`,
-    `${indent}  [ "$roan_hook_token_cfg_line" != "header = \\"X-ROAN IDE-Agent-Hook-Token: $ROAN_AGENT_HOOK_TOKEN\\"" ] || roan_hook_token_cfg="$roan_hook_token_cfg_cand"`,
+    `${indent}  [ "$roan_hook_token_cfg_line" != "header = \\"X-ROAN-Agent-Hook-Token: $ROAN_AGENT_HOOK_TOKEN\\"" ] || roan_hook_token_cfg="$roan_hook_token_cfg_cand"`,
     `${indent};; esac`
   ]
 }
@@ -76,7 +76,7 @@ export function buildPosixFormHookPostCommand(options: PosixFormHookPostOptions)
       ...curlLines(
         ['-K "$roan_curl_fd"'],
         '    ',
-        `printf 'header = "X-ROAN IDE-Agent-Hook-Token: %s"\\ndata-urlencode = "launchToken=%s"\\n' "$roan_curl_tok" "$roan_curl_launch" | { `,
+        `printf 'header = "X-ROAN-Agent-Hook-Token: %s"\\ndata-urlencode = "launchToken=%s"\\n' "$roan_curl_tok" "$roan_curl_launch" | { `,
         '; } 3<&0'
       ),
       '  fi',
@@ -95,7 +95,7 @@ export function buildPosixFormHookPostCommand(options: PosixFormHookPostOptions)
     ...curlLines(
       ['-K "$roan_curl_fd"'],
       '    ',
-      `printf 'header = "X-ROAN IDE-Agent-Hook-Token: %s"\\n' "$roan_curl_tok" | { `,
+      `printf 'header = "X-ROAN-Agent-Hook-Token: %s"\\n' "$roan_curl_tok" | { `,
       '; } 3<&0'
     ),
     '  fi',

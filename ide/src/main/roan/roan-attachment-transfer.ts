@@ -1,4 +1,10 @@
-import { retryDelay, retryWait, withTransferSlot, idleTimeout } from './roan-network'
+import {
+  retryDelay,
+  retryWait,
+  withTransferSlot,
+  idleTimeout,
+  UPLOAD_CONFIRMATION_MS
+} from './roan-network'
 import { translateMain } from '../i18n/main-translate'
 import { isTransferUrl } from '../../shared/roan/transfer-url'
 import { attachmentPartUrls, type RoanAttachmentView } from './roan-client'
@@ -29,9 +35,9 @@ async function putToStorage(
   }
   const idle = idleTimeout()
   try {
-    idle.signal.throwIfAborted()
     let offset = 0
     const stream = body.length > 64 * 1024
+    idle.start(stream ? undefined : UPLOAD_CONFIRMATION_MS)
     if (stream) {
       sent['Content-Length'] = String(body.length)
     }
@@ -47,7 +53,7 @@ async function putToStorage(
               const chunk = body.subarray(offset, offset + 64 * 1024)
               controller.enqueue(chunk)
               offset += chunk.length
-              idle.touch()
+              idle.start(offset === body.length ? UPLOAD_CONFIRMATION_MS : undefined)
             }
           })
         : body,
@@ -70,7 +76,7 @@ async function putToStorage(
   } catch (cause) {
     return { ok: false, retryable: true, expired: false, down: true, cause }
   } finally {
-    idle.close()
+    idle.stop()
   }
 }
 

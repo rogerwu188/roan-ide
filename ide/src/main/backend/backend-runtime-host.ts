@@ -32,6 +32,7 @@ import {
 } from '../../shared/backend/backend-runtime-contract'
 import { ORCHESTRATION_CONTRACT_VERSION } from '../../shared/orchestration/orchestration-runtime-capabilities'
 import type { RuntimeRpcResponse } from '../../shared/remote-runtime/rpc/runtime-rpc-envelope'
+import { installFetchDispatcher } from '../network/fetch-dispatcher'
 import { setNetworkProxySettingsSource } from '../browser/network/execution-routes/browser-network-proxy-settings-source'
 import { desktopRuntimeDispatchOptions } from '../ipc/runtime-client/desktop-renderer-runtime-capabilities'
 import type { RoanRuntimeService } from '../runtime/roan-runtime'
@@ -71,6 +72,7 @@ export async function startDesktopBackendRuntimeHost(args: {
   registerCleanup: (cleanup: BackendServiceCleanup) => void
   runQuitHandlers: () => void
 }): Promise<DesktopBackendRuntimeHost> {
+  installFetchDispatcher()
   const { config, control, abortSignal, progress, registerCleanup, runQuitHandlers } = args
   let activatedRuntime: RoanRuntimeService | undefined
   let activatedStore: Store | undefined

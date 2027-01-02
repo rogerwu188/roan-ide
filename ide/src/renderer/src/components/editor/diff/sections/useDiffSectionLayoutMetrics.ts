@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { computeLineStats } from './diff-line-stats'
 import {
+  hasPdfDiffPreview,
   getDiffSectionBodyHeight,
   getLargeDiffFallbackBodyHeight,
   isIntrinsicHeightImageDiff,
@@ -53,6 +54,7 @@ export function useDiffSectionLayoutMetrics({
   const sectionBodyHeight = isLargeDiffLimited
     ? getLargeDiffFallbackBodyHeight()
     : getDiffSectionBodyHeight({
+        hasPdfPreview: hasPdfDiffPreview(section.diffResult),
         measuredContentHeight: sectionHeight,
         originalContent: section.originalContent,
         modifiedContent: section.modifiedContent,

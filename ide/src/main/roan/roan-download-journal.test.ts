@@ -49,8 +49,11 @@ it('restores disjoint ranges by account, preserves old recorded parts and sweeps
   partial.fill(0, block * 3)
   await writeFile(temp, partial, { mode: 0o600 })
   const first = new DownloadJournal(dir, dir)
-  const identity = fileIdentity(await lstat(temp, { bigint: true }))
+  const old = new Date(Date.now() - 8 * 86400000)
   await first.run(scope, async (job) => {
+    // APFS also backdates birthtime when mtime predates creation. Record the aged file's identity.
+    await utimes(temp, old, old)
+    const identity = fileIdentity(await lstat(temp, { bigint: true }))
     await job.save({
       target,
       nonce,
@@ -65,11 +68,10 @@ it('restores disjoint ranges by account, preserves old recorded parts and sweeps
   const orphan = partPath(target, 'a'.repeat(24))
   const recent = partPath(target, 'b'.repeat(24))
   const other = join(dir, '.roan-personal.part')
-  const old = new Date(Date.now() - 8 * 86400000)
   for (const path of [orphan, recent, other]) {
     await writeFile(path, 'other', { mode: 0o600 })
   }
-  for (const path of [temp, orphan, other]) {
+  for (const path of [orphan, other]) {
     await utimes(path, old, old)
   }
   const next = new DownloadJournal(dir, dir)
@@ -104,3 +106,119 @@ it('restores disjoint ranges by account, preserves old recorded parts and sweeps
   expect(await readFile(other, 'utf8')).toBe('other')
   expect(await readFile(recent, 'utf8')).toBe('other')
 })
+
+it.each([32, 1024 * 1024])(
+  'rechecks %i saved bytes under the original account after restart without fetching them again',
+  async (size) => {
+    const dir = await mkdtemp(join(tmpdir(), 'roan-finalize-'))
+    dirs.push(dir)
+    const target = join(dir, 'output.bin')
+    const bytes = Buffer.alloc(size, 'verified')
+    const source = {
+      url: 'https://store.invalid/file',
+      size,
+      sha256: createHash('sha256').update(bytes).digest('hex')
+    }
+    let requests = 0
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      requests++
+      const range = new Headers(init.headers).get('range')
+      if (!range) {
+        return new Response(bytes)
+      }
+      const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(range)!.map(Number)
+      return new Response(bytes.subarray(from, to + 1), {
+        status: 206,
+        headers: { 'Content-Range': `bytes ${from}-${to}/${size}` }
+      })
+    })
+    const first = new DownloadJournal(dir, dir)
+    expect(
+      await first.run(scope, (job) => downloadTo(source, target, async () => false, job))
+    ).toMatchObject({ ok: false, failure: { errorCode: 'ROAN_ACCOUNT_CHANGED' } })
+    expect(await readdir(dir)).not.toContain('output.bin')
+    const next = new DownloadJournal(dir, dir)
+    expect(await next.pending({ ...scope, expectedOwner: 'other' })).toEqual([])
+    expect(await next.pending(scope)).toHaveLength(1)
+    const before = requests
+    expect(
+      await next.run(scope, (job) => downloadTo(source, target, async () => true, job))
+    ).toMatchObject({ ok: true })
+    expect(requests).toBe(before)
+    expect((await readFile(target)).equals(bytes)).toBe(true)
+    expect(await next.pending(scope)).toEqual([])
+  }
+)
+
+it('keeps a complete file after a save error but rejects corrupt bytes on resume', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'roan-checksum-'))
+  dirs.push(dir)
+  const target = join(dir, 'output.bin')
+  const bytes = Buffer.from('original')
+  const source = {
+    url: 'https://store.invalid/file',
+    size: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex')
+  }
+  vi.stubGlobal('fetch', async () => new Response(bytes))
+  const journal = new DownloadJournal(dir, dir)
+  const failure = await journal.run(scope, (job) =>
+    downloadTo(
+      source,
+      target,
+      async () => {
+        throw new Error('unavailable')
+      },
+      job
+    )
+  )
+  expect(failure).toMatchObject({ ok: false, failure: { errorCode: 'SAVE_FAILED' } })
+  expect(await journal.pending(scope)).toHaveLength(1)
+  const part = (await readdir(dir)).find((name) => name.endsWith('.part'))!
+  await writeFile(join(dir, part), 'tampered')
+  const retry = await journal.run(scope, (job) => downloadTo(source, target, async () => true, job))
+  expect(retry).toMatchObject({ ok: false, failure: { errorCode: 'DOWNLOAD_MISMATCH' } })
+  expect(await journal.pending(scope)).toEqual([])
+  expect(await readdir(dir)).toEqual(['roan-downloads'])
+})
+
+it.each([
+  ['EIO', 'SAVE_FAILED'],
+  ['ENOSPC', 'DISK_FULL']
+])(
+  'retains the last durable checkpoint when recording a received file fails with %s',
+  async (code, errorCode) => {
+    const dir = await mkdtemp(join(tmpdir(), 'roan-checkpoint-'))
+    dirs.push(dir)
+    const target = join(dir, 'output.bin')
+    const bytes = Buffer.from('complete')
+    const source = {
+      url: 'https://store.invalid/file',
+      size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex')
+    }
+    vi.stubGlobal('fetch', async () => new Response(bytes))
+    const first = new DownloadJournal(dir, dir)
+    const result = await first.run(scope, (job) => {
+      let saved = false
+      return downloadTo(source, target, async () => true, {
+        ...job,
+        save: async (entry) => {
+          if (saved) {
+            throw Object.assign(new Error('Cannot update journal'), { code })
+          }
+          await job.save(entry)
+          saved = true
+        }
+      })
+    })
+    expect(result).toMatchObject({ ok: false, failure: { errorCode } })
+    const next = new DownloadJournal(dir, dir)
+    expect(await next.pending(scope)).toHaveLength(1)
+    const part = (await readdir(dir)).find((name) => name.endsWith('.part'))!
+    expect(await readFile(join(dir, part), 'utf8')).toBe('complete')
+    await next.cancel(scope)
+    expect(await next.pending(scope)).toEqual([])
+    expect(await readdir(dir)).toEqual(['roan-downloads'])
+  }
+)

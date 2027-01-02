@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -121,3 +122,56 @@ async function commitFixture(git: (args: string[]) => Promise<unknown>): Promise
     'base'
   ])
 }
+
+it('only previews cached LFS PDF bytes when their digest matches the stored pointer', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'roan-git-file-diff-'))
+  repo = dir
+  const git = (args: string[]) => gitExecFileAsync(args, { cwd: dir })
+  await git(['init', '-q'])
+  const original = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Title (old) >>\nendobj\n%%EOF\n')
+  const modified = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Title (new) >>\nendobj\n%%EOF\n')
+  const oid = createHash('sha256').update(original).digest('hex')
+  const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize ${original.length}\n`
+  const path = join(dir, 'report.pdf')
+  await writeFile(path, pointer)
+  await git(['add', '--', 'report.pdf'])
+  await commitFixture(git)
+  await writeFile(path, modified)
+
+  const folder = join(dir, '.git', 'lfs', 'objects', oid.slice(0, 2), oid.slice(2, 4))
+  await mkdir(folder, { recursive: true })
+  await writeFile(join(folder, oid), modified)
+  expect(await getDiff(dir, 'report.pdf', false)).toMatchObject({
+    kind: 'binary',
+    mimeType: 'application/pdf',
+    originalContent: '',
+    modifiedContent: modified.toString('base64')
+  })
+  await writeFile(join(folder, oid), original)
+  const full = await getDiff(dir, 'report.pdf', false)
+  expect(full).toMatchObject({
+    kind: 'binary',
+    mimeType: 'application/pdf',
+    originalContent: original.toString('base64'),
+    modifiedContent: modified.toString('base64')
+  })
+})
+
+it('keeps an unstaged link read-only even when its destination is missing', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'roan-link-diff-'))
+  repo = dir
+  const git = (args: string[]) => gitExecFileAsync(args, { cwd: dir })
+  await git(['init', '-q'])
+  const fs = await import('node:fs/promises')
+  const link = join(dir, 'guide.md')
+  await fs.symlink('first.md', link)
+  await git(['add', '--', 'guide.md'])
+  await fs.unlink(link)
+  await fs.symlink('next.md', link)
+  expect(await getDiff(dir, 'guide.md', false)).toMatchObject({
+    kind: 'text',
+    originalContent: 'first.md',
+    modifiedContent: 'next.md',
+    modifiedIsSymlink: true
+  })
+})

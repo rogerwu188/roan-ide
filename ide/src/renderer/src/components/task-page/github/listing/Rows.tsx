@@ -1,3 +1,6 @@
+import { GitHubLabelChip } from '@/components/github/github-label-chip'
+import { getGitHubLabelColor } from '../../../../../../shared/github/work-items/label-colors'
+import { TaskPageGitHubBlockedBadge } from './task-page-github-blocked-badge'
 import { useMemo } from 'react'
 import { getWorkItemRepo } from '@/lib/work-items/work-item-repo-row'
 import { getTaskPageRepoSourceContext } from '../../../../lib/work-items/task-repo-source-context'
@@ -166,7 +169,8 @@ export function TaskPageGitHubRows({
               <div className={GITHUB_TASK_STICKY_TITLE_CELL_CLASS}>
                 <div className="flex min-w-0 items-center gap-2">
                   <h3 className="truncate text-[13px] font-medium text-foreground">{item.title}</h3>
-                  {item.type === 'pr' && item.state !== 'open' && item.state !== 'draft' ? (
+                  <TaskPageGitHubBlockedBadge item={item} />
+                  {item.state !== 'open' && item.state !== 'draft' ? (
                     <TaskPageGitHubWorkItemStateBadge
                       item={item}
                       className="shrink-0 px-1.5 py-0"
@@ -208,12 +212,11 @@ export function TaskPageGitHubRows({
                     </span>
                   ) : null}
                   {item.labels.slice(0, 3).map((label) => (
-                    <span
+                    <GitHubLabelChip
                       key={label}
-                      className="rounded-full border border-border/40 bg-muted/30 px-1.5 py-0 text-[10px] text-muted-foreground"
-                    >
-                      {label}
-                    </span>
+                      name={label}
+                      color={getGitHubLabelColor(item.labelColors, label)}
+                    />
                   ))}
                 </div>
               </div>

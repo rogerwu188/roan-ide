@@ -1,7 +1,14 @@
+import {
+  composerPasteTarget,
+  composerPasteOptions,
+  useComposerNoticeLayout
+} from './composer-pane-attachments'
+import { NativeChatEscapeStopToast } from './controls/NativeChatEscapeStopToast'
+import { useNativeChatEscapeStop } from './submit/use-native-chat-escape-stop'
 import { useNativeChatComposerEditSession } from '../queue/editing/use-native-chat-composer-edit-session'
 import { useNativeChatComposerNotice } from './controls/use-native-chat-composer-notice'
 import { useNativeChatMobileHoldNotice } from '../host-access/use-native-chat-mobile-hold-notice'
-import { forwardRef, useCallback, useLayoutEffect, useRef } from 'react'
+import { forwardRef, useCallback, useRef } from 'react'
 import { useNativeChatComposerCaret } from './editor/use-native-chat-composer-caret'
 import { useNativeChatComposerInterrupt } from './submit/use-native-chat-composer-interrupt'
 import { useNativeChatContextUsageSummary } from '../usage/use-native-chat-context-usage-summary'
@@ -51,6 +58,7 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
       afterStop,
       onStop,
       escapeStops = true,
+      turnId,
       onOptimisticSend,
       optimisticSendOutcome,
       onOptimisticSendCanceled,
@@ -61,6 +69,7 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
       launchSeed,
       structuredTransport,
       steerHead,
+      editNewestQueued,
       recallSource,
       inputOwnedByCard = false,
       notices: chatNotices,
@@ -185,25 +194,10 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
       setDraft,
       setCaret,
       setActiveSuggestion,
-      targetKey: JSON.stringify([
-        paneKey,
-        targetPtyId,
-        structuredTransport?.sessionId,
-        structuredTransport?.worktreeId,
-        structuredTransport?.runtimeEnvironmentId
-      ]),
+      targetKey: composerPasteTarget(paneKey, targetPtyId, structuredTransport),
       agent,
       disabled,
-      resolveAttachmentOwner: fileDrops.resolveAttachmentOwner,
-      attachCopiedFiles: fileDrops.attachExternalPaths,
-      captureCopiedFiles: fileDrops.captureCopiedFiles,
-      captureExternalPaths: fileDrops.captureExternalPaths,
-      beginPendingImageAttachment: attachments.beginPendingImageAttachment,
-      // Settles into the scope cache, which outlives a composer a prompt card unmounted.
-      resolvePendingImageAttachment: attachments.pendingChips.resolve,
-      revealPendingImageAttachment: attachments.revealPendingImageAttachment,
-      dropPendingImageAttachment: attachments.dropPendingImageAttachment,
-      pastedTextEditor: structuredTransport ? attachments.scopeEditor : null,
+      ...composerPasteOptions(fileDrops, attachments, !!structuredTransport),
       setNotice
     })
 
@@ -320,7 +314,15 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
       resolveTarget
     })
 
+    const { escapeStopArmed, pressEscape } = useNativeChatEscapeStop({
+      canStop: isWorking && !isStopping && !inputOwnedByCard && hasPty && !!onStop && escapeStops,
+      turnKey: JSON.stringify([draftScopeKey, turnId]),
+      interrupt
+    })
     const sendDraft: typeof send = (intent) => (up.clearRefusals(), send(intent))
+    const open = mentions.autocomplete.mode !== 'none'
+    const steerChord = useNativeChatSteerChordPreview(root, sendButton, steerHead, send, open)
+
     const handleKeyDown = useNativeChatComposerKeyDown({
       inputRef: textareaRef,
       autocomplete: mentions.autocomplete,
@@ -336,18 +338,18 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
         ? chooseEditItem
         : goalMode.interceptPick(roanCommands.interceptPick(dispatchPickerCommand)),
       dismissPicker: picker.dismiss,
-      interrupt: editSession?.cancel ?? (escapeStops ? interrupt : undefined),
+      interrupt: editSession?.cancel ?? (escapeStops ? pressEscape : undefined),
       send: sendDraft,
       hasAttachments: imageAttachments.length > 0,
       ...(!editSession && steerHead ? { steerHead } : {}),
+      editNewestQueued: editSession ? undefined : editNewestQueued,
+      alternateSend: sendButton.alternateSend,
+      chordHold: steerChord.hold,
       chordSteersHead: sendButton.chordSteersHead,
       setActiveSuggestion: picker.navigateSuggestion,
       setDraft,
       setCaret
     })
-
-    const open = mentions.autocomplete.mode !== 'none'
-    const steerChord = useNativeChatSteerChordPreview(root, sendButton, steerHead, send, open)
 
     const draftEvents = useNativeChatDraftEvents({
       draft,
@@ -366,18 +368,15 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
     const dict = Dictation.useNativeChatDictation(textareaRef, disabled)
     const contextUsage = useNativeChatContextUsageSummary(structuredTransport)
     const hasNotices = up.notices.length > 0
-    useLayoutEffect(() => {
-      const sibling = root.current?.parentElement
-      if (sibling?.hasAttribute('data-native-chat-composer-dock-sibling')) {
-        sibling.toggleAttribute('data-composer-has-notices', hasNotices)
-      }
-    }, [hasNotices])
+    useComposerNoticeLayout(root, hasNotices)
     return (
       <div
         ref={root}
+        className="relative"
         data-native-chat-composer-scope={draftScopeKey}
         data-composer-has-notices={hasNotices ? '' : undefined}
       >
+        <NativeChatEscapeStopToast shown={escapeStopArmed} />
         <NativeChatComposerRoomProvider mentions={mentions} uploadCtx={up.uploadCtx}>
           <NativeChatComposerField
             {...{ draftScopeKey, textareaRef, sideChat, draft, disabled, hasPty, canSend }}

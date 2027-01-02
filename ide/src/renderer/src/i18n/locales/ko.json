@@ -1,4 +1,75 @@
 {
+  "ambiguousNotice": {
+    "title": "혼동하기 쉬운 문자 강조",
+    "copy": "코드에서 서로 비슷한 문자에 테두리를 표시합니다."
+  },
+  "chatNumberLinks": {
+    "title": "채팅의 이슈 번호 링크",
+    "description": "현재 GitHub 프로젝트에서 #123 같은 참조를 엽니다."
+  },
+  "issueBlock": {
+    "badge": "차단됨",
+    "description": "미해결 이슈 {{count}}개로 인해 차단됨"
+  },
+  "importSteps": {
+    "pending": "대기 중",
+    "cancelled": "가져오기 취소됨",
+    "stopping": "취소 중…"
+  },
+  "browserDriving": {
+    "active": "어시스턴트가 이 페이지를 조작 중입니다"
+  },
+  "desktopLoad": {
+    "screen": "절전 방지 중 화면 켜기",
+    "load": "부하(1분)"
+  },
+  "tableCopy": {
+    "action": "표 복사",
+    "done": "표를 복사했습니다",
+    "failed": "표를 복사할 수 없습니다."
+  },
+  "automationHistory": {
+    "search": "결과 전송 위치 검색",
+    "noMatch": "일치하는 항목 없음",
+    "show": "이전 실행 보기 ({{total}})",
+    "hide": "이전 실행 숨기기"
+  },
+  "nestedProject": {
+    "warning": "기존 프로젝트 {{repo}} 안에 별도의 Git 저장소가 생성됩니다."
+  },
+  "newReview": {
+    "create": "새 풀 리퀘스트",
+    "created": "풀 리퀘스트 생성됨",
+    "open": "열기",
+    "from": "소스 브랜치",
+    "into": "대상 브랜치",
+    "title": "제목",
+    "body": "설명",
+    "draft": "초안으로 생성"
+  },
+  "terminalQuota": {
+    "title": "한도 초기화 후 명령줄 도구 계속 실행",
+    "body": "직접 로컬 터미널에서 시작한 도구가 알린 시간에만 다시 실행합니다."
+  },
+  "terminalInventory": {
+    "previous": "업데이트 전 터미널",
+    "partial": "일부 터미널을 표시할 수 없습니다."
+  },
+  "activityChats": {
+    "chats": "대화",
+    "activity": "활동",
+    "later": "나중에",
+    "remind": "나중에 알림",
+    "hour": "한 시간 후",
+    "tomorrow": "내일 아침",
+    "done": "완료",
+    "complete": "완료로 표시",
+    "back": "목록으로 이동",
+    "none": "프로젝트 없음",
+    "empty": "대화가 없습니다",
+    "wake": "확인할 대화가 있습니다.",
+    "error": "대화 기록을 불러오지 못했습니다."
+  },
   "siteHook": {
     "generic": "사용자 지정 웹훅",
     "sender": "발신자 및 서명 키",
@@ -931,7 +1002,8 @@
         "tabs": "탭",
         "terminalPanes": "터미널 창",
         "bots": "봇"
-      }
+      },
+      "willLoseKeys": "다음 작업에서 단축키가 해제됩니다: {{actions}}. 다시 눌러 확인하세요."
     },
     "network": {
       "proxyUrlErrors": {
@@ -2418,6 +2490,9 @@
         "readFailed": "구성을 읽을 수 없습니다: {{message}}",
         "readFileFallback": "구성 파일을 읽을 수 없습니다"
       }
+    },
+    "unifiedSidebar": {
+      "lastWorkspace": "마지막 워크스페이스"
     }
   },
   "menu": {
@@ -4599,7 +4674,22 @@
         "openFileOnGitHub": "GitHub에서 파일 열기",
         "review": "리뷰",
         "reviewOnGitHub": "GitHub에서 리뷰",
-        "statusChecksFailing_one": "체크 {{count}}개 실패 중"
+        "statusChecksFailing_one": "체크 {{count}}개 실패 중",
+        "reviewApprove": "승인",
+        "reviewApproveNote": "이 변경 사항을 병합할 수 있습니다.",
+        "reviewApproved": "PR 승인됨",
+        "reviewChangesRequested": "변경 요청됨",
+        "reviewComment": "댓글",
+        "reviewCommentNote": "승인 없이 피드백을 남깁니다.",
+        "reviewCommented": "리뷰 제출됨",
+        "reviewFailed": "리뷰를 제출하지 못했습니다",
+        "reviewOwnVerdictUnavailable": "본인의 PR에서는 사용할 수 없습니다.",
+        "reviewPlaceholder": "댓글 남기기",
+        "reviewRequestChanges": "변경 요청",
+        "reviewRequestChangesNote": "병합 전에 반영해야 하는 피드백입니다.",
+        "reviewSubmit": "리뷰 제출",
+        "reviewSubmitAction": "리뷰 제출",
+        "reviewSummary": "리뷰 요약"
       },
       "QuickOpen": {
         "1dbd3f59ff": "이동",
@@ -22510,7 +22600,9 @@
         "uploadUnreadable": "{{name}}을(를) 읽을 수 없습니다",
         "uploadOldHost": "{{host}}에서 파일을 받을 수 없습니다. 해당 호스트의 ROAN IDE를 업데이트하세요.",
         "uploadMoreNotAttached": "파일 {{count}}개를 더 첨부하지 못했습니다",
-        "holdDictation": "길게 눌러 받아쓰기"
+        "holdDictation": "길게 눌러 받아쓰기",
+        "sendShortcutHint": "{{shortcut}}(으)로 보내기",
+        "escapeAgainToStop": "중지하려면 Esc를 한 번 더 누르세요"
       },
       "tool": {
         "result": "결과",
@@ -22716,7 +22808,11 @@
         "attach": "파일 첨부",
         "tooManyAttachments": "답변에는 최대 {{count}}개의 파일만 첨부할 수 있습니다.",
         "noAttachments": "이 질문은 선택지 전용이므로 파일을 첨부할 수 없습니다.",
-        "attachFolded": "답변에 파일을 첨부하려면 질문을 여세요."
+        "attachFolded": "답변에 파일을 첨부하려면 질문을 여세요.",
+        "backToDraft": "초안으로 돌아가기",
+        "less": "접기",
+        "full": "전체",
+        "question": "질문"
       },
       "approval": {
         "title": "{{value0}}을(를) 허용하시겠습니까?",
@@ -23125,7 +23221,23 @@
         "percentLabel": "컨텍스트 {{percent}}% 사용",
         "title": "컨텍스트",
         "estimated": "마지막 응답 기준 추정치입니다.",
-        "deferredNote": "필요할 때 불러옵니다. 사용량에 포함되지 않습니다."
+        "deferredNote": "필요할 때 불러옵니다. 사용량에 포함되지 않습니다.",
+        "reportedFor": "{{model}} 기준으로 마지막으로 보고된 사용량",
+        "unknownModel": "마지막으로 보고된 사용량(모델 알 수 없음)",
+        "onDemand": "필요 시 로드, 사용량에서 제외",
+        "categories": {
+          "systemPrompt": "시스템 프롬프트",
+          "systemTools": "시스템 도구",
+          "mcpTools": "MCP 도구",
+          "mcpInstructions": "MCP 지침",
+          "customAgents": "사용자 지정 에이전트",
+          "memoryFiles": "메모리 파일",
+          "skills": "스킬",
+          "messages": "메시지",
+          "autocompactBuffer": "자동 압축 버퍼",
+          "compactBuffer": "압축 버퍼",
+          "freeSpace": "남은 공간"
+        }
       },
       "dismissDeliveryNotice": "닫기",
       "editDeliveryNotice": "편집",
@@ -24389,7 +24501,8 @@
           "switchToChatView": "채팅에서 계속",
           "allowAutoClose": "자동 닫기 허용",
           "scrollColorsLeft": "색상 왼쪽으로 스크롤",
-          "scrollColorsRight": "색상 오른쪽으로 스크롤"
+          "scrollColorsRight": "색상 오른쪽으로 스크롤",
+          "openTerminalCopy": "터미널에서 복사본 열기"
         },
         "BrowserTab": {
           "closeOthers": "다른 탭 닫기",
@@ -24581,6 +24694,7 @@
           "moreFiles": "외 {{value}}개",
           "blocked_one": "먼저 {{name}}에서 저장되지 않은 파일 {{count}}개를 저장하거나 닫으세요",
           "blocked_other": "먼저 {{name}}에서 저장되지 않은 파일 {{count}}개를 저장하거나 닫으세요",
+          "recoveredOn": "{{host}}에서 초안을 복구했습니다",
           "closedToast_one": "{{workspace}}에서 저장되지 않은 편집 내용이 있는 파일 {{count}}개를 닫았습니다",
           "closedToast_other": "{{workspace}}에서 저장되지 않은 편집 내용이 있는 파일 {{count}}개를 닫았습니다",
           "reopen": "다시 열기",
@@ -24817,7 +24931,21 @@
         "claudeArtifactToolSearchTokens": "토큰",
         "claudeArtifactToolTitle": "Claude의 Artifact 도구",
         "continueInTerminalButtonTitle": "터미널에서 계속 버튼 표시",
-        "continueInTerminalButtonSearchCli": "CLI"
+        "continueInTerminalButtonSearchCli": "CLI",
+        "followUpBehaviorShortcutCopy": "턴이 끝날 때까지 메시지와 이미지를 대기시킵니다. {{shortcut}}은(는) 메시지 하나에 대해 이 동작을 반대로 적용합니다. 입력란이 비어 있으면 첫 대기 메시지를 즉시 보냅니다.",
+        "sendShortcutTitle": "메시지 전송 키",
+        "sendShortcutCopy": "{{shortcut}} 또는 {{shiftShortcut}}을(를) 선택하면 Enter로 줄을 바꿀 수 있습니다.",
+        "sendShortcutSearchNewLine": "줄바꿈",
+        "sendShortcutSearchShortcut": "키보드 단축키",
+        "escapeToStopTitle": "Esc로 중지",
+        "escapeToStopCopy": "메시지 상자에서 Esc를 몇 번 눌러야 에이전트를 중지할지 선택합니다. 중지 버튼은 항상 한 번만 클릭하면 됩니다.",
+        "escapeToStopOptionStop": "한 번 누르기",
+        "escapeToStopOptionConfirm": "두 번 누르기",
+        "escapeToStopOptionIgnore": "아무 동작 안 함",
+        "escapeToStopSearchEscape": "이스케이프",
+        "escapeToStopSearchStop": "중지",
+        "escapeToStopSearchTwice": "두 번 누르기",
+        "escapeToStopSearchNothing": "아무 동작 안 함"
       },
       "voice": {
         "dictationLanguage": {
@@ -25909,6 +26037,10 @@
       "web": {
         "pairFromTerminal": "이 서버에 휴대폰을 페어링하려면 터미널을 열고 `roan pair --mobile`을 실행하세요."
       }
+    },
+    "paneHeader": {
+      "split": "분할",
+      "buttons": "헤더 버튼"
     }
   },
   "dashboardPopout": {
@@ -26973,7 +27105,15 @@
   "editor": {
     "richMarkdown": {
       "tooLarge": "파일이 {{limit}} 리치 편집 한도보다 큽니다. 대신 소스 모드를 표시합니다.",
-      "openAnyway": "무시하고 열기"
+      "openAnyway": "무시하고 열기",
+      "tableCellCheckbox": {
+        "label": "체크박스 전환"
+      },
+      "toolbar": {
+        "insert": "삽입",
+        "codeBlock": "코드 블록",
+        "math": "수식"
+      }
     },
     "fileLoad": {
       "hostUnresolved": "호스트가 이 파일의 워크스페이스를 찾을 수 없습니다. 삭제되었거나 호스트가 아직 이에 대해 알지 못할 수도 있습니다. 다시 시도하거나 탭 표시줄에서 이 탭을 닫으세요.",
@@ -30491,7 +30631,11 @@
         "rerunPermissionDenied": "이 저장소에서 체크를 다시 실행할 권한이 없습니다. GitHub 토큰 범위를 확인하세요.",
         "rerunTargetNotFound": "다시 실행할 GitHub 리소스를 찾을 수 없습니다 — 만료되었거나 삭제되었을 수 있습니다.",
         "rerunRejected": "체크를 다시 실행하지 못했습니다 — {{detail}}",
-        "rerunFailed": "체크를 다시 실행하지 못했습니다: {{detail}}"
+        "rerunFailed": "체크를 다시 실행하지 못했습니다: {{detail}}",
+        "reviewBodyRequired": "이 리뷰를 제출하려면 댓글을 작성하세요.",
+        "reviewHeadChanged": "제출하기 전에 PR을 새로 고치고 최신 커밋을 리뷰하세요.",
+        "reviewOwnPullRequest": "GitHub에서는 본인의 PR을 승인하거나 변경을 요청할 수 없습니다.",
+        "reviewPendingElsewhere": "GitHub에서 이 PR에 진행 중인 리뷰가 있습니다. 먼저 GitHub에서 제출하거나 버리세요."
       },
       "gitlab": {
         "projectUnresolved": "이 저장소의 GitLab 프로젝트를 확인할 수 없습니다",
@@ -30885,6 +31029,7 @@
     "actionUnavailable": "이 워크스페이스에서는 더 이상 작업할 수 없습니다. Git 그래프를 다시 열고 재시도하세요.",
     "ownerChanged": "워크스페이스 호스트가 변경되었습니다. Git 그래프를 다시 열고 재시도하세요.",
     "showAllBranches": "모든 브랜치 표시",
+    "shallowBoundary": "이 커밋의 이전 기록이 아직 다운로드되지 않았습니다. 기록을 더 가져온 뒤 다시 시도하세요.",
     "actionDirty": "변경 사항을 커밋하거나 스태시한 후 다시 시도하세요.",
     "actionFailed": "Git이 커밋을 만들지 못했습니다. 작업 트리를 확인한 후 다시 시도하세요.",
     "operationInProgress": "진행 중인 {{operation}} 작업을 완료하거나 중단한 후 다시 시도하세요.",
@@ -35778,7 +35923,9 @@
     "cancelDownload": "다운로드 취소",
     "downloadAgain": "다시 다운로드",
     "downloadChanged": "파일이 변경되었거나 만료되었습니다. 다시 다운로드하세요.",
-    "downloadDiskFull": "디스크 공간을 확보한 후 다시 시도하세요.",
+    "downloadDiskFull": "디스크 공간이 부족하니 공간을 확보한 후 다시 시도하세요.",
+    "downloadMismatch": "파일 검증 결과가 일치하지 않으니 다시 다운로드하세요.",
+    "downloadAccountChanged": "계정이 변경되었으니 원래 계정으로 전환해 다운로드를 계속하세요.",
     "transferOffline": "네트워크 연결이 끊어졌습니다. 다시 연결되면 자동으로 이어집니다.",
     "transferBatch": "파일 {{count}}개 중 {{done}}개 다운로드 완료",
     "transferAll": "모두 다운로드",
@@ -35912,7 +36059,7 @@
     "runPackedCount": "압축한 파일 {{total}}개",
     "runMissingCount": "업로드하지 못한 파일 {{total}}개",
     "runReveal": "폴더에서 보기",
-    "runDownloadFailed": "다운로드에 실패했습니다. 다시 시도해 주세요.",
+    "runDownloadFailed": "다운로드에 실패했으니 다시 시도해 주세요.",
     "runDownloadBusy": "다운로드 중…",
     "runActive": "실행 중",
     "runStopped": "중지됨",
@@ -36789,5 +36936,8 @@
   "rightSidebar": {
     "loadingNamedPanel": "{{panel}} 불러오는 중…",
     "loadingPanel": "패널 불러오는 중…"
+  },
+  "threads": {
+    "workspaceName": "워크스페이스 이름"
   }
 }

@@ -81,7 +81,7 @@ export async function postHookEvent(
       'Content-Type': 'application/json',
       // Fake-time advances must not expire a pooled socket before the next hook.
       Connection: 'close',
-      'X-ROAN IDE-Agent-Hook-Token': env.ROAN_AGENT_HOOK_TOKEN
+      'X-ROAN-Agent-Hook-Token': env.ROAN_AGENT_HOOK_TOKEN
     },
     body: JSON.stringify(body)
   })

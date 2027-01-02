@@ -35,6 +35,7 @@ export const DIRECT_PER_WORKTREE_RECORD_KEYS = [
   'expandedDirs',
   'recentlyClosedEditorTabsByWorktree',
   'recentlyClosedTerminalTabsByWorktree',
+  'recentlyClosedChatTabsByWorktree',
   'recentlyClosedTabKindsByWorktree',
   'defaultTerminalTabsAppliedByWorktreeId'
 ] as const satisfies readonly (keyof AppState)[]

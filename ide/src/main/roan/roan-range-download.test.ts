@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
-import { downloadBytes, DownloadMismatch } from './roan-range-download'
+import { downloadBytes, DownloadMismatch, receiveFile } from './roan-range-download'
 
 const data = Buffer.alloc(1024 * 1024)
 for (let i = 0; i < data.length; i++) {
@@ -107,6 +107,47 @@ it('lets a slow stream run past the idle deadline while bytes keep arriving', as
     expect(await pending).toEqual(Uint8Array.of(1, 2))
     expect(signal?.aborted).toBe(false)
   } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('excludes slow disk writes from network idle time and re-arms for the next read', async () => {
+  vi.useFakeTimers()
+  const parent = new AbortController()
+  try {
+    let signal: AbortSignal | null | undefined
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      signal = init.signal
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(Uint8Array.of(1))
+            controller.enqueue(Uint8Array.of(2))
+            signal?.addEventListener('abort', () => controller.error(signal?.reason))
+          }
+        })
+      )
+    })
+    const written: number[] = []
+    const pending = receiveFile(
+      { url: source.url, size: 3, signal: parent.signal },
+      async (_, bytes) => {
+        await new Promise((resolve) => setTimeout(resolve, 32_000))
+        written.push(...bytes)
+      }
+    )
+    const settled = pending.catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(64_000)
+    const afterWrites = signal?.aborted
+    await vi.advanceTimersByTimeAsync(30_000)
+    const afterIdle = signal?.aborted
+    parent.abort()
+    await settled
+    expect(afterWrites).toBe(false)
+    expect(written).toEqual([1, 2])
+    expect(afterIdle).toBe(true)
+  } finally {
+    parent.abort()
     vi.useRealTimers()
   }
 })

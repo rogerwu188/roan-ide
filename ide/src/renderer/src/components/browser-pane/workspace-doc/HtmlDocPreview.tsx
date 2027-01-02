@@ -1,3 +1,4 @@
+import { useDocPreviewOwner } from './use-doc-preview-owner'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -14,11 +15,11 @@ import { BrowserGuestAnnotateOverlays } from '@/components/browser-pane/annotate
 import { attachDocPreviewWebview } from './doc-preview-webview-attach'
 import { setBrowserGuestVisible } from '../host-guest/browser-guest-activity'
 import {
-  buildDocPreviewGrantRequest,
+  buildDocPreviewGrantRequestFromOwner,
+  releaseStaleDocPreviewGrant,
   ensureDocPreviewGrant,
   type DocPreviewGrantHandle
 } from '@/lib/browser/documents/doc-preview-grants'
-import { selectWorktreeHostDisplayLabel } from '@/runtime/hosts/display/execution-host-display-label'
 import { translate } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 import { useAppStore } from '@/store/index'
@@ -27,7 +28,6 @@ import {
   DocPreviewDirectoryAccessBanner,
   useDocPreviewDirectoryAccess
 } from './doc-preview-directory-access'
-import { buildDocPreviewDocumentIdentity } from './doc-preview-document-identity'
 import { docPreviewFailureDetail, docPreviewNotices } from './doc-preview-failure-messages'
 import { DocPreviewToolbar } from './doc-preview-toolbar'
 import { buildDocPreviewShareControl } from './doc-preview-artifact-share'
@@ -119,12 +119,7 @@ export function HtmlDocPreview({
     [convertedFrom, convertedTo, history, previewId]
   )
 
-  const worktreeRoot = useAppStore((store) => store.getKnownWorktreeById(worktreeId)?.path ?? null)
-  const hostLabel = useAppStore((store) => selectWorktreeHostDisplayLabel(store, worktreeId))
-  const identity = useMemo(
-    () => buildDocPreviewDocumentIdentity({ filePath, worktreeRoot, hostLabel }),
-    [filePath, hostLabel, worktreeRoot]
-  )
+  const { worktreeRoot, identity } = useDocPreviewOwner(worktreeId, filePath)
   const isUnavailable = state === 'unavailable' || failureReason !== null
   const guestTools = useDocPreviewGuestTools({
     documentGeneration,
@@ -180,8 +175,14 @@ export function HtmlDocPreview({
     setDownloadBlocked(false)
     setGrant(null)
     resetHistory()
-    const request = buildDocPreviewGrantRequest(useAppStore.getState(), worktreeId, filePath)
+    const request = buildDocPreviewGrantRequestFromOwner(
+      worktreeId,
+      filePath,
+      worktreeRoot,
+      runtimeEnvironmentId
+    )
     if (!request) {
+      releaseStaleDocPreviewGrant(previewId, null)
       setState('unavailable')
       return () => {
         disposed = true
@@ -283,6 +284,8 @@ export function HtmlDocPreview({
     resetBrowserOverlayViewport,
     resetHistory,
     syncHistory,
+    worktreeRoot,
+    runtimeEnvironmentId,
     worktreeId
   ])
 

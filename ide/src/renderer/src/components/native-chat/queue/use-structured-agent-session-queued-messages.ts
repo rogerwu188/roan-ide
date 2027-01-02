@@ -1,9 +1,8 @@
-import { runWithFinally } from '@/lib/run-with-finally'
+import { useQueuePendingActions } from './use-queue-pending-actions'
 import { useStructuredAgentSessionQueuedReorder } from './use-structured-agent-session-queued-reorder'
 // Host owns durable queued drafts; this pane routes card/header actions and holds only open-edit typing.
 
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { useNativeChatViewGuard } from '../pane/ownership/native-chat-view-memory'
 import { toast } from 'sonner'
 import type { AgentJournalSubmission } from '../../../../../shared/agent-session/journal/agent-session-journal-types'
 import { mapSettledWithConcurrency } from '../../../../../shared/concurrency/map-with-concurrency'
@@ -37,7 +36,12 @@ import { createQueueBatchCardSource } from '../../../../../shared/agent-session/
 import { useStructuredAgentSessionQueueBatch } from './use-structured-agent-session-queue-actions'
 
 type QueueController = ReturnType<typeof useStructuredAgentSessionQueuedMessages>
-type OptionalQueueControls = 'reorder' | 'steerInterrupts' | 'mailSteerInterrupts' | 'sendAll'
+type OptionalQueueControls =
+  | 'editNewest'
+  | 'reorder'
+  | 'steerInterrupts'
+  | 'mailSteerInterrupts'
+  | 'sendAll'
 export type StructuredAgentSessionQueuedMessagesController = Omit<
   QueueController,
   OptionalQueueControls | 'pause'
@@ -50,8 +54,6 @@ const NO_SENDS: readonly StructuredAgentSessionPendingSend[] = []
 const CLEAR_DELETE_CONCURRENCY = 8
 /** Held by Resume and Clear all, so each refuses the other; message ids never contain NUL. */
 const QUEUE_KEY = '\u0000queue'
-
-const NONE_IN_FLIGHT: ReadonlyMap<string, QueuedMessagesPendingAction> = new Map()
 
 export function useStructuredAgentSessionQueuedMessages(args: {
   /** Host advertises `agent-session.queued-messages.v2` and the transport has a fence. */
@@ -141,31 +143,7 @@ export function useStructuredAgentSessionQueuedMessages(args: {
 
   // Kept with the chat tab: a view released mid-request returns still excluding what that request holds.
   // Read synchronously, so same-frame double clicks and chords are refused before disabled state renders.
-  const [inFlight, setInFlight, readInFlight] = useNativeChatViewGuard(
-    'queue-in-flight',
-    NONE_IN_FLIGHT
-  )
-  const run = useCallback(
-    async <T>(
-      keys: readonly string[],
-      pending: QueuedMessagesPendingAction,
-      action: () => Promise<T>
-    ): Promise<T | false> => {
-      const held = readInFlight()
-      if (keys.some((key) => held.has(key))) {
-        return false
-      }
-      setInFlight((current) => new Map([...current, ...keys.map((key) => [key, pending] as const)]))
-      return await runWithFinally(action, () => {
-        const completed = new Set(keys)
-        setInFlight((current) => {
-          const next = new Map([...current].filter(([key]) => !completed.has(key)))
-          return next.size === 0 ? NONE_IN_FLIGHT : next
-        })
-      })
-    },
-    [readInFlight, setInFlight]
-  )
+  const { inFlight, readInFlight, run } = useQueuePendingActions()
 
   const cardAction = useCallback(
     (messageId: string, isCurrent: () => boolean) => ({
@@ -211,6 +189,32 @@ export function useStructuredAgentSessionQueuedMessages(args: {
   // The same checks as the press, read from rendered state, so the composer never offers a dead steer.
   const headSteers =
     head !== null && editingMessageId !== head.messageId && !inFlight.has(head.messageId)
+
+  const { begin: edit, capable: editCapable, editor } = editing
+  const editAcquiring = editor?.acquiring
+  /** Up in an empty composer edits the person's newest editable card; false leaves the key to prompt history. */
+  const editNewest = useCallback((): boolean => {
+    if (editAcquiring !== undefined) {
+      // A repeated Up lands here until the editor can take focus.
+      return editAcquiring
+    }
+    const newest = editCapable
+      ? reordered.cards.findLast((card) => !card.notEditable && !card.from)
+      : undefined
+    if (!newest) {
+      return false
+    }
+    // One still settling takes the key without opening an older message in its place.
+    const busy = readInFlight()
+    if (
+      newest.hold !== 'sending' &&
+      !busy.has(newest.messageId) &&
+      busy.get(QUEUE_KEY) !== 'sendAll'
+    ) {
+      void edit(newest.messageId)
+    }
+    return true
+  }, [edit, editAcquiring, editCapable, readInFlight, reordered.cards])
 
   const resume = useCallback(
     (): Promise<boolean> =>
@@ -307,7 +311,8 @@ export function useStructuredAgentSessionQueuedMessages(args: {
     pending,
     steer,
     remove,
-    edit: editing.begin,
+    editNewest,
+    edit,
     editCapable: editing.capable,
     editor: editing.editor,
     steerHead: headSteers ? steerHead : undefined,

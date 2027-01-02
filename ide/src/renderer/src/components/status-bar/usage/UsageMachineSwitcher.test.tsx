@@ -73,10 +73,18 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
 })
 
-it('hides the switcher when local-only and places Refresh beside Usage options on the right', () => {
+it('shows load and memory for a single local machine and keeps Refresh beside Usage options', async () => {
   seedStore([])
+  const host = {
+    loadAverage1m: 1.25,
+    cpuCoreCount: 8,
+    usedMemory: 6 * 1024 ** 3,
+    totalMemory: 16 * 1024 ** 3
+  }
+  vi.stubGlobal('api', { memory: { getSnapshot: async () => ({ host }) } })
   renderPanel({
     pickedHostId: null,
     followHostId: LOCAL_EXECUTION_HOST_ID,
@@ -86,15 +94,19 @@ it('hides the switcher when local-only and places Refresh beside Usage options o
     hasOtherMachines: false
   })
 
-  expect(document.querySelector('[data-usage-machine-trigger]')).toBeNull()
-  expect(screen.getByText(/all agents/i)).toBeTruthy()
-
   const refreshBtn = screen.getByLabelText('Refresh rate limits')
   const optionsBtn = screen.getByLabelText('Usage options')
   expect(refreshBtn.parentElement).toBe(optionsBtn.parentElement)
   expect(
     refreshBtn.compareDocumentPosition(optionsBtn) & Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy()
+
+  fireEvent.click(screen.getByLabelText('Machine: MacBook Pro'))
+  await waitFor(() => {
+    const local = document.querySelector('[data-machine-option="local"]')
+    expect(local?.textContent).toContain('1.25 / 8')
+    expect(local?.textContent).toContain('6.0 GB / 16.0 GB')
+  })
 })
 
 it('renders real machine names with Local/Active badges, no generic rows, and switches pick vs follow', () => {

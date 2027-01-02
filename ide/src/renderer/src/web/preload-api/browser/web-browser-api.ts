@@ -157,6 +157,8 @@ export function createBrowserApi(): NonNullable<Partial<PreloadApi>['browser']> 
               )
             }
       ),
+    onImportProgress: () => noopUnsubscribe,
+    cancelDataImport: () => Promise.resolve(),
     sessionImportDataFromBrowser: () =>
       Promise.resolve({
         ok: false as const,

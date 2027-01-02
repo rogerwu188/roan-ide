@@ -20,7 +20,7 @@ export function useResourceShownMachine(open: boolean, resourceViewActive: boole
   const shownHost = parseExecutionHostId(usageMachine.shownHostId)
   // SSH workspaces run through this computer's relay, so they show this computer.
   const serverEnvironmentId = shownHost?.kind === 'runtime' ? shownHost.environmentId : null
-  const localLabel = useLocalMachineLabel(open && usageMachine.hasOtherMachines)
+  const localLabel = useLocalMachineLabel(open)
   const machine = useMemo<UsageMachineView>(
     () =>
       serverEnvironmentId || usageMachine.shownHostId === LOCAL_EXECUTION_HOST_ID

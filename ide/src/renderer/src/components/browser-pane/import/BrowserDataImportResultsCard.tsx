@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button'
 import { AlertCircle, CheckCircle2, Cookie, History, KeyRound, Puzzle, XCircle } from 'lucide-react'
 import type {
   BrowserDataImportCategoryResults,
@@ -10,6 +11,7 @@ import { BROWSER_IMPORT_CATEGORY_ORDER } from './browser-data-import-model'
 type BrowserDataImportResultsCardProps = {
   results: BrowserDataImportCategoryResults
   historyMergedCount: number | null
+  onRetry?: (category: BrowserImportCategory) => void
 }
 
 function StatusIcon({
@@ -81,13 +83,22 @@ export function browserImportCategoryLabel(
 
 export function BrowserDataImportResultsCard({
   results,
-  historyMergedCount
+  historyMergedCount,
+  onRetry
 }: BrowserDataImportResultsCardProps): React.JSX.Element {
   const t = useTranslate()
 
   const labelFor = (category: BrowserImportCategory): string =>
     browserImportCategoryLabel(category, t)
 
+  const statusFor = (category: BrowserImportCategory, status: BrowserImportCategoryStatus) =>
+    status === 'error' && onRetry ? (
+      <Button type="button" size="xs" variant="outline" onClick={() => onRetry(category)}>
+        {t('browser.import.retry', 'Retry')}
+      </Button>
+    ) : (
+      <StatusIcon status={status} t={t} />
+    )
   const rows = BROWSER_IMPORT_CATEGORY_ORDER.filter((category) => results[category] !== undefined)
 
   return (
@@ -109,7 +120,7 @@ export function BrowserDataImportResultsCard({
                   <BrowserDataImportCategoryIcon category={category} />
                   <span>{labelFor(category)}</span>
                 </div>
-                <StatusIcon status={r.status} t={t} />
+                {statusFor(category, r.status)}
               </div>
               {r.error ? <p className="text-xs text-destructive wrap-anywhere">{r.error}</p> : null}
               {r.warning ? <p className="text-xs text-status-warning-text">{r.warning}</p> : null}
@@ -136,7 +147,7 @@ export function BrowserDataImportResultsCard({
                   <BrowserDataImportCategoryIcon category={category} />
                   <span>{labelFor(category)}</span>
                 </div>
-                <StatusIcon status={r.status} t={t} />
+                {statusFor(category, r.status)}
               </div>
               {r.error ? <p className="text-xs text-destructive wrap-anywhere">{r.error}</p> : null}
               {r.warning ? <p className="text-xs text-status-warning-text">{r.warning}</p> : null}
@@ -157,7 +168,7 @@ export function BrowserDataImportResultsCard({
                   <BrowserDataImportCategoryIcon category={category} />
                   <span>{labelFor(category)}</span>
                 </div>
-                <StatusIcon status={r.status} t={t} />
+                {statusFor(category, r.status)}
               </div>
               {r.error ? <p className="text-xs text-destructive wrap-anywhere">{r.error}</p> : null}
               {!r.error ? (
@@ -182,7 +193,7 @@ export function BrowserDataImportResultsCard({
                   <BrowserDataImportCategoryIcon category={category} />
                   <span>{labelFor(category)}</span>
                 </div>
-                <StatusIcon status={r.status} t={t} />
+                {statusFor(category, r.status)}
               </div>
               {r.error ? <p className="text-xs text-destructive wrap-anywhere">{r.error}</p> : null}
               {addedCount > 0 || r.alreadyInstalledCount > 0 ? (

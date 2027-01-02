@@ -2,8 +2,6 @@ import './assets/renderer.css'
 import { StrictMode, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Toaster } from '@/components/ui/sonner'
-import { TooltipProvider } from '@/components/ui/tooltip'
-import { ConfirmationDialogProvider } from './components/dismiss/confirmation/confirmation-dialog'
 import DeleteWorktreeDialog from './components/sidebar/workspace-actions/deletion/DeleteWorktreeDialog'
 import PreservedBranchBatchReviewModal from './components/sidebar/workspace-actions/deletion/PreservedBranchBatchReviewModal'
 import WorkspaceSpacePage from './components/workspace-space/WorkspaceSpacePage'
@@ -16,6 +14,7 @@ import { RecoverableRenderErrorBoundary } from './components/error-boundaries/Re
 import { applyDocumentTheme } from './app-shell/appearance/document-theme'
 import { useAppThemePaint } from './app-shell/appearance/use-app-theme-paint'
 import { buildAppFontFamily } from './app-shell/appearance/app-font-family'
+import { WindowProviders } from './app-shell/WindowProviders'
 import { getOrCreateRendererRoot } from './app-shell/startup/react-renderer-root'
 import { I18nProvider } from './i18n/I18nProvider'
 import { useAppStore } from './store/index'
@@ -90,16 +89,14 @@ function SpaceWindowRoot(): React.JSX.Element {
         'Close and reopen Space to try again.'
       )}
     >
-      <TooltipProvider>
-        <ConfirmationDialogProvider>
-          <div className="app-layout">
-            <WorkspaceSpacePage />
-          </div>
-          {activeModal === 'delete-worktree' ? <DeleteWorktreeDialog /> : null}
-          {activeModal === 'preserved-branch-review' ? <PreservedBranchBatchReviewModal /> : null}
-        </ConfirmationDialogProvider>
+      <WindowProviders>
+        <div className="app-layout">
+          <WorkspaceSpacePage />
+        </div>
+        {activeModal === 'delete-worktree' ? <DeleteWorktreeDialog /> : null}
+        {activeModal === 'preserved-branch-review' ? <PreservedBranchBatchReviewModal /> : null}
         <Toaster closeButton toastOptions={{ className: 'font-sans text-sm' }} />
-      </TooltipProvider>
+      </WindowProviders>
     </RecoverableRenderErrorBoundary>
   )
 }

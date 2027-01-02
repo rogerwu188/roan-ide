@@ -1,3 +1,4 @@
+import { enableBrowserPinchZoom } from '../viewport/browser-pinch-zoom'
 import '../../../../../../shared/roan-profiles/constants'
 import { ROAN_BROWSER_BLANK_URL } from '../../../../../../shared/browser/browser-blank-page'
 import { ROAN_BROWSER_PAGE_GUEST_WEB_PREFERENCES_ATTRIBUTE } from '../../../../../../shared/browser/guest-lifecycle/browser-guest-web-preferences'
@@ -75,6 +76,7 @@ export function ensureBrowserPageWebview({
   guest.addEventListener('ipc-message', (event) => {
     handleGuestWindowCloseMessage(browserTabId, guest, event)
   })
+  enableBrowserPinchZoom(webview)
   registerPersistentWebview(browserTabId, webview)
   activeContainer.appendChild(webview)
   created = true

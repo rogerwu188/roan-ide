@@ -4,6 +4,7 @@ import { app } from 'electron'
 import os from 'node:os'
 import { join } from 'node:path'
 import { maybeRedirectCliLaunch } from './cli-launch/cli-launch-redirect'
+import { exitIfMacUpdateRestartInProgress } from '../updater/mac-install/update-reopen-guard'
 import { runProfileStateRecoveryPreflight } from './profile-startup/profile-state-recovery-preflight'
 import { argvRequestsServeMode, normalizeServeModeArgv } from './serve-launch/serve-mode-argv'
 import {
@@ -115,7 +116,7 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): b
   const isDev = !app.isPackaged
   // Resolve Windows appData before recovery/instance-lock steps can read userData.
   ensureWindowsAppDataPath(app)
-  if (runProfileStateRecoveryPreflight()) {
+  if (exitIfMacUpdateRestartInProgress() || runProfileStateRecoveryPreflight()) {
     return false
   }
   // Redirect lost node-mode CLI launches before locking or argv rewriting; direct Linux serve exec preserves PID and only falls back on failure.

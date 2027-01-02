@@ -77,6 +77,9 @@ export function createWebRuntimeFilePreviewGrant(): (args: RemoteFilePreviewAddr
       },
       { maxBytes: WEB_MEDIA_PREVIEW_MAX_BYTES }
     )
+    if (paged.kind === 'too_large') {
+      throw new Error(`Remote file is too large to open in the editor (${paged.size} bytes)`)
+    }
     if (paged.kind !== 'ok' || paged.bytes.byteLength === 0) {
       return null
     }

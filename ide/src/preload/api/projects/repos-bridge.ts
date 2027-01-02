@@ -18,6 +18,8 @@ export const reposApi = {
 
   create: (args) => ipcRenderer.invoke('repos:create', args),
 
+  enclosingGitRepo: (parent: string): Promise<string | null> =>
+    ipcRenderer.invoke('repos:enclosingGitRepo', parent),
   isGitAvailable: (): Promise<boolean> => ipcRenderer.invoke('repos:isGitAvailable'),
 
   getDefaultCreateProjectParent: (): Promise<string> =>

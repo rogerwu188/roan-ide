@@ -197,20 +197,23 @@ export function updateDefaultBrowserProfileForHost(
   next: (current: string | null) => string | null
 ): Promise<void> {
   // Why: each write replaces the whole map, so it reads the map only after the previous write lands.
-  defaultProfileWrites = defaultProfileWrites.then(() => {
-    const state = getState()
-    const { [hostId]: current = null, ...otherHosts } =
-      state.settings?.browserDefaultProfileIdByHostId ?? {}
-    const profileId = next(current)
-    if (profileId === current) {
-      return
-    }
-    return state.updateSettings({
-      browserDefaultProfileIdByHostId: profileId
-        ? { ...otherHosts, [hostId]: profileId }
-        : otherHosts
+  hostId = getBrowserProfileHostId(hostId)
+  defaultProfileWrites = defaultProfileWrites
+    .catch(() => {})
+    .then(() => {
+      const state = getState()
+      const { [hostId]: current = null, ...otherHosts } =
+        state.settings?.browserDefaultProfileIdByHostId ?? {}
+      const profileId = next(current)
+      if (profileId === current) {
+        return
+      }
+      return state.updateSettings({
+        browserDefaultProfileIdByHostId: profileId
+          ? { ...otherHosts, [hostId]: profileId }
+          : otherHosts
+      })
     })
-  })
   return defaultProfileWrites
 }
 

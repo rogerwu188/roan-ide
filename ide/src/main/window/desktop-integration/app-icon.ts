@@ -3,6 +3,7 @@ import {
   type ChildProcess,
   type ExecFileOptions
 } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { app, BrowserWindow, nativeImage } from 'electron'
 import classicIcon from '../../../../resources/icon.png?asset'
@@ -66,8 +67,7 @@ const MAC_DOCK_ICON_CLEAR_SCRIPT = [
   'use framework "AppKit"',
   'use scripting additions',
   'set appPath to system attribute "ROAN_APP_BUNDLE_PATH"',
-  "set ok to current application's NSWorkspace's sharedWorkspace()'s setIcon:(missing value) forFile:appPath options:0",
-  'if ok is false then error "ROAN IDE app icon could not be cleared"'
+  "current application's NSWorkspace's sharedWorkspace()'s setIcon:(missing value) forFile:appPath options:0"
 ]
 
 const MAC_DOCK_ICON_COMMAND_TIMEOUT_MS = 10_000
@@ -141,9 +141,9 @@ type BoundedMacDockIconCommandOptions = {
   args: string[]
   execFile: ExecFile
   file: string
-  onError: (error: Error) => void
+  onError?: (error: Error) => void
   options?: ExecFileOptions
-  timeoutWarning: string
+  timeoutWarning?: string
 }
 
 function toError(value: unknown): Error {
@@ -184,7 +184,7 @@ function runBoundedMacDockIconCommand({
         clearTimeout(forceFallback)
       }
       if (error) {
-        onError(error)
+        onError?.(error)
       }
       resolve(!error)
     }
@@ -197,7 +197,9 @@ function runBoundedMacDockIconCommand({
       if (forceFallback) {
         clearTimeout(forceFallback)
       }
-      console.warn(timeoutWarning)
+      if (timeoutWarning) {
+        console.warn(timeoutWarning)
+      }
       resolve(false)
     }
 
@@ -247,44 +249,27 @@ function enqueueMacDockIconPersistence(work: () => Promise<void>): void {
 }
 
 function clearMacCustomIconMetadata(execFile: ExecFile, appBundlePath: string): Promise<boolean> {
-  const clearAppKitIcon = (): Promise<boolean> => {
-    return runBoundedMacDockIconCommand({
-      args: MAC_DOCK_ICON_CLEAR_SCRIPT.flatMap((line) => ['-e', line]),
-      execFile,
-      file: '/usr/bin/osascript',
-      onError: (error) => {
-        console.warn('[app-icon] failed to clear macOS dock icon:', error)
-      },
-      options: {
-        env: {
-          ...process.env,
-          ROAN_APP_BUNDLE_PATH: appBundlePath
-        }
-      },
-      timeoutWarning: '[app-icon] timed out clearing macOS dock icon'
-    })
+  // Finder stores a bundle's custom icon in a file ending with a carriage return.
+  if (!existsSync(resolve(appBundlePath, 'Icon\r'))) {
+    return Promise.resolve(true)
   }
-
-  const clearAttribute = (attribute: string): Promise<boolean> => {
-    return runBoundedMacDockIconCommand({
-      args: ['-d', attribute, appBundlePath],
-      execFile,
-      file: '/usr/bin/xattr',
-      onError: (error) => {
-        if (!error.message.includes('No such xattr')) {
-          console.warn(`[app-icon] failed to clear macOS dock icon metadata ${attribute}:`, error)
-        }
-      },
-      timeoutWarning: `[app-icon] timed out clearing macOS dock icon metadata ${attribute}`
-    })
-  }
-
-  return clearAppKitIcon().then((cleared) =>
-    Promise.all([
-      clearAttribute('com.apple.FinderInfo'),
-      clearAttribute('com.apple.ResourceFork')
-    ]).then(() => cleared)
-  )
+  return runBoundedMacDockIconCommand({
+    args: MAC_DOCK_ICON_CLEAR_SCRIPT.flatMap((line) => ['-e', line]),
+    execFile,
+    file: '/usr/bin/osascript',
+    options: { env: { ...process.env, ROAN_APP_BUNDLE_PATH: appBundlePath } }
+  }).then(async (cleared) => {
+    await Promise.all(
+      ['com.apple.FinderInfo', 'com.apple.ResourceFork'].map((attribute) =>
+        runBoundedMacDockIconCommand({
+          args: ['-d', attribute, appBundlePath],
+          execFile,
+          file: '/usr/bin/xattr'
+        })
+      )
+    )
+    return cleared
+  })
 }
 
 export function persistMacDockIcon(value: unknown, options: PersistMacDockIconOptions = {}): void {

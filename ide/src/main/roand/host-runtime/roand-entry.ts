@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { enableOsTrustForRoanRequests } from '../../network/node-system-ca'
 import { startBackendCore } from '../../backend/core-runtime'
 import { resolveUserDataPath } from './roand-app-paths'
 import { prepareRoandCliLauncher } from '../serve-startup/roand-cli-launcher'
@@ -11,6 +12,7 @@ import { trackManagedProviderRelayOwnership } from '../../provider-relay/provide
 
 /** Resolve after transport readiness publishes the desktop-compatible serve payload. */
 export async function startRoand(options: RoandOptions = {}): Promise<RoandHandle> {
+  await enableOsTrustForRoanRequests()
   installRoandHostAdapters()
   trackManagedProviderRelayOwnership()
   // Worker-row writers read the boot id synchronously; prime it before any worker starts.

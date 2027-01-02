@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setSecretStore, type SecretSealing } from '../../../shared/secure-storage/secret-store'
-import type { RoanCloudAuthConfig } from '../cloud-auth/profile-cloud-auth-config'
+import * as authConfig from '../cloud-auth/profile-cloud-auth-config'
+import { cloudAuthConfig as config } from '../cloud-auth/profile-cloud-auth-config.test-fixture'
 import type { RoanCloudSessionExchangeResponse } from './profile-cloud-session-exchange'
 import type { ActiveRoanProfileState } from '../profile-index-store'
 import { refreshRoanCloudCapabilities } from '../cloud-auth/profile-cloud-client'
@@ -70,9 +71,6 @@ import {
   getCurrentRoanProfileAuthStatus,
   signOutCurrentRoanProfile
 } from '../cloud-auth/profile-cloud-service'
-
-// oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: revoke is mocked; nothing reads an endpoint.
-const config = {} as RoanCloudAuthConfig
 
 function exchangeFor(userId: string, refreshToken: string): RoanCloudSessionExchangeResponse {
   return {
@@ -146,6 +144,7 @@ describe('commitExchangedCloudSession', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     rmSync(userDataPath, { recursive: true, force: true })
@@ -500,8 +499,7 @@ describe('commitExchangedCloudSession', () => {
   })
 
   it('persists one unexpectedSignoutEventId per revocation, clears it on sign-in, and skips it on explicit sign-out', async () => {
-    vi.stubEnv('ROAN_CLOUD_API_URL', 'https://auth.example.test')
-    vi.stubEnv('ROAN_CLOUD_CLIENT_ID', 'client-sample')
+    vi.spyOn(authConfig, 'getRoanCloudAuthConfig').mockReturnValue({ configured: true, config })
 
     const expiredExchange = { ...exchangeFor('user-a', 'a-expired'), expiresAt: 1 }
     signInAs(expiredExchange)
@@ -521,7 +519,7 @@ describe('commitExchangedCloudSession', () => {
     })
     try {
       const refreshResult = await readFreshRoanCloudSession(
-        { ...config, refreshEndpoint: 'https://auth.example.test/refresh' },
+        config,
         ensureActiveRoanProfile(userDataPath),
         userDataPath
       )

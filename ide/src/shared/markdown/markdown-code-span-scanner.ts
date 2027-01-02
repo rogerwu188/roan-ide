@@ -69,7 +69,7 @@ function findTableDelimiterAhead(
   return TABLE_DELIMITER_ROW.test(quote.rest) ? quote : null
 }
 
-function isEscapedAt(content: string, index: number, lineStart: number): boolean {
+export function isEscapedAt(content: string, index: number, lineStart = 0): boolean {
   let cursor = index
   while (cursor > lineStart && content[cursor - 1] === '\\') {
     cursor -= 1

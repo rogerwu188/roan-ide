@@ -11,6 +11,14 @@ import { getMainHttpClient } from '../../network/http-client'
 import { isSecureOAuthEndpoint, secureOAuthFetch, type OAuthFetch } from './secure-oauth-fetch'
 import type { AddressLookup } from './oauth-endpoint-address'
 
+export function usesClientMetadataDocument(metadata: AuthorizationServerMetadata): boolean {
+  return (
+    !metadata.registration_endpoint &&
+    metadata.client_id_metadata_document_supported === true &&
+    metadata.token_endpoint_auth_methods_supported?.includes('none') === true
+  )
+}
+
 /** Where an app signs ROAN IDE in, as discovery found it. */
 export type BotToolAuthServer = {
   issuer: string
@@ -230,7 +238,10 @@ export async function discoverBotToolAuth(
     if (server === 'none') {
       return open ? { kind: 'none' } : { kind: 'unsupported' }
     }
-    if (server === 'unsupported' || !server.metadata.registration_endpoint) {
+    if (
+      server === 'unsupported' ||
+      (!server.metadata.registration_endpoint && !usesClientMetadataDocument(server.metadata))
+    ) {
       return { kind: 'unsupported' }
     }
     return { kind: 'oauth', ...server }

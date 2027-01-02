@@ -8,6 +8,7 @@ Uses the official `mcp` package (2.x: MCPServer, formerly FastMCP).
 import asyncio
 import contextvars
 import json
+import logging
 import secrets
 import threading
 from collections import OrderedDict
@@ -1027,6 +1028,7 @@ class DeferredEndpoint:
         self._lock = threading.Lock()
         self._pair = None
         self._manager = None
+        self._stop = None
 
     def load(self):
         with self._lock:
@@ -1040,11 +1042,19 @@ class DeferredEndpoint:
         try:
             yield
         finally:
+            self._stop.set()
             if self._manager is not None:
-                self._stop.set()
                 await asyncio.gather(self._manager, return_exceptions=True)
                 self._manager = None
                 self._pair = None  # MCP session managers can only run once.
+            self._stop = None
+
+    def warmup(self):
+        """Called after bind. An early client and the background load share one manager."""
+        if self._stop is None or self._stop.is_set() or self._manager is not None:
+            return
+        self._ready = asyncio.get_running_loop().create_future()
+        self._manager = asyncio.create_task(self._serve(self._ready))
 
     async def _serve(self, ready):
         try:
@@ -1054,15 +1064,18 @@ class DeferredEndpoint:
                 await self._stop.wait()
         except Exception as exc:
             if not ready.done():
+                # A failed warm-up must not poison subsequent requests. There may be
+                # no client yet to observe the exception on this particular future.
+                self._manager = self._pair = None
                 ready.set_exception(exc)
+                ready.exception()
+                logging.getLogger(__name__).warning("MCP initialization failed: %s", type(exc).__name__)
             else:
                 raise
 
     async def __call__(self, scope, receive, send):
         # No await between checking and publishing the shared future. A disconnected
         # first client must not cancel initialization for the next connection.
-        if self._manager is None:
-            self._ready = asyncio.get_running_loop().create_future()
-            self._manager = asyncio.create_task(self._serve(self._ready))
+        self.warmup()
         endpoint = await asyncio.shield(self._ready)
         await endpoint(scope, receive, send)

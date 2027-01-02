@@ -12,6 +12,11 @@ export async function main(
   cwd = resolveInvocationCwd(),
   configureExecutable?: (commandPath: readonly string[]) => void
 ): Promise<void> {
+  if (argv[0] === 'acp' || argv[0] === 'muse') {
+    const { terminalChat } = await import('./terminal-chat/terminal-chat.js')
+    await terminalChat(argv.slice(1), cwd, argv[0])
+    return
+  }
   if (argv[0] === 'mcp' && argv[1] === 'stdio-bridge') {
     const { runMcpStdioBridge } = await import('./mcp/mcp-stdio-bridge.js')
     await runMcpStdioBridge(argv.slice(2), cwd)
@@ -24,8 +29,15 @@ export async function main(
 if (require.main === module) {
   const argv = process.argv.slice(2)
   const cwd = resolveInvocationCwd()
-  if (argv[0] === 'mcp' && argv[1] === 'stdio-bridge') {
-    void main(argv, cwd)
+  if (
+    argv[0] === 'acp' ||
+    argv[0] === 'muse' ||
+    (argv[0] === 'mcp' && argv[1] === 'stdio-bridge')
+  ) {
+    void main(argv, cwd).catch((error: unknown) => {
+      console.error(error instanceof Error ? error.message : String(error))
+      process.exitCode = 1
+    })
   } else {
     void import('./cli-main.js').then(({ runCliExecutable }) => runCliExecutable(argv, cwd))
   }

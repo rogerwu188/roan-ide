@@ -73,6 +73,10 @@ export async function rerunPullRequestChecks(args: {
     }
     if (!result.ok) {
       toast.error(codeHostErrorText(result))
+      // Some checks may already have restarted before the provider rejected a later run.
+      if (!('errorCode' in result) || !result.errorCode) {
+        await args.handleRefresh(rerunContextOwner)
+      }
       return
     }
     toast.success(

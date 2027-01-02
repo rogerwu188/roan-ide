@@ -13,6 +13,7 @@ import {
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { isRemovedRuntimeHostId } from '../../../host-catalog/removed-runtime-host-rows'
 import {
+  getBrowserProfileHostId,
   getBrowserProfilesForHost,
   getBrowserSettingsHostId,
   getBrowserSettingsRuntimeEnvironmentId,
@@ -34,7 +35,7 @@ export function createBrowserProfileListActions(
     hostId: ExecutionHostId,
     isKept: (profileId: string) => boolean
   ): Promise<void> => {
-    const saved = get().settings?.browserDefaultProfileIdByHostId?.[hostId]
+    const saved = get().settings?.browserDefaultProfileIdByHostId?.[getBrowserProfileHostId(hostId)]
     if (saved && !isKept(saved)) {
       await updateDefaultBrowserProfileForHost(get, hostId, (current) =>
         current === saved ? null : current

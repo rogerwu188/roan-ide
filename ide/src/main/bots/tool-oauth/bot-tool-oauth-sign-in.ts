@@ -1,3 +1,4 @@
+import { withProviderOfflineAccess } from './bot-tool-oauth-offline'
 // A sign-in to a bot's app in the user's browser: registration, PKCE and the code exchange, owned by
 // the caller that started it, spent once, and expiring.
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -14,7 +15,12 @@ import {
   type BotToolOAuthEntry,
   type BotToolOAuthRecord
 } from '../bot-tool-credentials'
-import { discoverBotToolAuth, type BotToolAuthServer } from './bot-tool-oauth-discovery'
+import { siteClientDocument } from './bot-tool-oauth-document'
+import {
+  usesClientMetadataDocument,
+  discoverBotToolAuth,
+  type BotToolAuthServer
+} from './bot-tool-oauth-discovery'
 import { isSecureOAuthEndpoint, type OAuthFetch } from './secure-oauth-fetch'
 import {
   ATTEMPT_TTL_MS,
@@ -31,6 +37,7 @@ import {
 import { revokeTokens } from './bot-tool-oauth-revoke'
 import {
   authorizableScope,
+  declaresNoScope,
   registrationCovers,
   scopeTokens,
   withRegisteredScope
@@ -74,7 +81,6 @@ function clientMetadata(redirectUri: string, metadata: AuthorizationServerMetada
   return {
     client_name: 'ROAN IDE',
     redirect_uris: [redirectUri],
-    grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
     ...(method ? { token_endpoint_auth_method: method } : {})
   } satisfies OAuthClientMetadata
@@ -90,51 +96,46 @@ function requestedScope(server: BotToolAuthServer): string | undefined {
 }
 
 /**
- * Registers ROAN IDE for `scope`. A server that answers a scoped registration with an OAuth error
- * (e.g. `invalid_client_metadata`) is registered without one, as before scopes were sent.
+ * Registers ROAN IDE for `scope`. After an OAuth error (e.g. `invalid_client_metadata`) it asks again
+ * without `refresh_token`, where the server's list omits it, then without a scope. A server that
+ * `declaresNone` is asked without a scope first, and for `scope` only after it refuses that.
  */
 async function registerRoanClient(
   server: BotToolAuthServer,
   redirectUri: string,
   scope: string | undefined,
+  declaresNone: boolean,
   fetchFn: OAuthFetch
 ): Promise<OAuthClientInformationMixed> {
   const [{ registerClient }, { OAuthError }] = await Promise.all([
     import('@modelcontextprotocol/sdk/client/auth.js'),
     import('@modelcontextprotocol/sdk/server/auth/errors.js')
   ])
-  const register = (registeredScope?: string) =>
-    registerClient(server.issuer, {
-      metadata: server.metadata,
-      clientMetadata: clientMetadata(redirectUri, server.metadata),
-      scope: registeredScope,
-      fetchFn
-    })
-  try {
-    return withRegisteredScope(await register(scope), scope)
-  } catch (error) {
-    if (!scope || !(error instanceof OAuthError)) {
-      throw new BotToolSignInError('unsupported')
+  const client = clientMetadata(redirectUri, server.metadata)
+  // Some servers accept `refresh_token` without listing it, so both grants are asked for first.
+  const grantSets = [['authorization_code', 'refresh_token']]
+  if (server.metadata.grant_types_supported?.includes('refresh_token') === false) {
+    grantSets.push(['authorization_code'])
+  }
+  const scopes = declaresNone ? [undefined, scope] : [scope, undefined]
+  for (const registeredScope of scope ? scopes : [undefined]) {
+    for (const grantTypes of grantSets) {
+      try {
+        const registered = await registerClient(server.issuer, {
+          metadata: server.metadata,
+          clientMetadata: { ...client, grant_types: grantTypes },
+          scope: registeredScope,
+          fetchFn
+        })
+        return withRegisteredScope(registered, registeredScope)
+      } catch (error) {
+        if (!(error instanceof OAuthError)) {
+          throw new BotToolSignInError('unsupported')
+        }
+      }
     }
   }
-  try {
-    return await register()
-  } catch {
-    throw new BotToolSignInError('unsupported')
-  }
-}
-
-/** Google issues a refresh token only for an offline request with consent. */
-function withProviderOfflineAccess(url: URL): URL {
-  if (url.origin !== 'https://accounts.google.com' || url.searchParams.has('access_type')) {
-    return url
-  }
-  const next = new URL(url)
-  next.searchParams.set('access_type', 'offline')
-  if (!next.searchParams.has('prompt')) {
-    next.searchParams.set('prompt', 'consent')
-  }
-  return next
+  throw new BotToolSignInError('unsupported')
 }
 
 /**
@@ -161,16 +162,23 @@ export async function beginBotToolSignIn(
   const wanted = requestedScope(need)
   // A registration is reused only for the issuer and exact redirect it was made for, and only if it
   // holds every scope now wanted.
-  let client: OAuthClientInformationMixed | undefined =
-    stored.client &&
-    stored.issuer &&
-    sameIssuer(stored.issuer, need.issuer) &&
-    stored.redirectUri === redirectUri &&
-    registrationCovers(stored.client, wanted)
+  let client: OAuthClientInformationMixed | undefined = usesClientMetadataDocument(need.metadata)
+    ? await siteClientDocument(signal)
+    : stored.client &&
+        stored.issuer &&
+        sameIssuer(stored.issuer, need.issuer) &&
+        stored.redirectUri === redirectUri &&
+        registrationCovers(stored.client, wanted, declaresNoScope(need.metadata))
       ? stored.client
       : undefined
   const { startAuthorization } = await import('@modelcontextprotocol/sdk/client/auth.js')
-  client ??= await registerRoanClient(need, redirectUri, wanted, fetchFn)
+  client ??= await registerRoanClient(
+    need,
+    redirectUri,
+    wanted,
+    declaresNoScope(need.metadata),
+    fetchFn
+  )
   const scope = authorizableScope(client, wanted)
   const state = randomBytes(32).toString('base64url')
   let started: Awaited<ReturnType<typeof StartAuthorizationFn>>

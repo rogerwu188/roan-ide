@@ -1,3 +1,4 @@
+import { canDragOutFile, writeFileExplorerDragOut } from '../mutations/file-explorer-drag-out'
 import type React from 'react'
 import { useCallback, useId, useLayoutEffect, useMemo } from 'react'
 import { useAppStore } from '@/store/index'
@@ -136,6 +137,9 @@ export function useNameMatchRowActions({
   const dragStart = useCallback(
     (event: React.DragEvent<HTMLElement>, node: TreeNode, workspaceId: string | null) => {
       writeWorkspaceFileDragPaths(event.dataTransfer, [node.path])
+      if (canDragOutFile(node, 1)) {
+        writeFileExplorerDragOut(event.dataTransfer, node)
+      }
       const owner = node.operationOwner
       writeWorkspaceFileDragSourceIfResolved(
         event.dataTransfer,

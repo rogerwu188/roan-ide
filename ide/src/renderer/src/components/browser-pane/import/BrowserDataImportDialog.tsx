@@ -1,6 +1,7 @@
+import { importCookiesFromFile } from './import-cookies-from-file'
+import { createNonSecureContextUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FileUp, Loader2 } from 'lucide-react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -12,12 +13,10 @@ import {
 } from '@/components/ui/dialog'
 import { useMountedRef } from '@/hooks/useMountedRef'
 import { useTranslate } from '@/i18n/use-translate'
-import { browserCookieImportFailureText } from '@/lib/browser/cookies/browser-cookie-import-error-copy'
-import { emitBrowserCookieImportToast } from '@/lib/browser/cookies/browser-cookie-import-toast'
 import { useAppStore } from '@/store/index'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
-import type { BrowserPageCookieImportRoute } from '@/store/slices/browser/browser-slice-contract'
 import type {
+  BrowserImportProgress,
+  BrowserImportCategory,
   BrowserDataImportCategoryResults,
   BrowserDataImportSelection
 } from '../../../../../shared/browser/import/browser-data-import-types'
@@ -33,36 +32,17 @@ import {
   effectiveImportCategories,
   failedCategoriesFromResults,
   hasAnyCategorySelected,
-  resolveActiveRoanProfileAccountEmail,
   supportsChromiumOnlyCategories,
-  type BrowserImportDestinationRoute,
   type BrowserImportRun,
-  type BrowserImportSourceOption,
-  type DetectedImportBrowser
+  type BrowserImportSourceOption
 } from './browser-data-import-model'
 import { runBrowserDataImport } from './browser-data-import-runner'
 
-const EMPTY_BROWSERS: readonly DetectedImportBrowser[] = []
-
-export type BrowserDataImportDialogProps = {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  profileId: string
-  /** Omit in Settings callers to read `detectedBrowsers` from the store only while open. */
-  detectedBrowsers?: readonly DetectedImportBrowser[]
-  detectedBrowsersLoaded?: boolean
-  onFetchDetectedBrowsers?: () => void
-  pageRoute?: BrowserPageCookieImportRoute
-  /** Reads the opening page's site (registrable domain) once, offered as "only this site". */
-  readPageSite?: () => string | null
-  destinationRoute?: BrowserImportDestinationRoute
-  initialCategories?: Partial<BrowserDataImportSelection>
-  onImportCookieFile?: () => Promise<void> | void
-  onCompleted?: (results: BrowserDataImportCategoryResults) => void
-  /** Explicit connected element to focus when the dialog closes (for menu-item openers that unmount). */
-  returnFocusRef?: React.RefObject<HTMLElement | null>
-}
-
+import {
+  useBrowserImportSources,
+  type BrowserDataImportDialogProps
+} from './use-browser-import-sources'
+export type { BrowserDataImportDialogProps } from './use-browser-import-sources'
 type DialogPhase = 'configure' | 'importing' | 'complete'
 
 /** Returns null while closed so tabs, new-tab hints, and profile rows carry zero idle dialog cost. */
@@ -93,16 +73,10 @@ function BrowserDataImportDialogOpen({
     document.activeElement instanceof HTMLElement ? document.activeElement : null
   )
 
-  const storeBrowsers = useAppStoreKey('detectedBrowsers', (detectedBrowsers) =>
-    propBrowsers ? null : detectedBrowsers
+  const { detectedBrowsers, detectedBrowsersLoaded } = useBrowserImportSources(
+    propBrowsers,
+    propLoaded
   )
-  const storeLoaded = useAppStoreKey('detectedBrowsersLoaded', (detectedBrowsersLoaded) =>
-    propBrowsers ? true : detectedBrowsersLoaded
-  )
-  const activeProfileAccount = useAppStore(resolveActiveRoanProfileAccountEmail)
-  const detectedBrowsers = propBrowsers ?? storeBrowsers ?? EMPTY_BROWSERS
-  const detectedBrowsersLoaded = propLoaded ?? storeLoaded
-
   const route = pageRoute && pageRoute.kind !== 'local' ? pageRoute : destinationRoute
   const cookiesOnlyRemote = route?.kind === 'client-host' || route?.kind === 'remote-runtime'
   const sshTargetId = route?.kind === 'ssh' ? route.sshTargetId : undefined
@@ -121,6 +95,20 @@ function BrowserDataImportDialogOpen({
   const [phase, setPhase] = useState<DialogPhase>('configure')
   const [activeCategories, setActiveCategories] = useState<BrowserDataImportSelection>(
     DEFAULT_BROWSER_IMPORT_SELECTION
+  )
+  const pending = useRef<{ id: string; cancelled: boolean } | null>(null)
+  const [cancelled, setCancelled] = useState(false)
+  const [progress, setProgress] = useState<
+    Partial<Record<BrowserImportCategory, BrowserImportProgress['status']>>
+  >({})
+  useEffect(
+    () => () => {
+      const run = pending.current
+      if (run) {
+        void window.api.browser.cancelDataImport(run.id).catch(() => {})
+      }
+    },
+    []
   )
   const [results, setResults] = useState<BrowserDataImportCategoryResults | null>(null)
   // Retry reuses the source and sites of the run it retries, even if the source list changed.
@@ -142,7 +130,7 @@ function BrowserDataImportDialogOpen({
     phase === 'importing' && activeRun
       ? activeRun.source
       : (options.find((opt) => opt.key === selectedKey) ??
-        defaultBrowserImportSourceOption(detectedBrowsers, options, activeProfileAccount))
+        defaultBrowserImportSourceOption(detectedBrowsers, options))
   const supportsChromium = selectedOption
     ? supportsChromiumOnlyCategories(selectedOption.browserFamily)
     : false
@@ -159,7 +147,7 @@ function BrowserDataImportDialogOpen({
     (chosenSites === undefined || chosenSites.length > 0)
   )
   const retrySelection = failedCategoriesFromResults(results)
-  const hasRetryableError = hasAnyCategorySelected(retrySelection)
+  const hasRetryableError = Object.values(retrySelection).filter(Boolean).length > 1
 
   const closeIfIdle = (nextOpen: boolean): void => {
     if (nextOpen || phase !== 'importing') {
@@ -174,9 +162,18 @@ function BrowserDataImportDialogOpen({
     source: BrowserImportSourceOption | null,
     sites: string[] | undefined
   ): Promise<void> => {
-    if (!source || !hasAnyCategorySelected(categoriesToRun)) {
+    if (pending.current || !source || !hasAnyCategorySelected(categoriesToRun)) {
       return
     }
+    const run = { id: createNonSecureContextUuid(), cancelled: false }
+    pending.current = run
+    setCancelled(false)
+    setProgress(cookiesOnlyRemote ? { cookies: 'running' } : {})
+    const unsubscribe = window.api.browser.onImportProgress(({ runId, category, status }) => {
+      if (runId === run.id && mountedRef.current) {
+        setProgress((prev) => ({ ...prev, [category]: status }))
+      }
+    })
     setActiveRun({ source, sites })
     setPhase('importing')
     setActiveCategories(categoriesToRun)
@@ -185,6 +182,7 @@ function BrowserDataImportDialogOpen({
     try {
       const outcome = await runBrowserDataImport({
         profileId,
+        runId: run.id,
         option: source,
         categoriesToRun,
         existingResults: results,
@@ -205,8 +203,13 @@ function BrowserDataImportDialogOpen({
       if (!mountedRef.current) {
         return
       }
-      setTopError(error instanceof Error && error.message ? error.message : String(error))
+      if (!run.cancelled) {
+        setTopError(error instanceof Error && error.message ? error.message : String(error))
+      }
       setPhase(results ? 'complete' : 'configure')
+    } finally {
+      pending.current = null
+      unsubscribe()
     }
   }
 
@@ -217,18 +220,7 @@ function BrowserDataImportDialogOpen({
       return
     }
     closeIfIdle(false)
-    const fileResult = await useAppStore.getState().importCookiesToProfile(profileId, pageRoute)
-    if (fileResult.ok) {
-      emitBrowserCookieImportToast(
-        fileResult.summary,
-        t('browser.import.fileImported', 'Imported {{count}} cookies from file.', {
-          count: fileResult.summary.importedCookies
-        }),
-        fileResult
-      )
-    } else if (fileResult.reason !== 'canceled') {
-      toast.error(browserCookieImportFailureText(fileResult))
-    }
+    await importCookiesFromFile(profileId, pageRoute, t)
   }
 
   return (
@@ -254,7 +246,11 @@ function BrowserDataImportDialogOpen({
         {phase === 'complete' && results ? (
           <>
             <DialogHeader>
-              <DialogTitle>{t('browser.import.completeTitle', 'Import complete')}</DialogTitle>
+              <DialogTitle>
+                {cancelled
+                  ? t('importSteps.cancelled', 'Import canceled')
+                  : t('browser.import.completeTitle', 'Import complete')}
+              </DialogTitle>
               <DialogDescription>
                 {summarySource
                   ? t('browser.import.completeSubtitle', 'Summary for {{browser}}', {
@@ -267,6 +263,19 @@ function BrowserDataImportDialogOpen({
             <BrowserDataImportResultsCard
               results={results}
               historyMergedCount={historyMergedCount}
+              onRetry={(category) =>
+                void runCategories(
+                  {
+                    passwords: false,
+                    cookies: false,
+                    history: false,
+                    extensions: false,
+                    [category]: true
+                  },
+                  summarySource,
+                  activeRun?.sites
+                )
+              }
             />
             <DialogFooter>
               {hasRetryableError ? (
@@ -311,8 +320,9 @@ function BrowserDataImportDialogOpen({
                 cookiesOnlyRemote={cookiesOnlyRemote}
                 cookiesHostLabel={remoteHostLabel}
                 importing={phase === 'importing'}
-                effectiveSelection={effectiveSelection}
+                effectiveSelection={phase === 'importing' ? activeCategories : effectiveSelection}
                 activeCategories={activeCategories}
+                progress={progress}
                 onToggle={(category, next) =>
                   setSelection((prev) => ({ ...prev, [category]: next }))
                 }
@@ -359,8 +369,20 @@ function BrowserDataImportDialogOpen({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  disabled={phase === 'importing'}
-                  onClick={() => closeIfIdle(false)}
+                  disabled={phase === 'importing' && (cancelled || cookiesOnlyRemote)}
+                  onClick={() => {
+                    const op = pending.current
+                    if (!op) {
+                      closeIfIdle(false)
+                      return
+                    }
+                    op.cancelled = true
+                    setCancelled(true)
+                    void window.api.browser.cancelDataImport(op.id).catch(() => {
+                      op.cancelled = false
+                      setCancelled(false)
+                    })
+                  }}
                 >
                   {t('browser.import.cancel', 'Cancel')}
                 </Button>
@@ -376,7 +398,9 @@ function BrowserDataImportDialogOpen({
                   {phase === 'importing' ? (
                     <>
                       <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
-                      {t('browser.import.importing', 'Importing…')}
+                      {cancelled
+                        ? t('importSteps.stopping', 'Canceling…')
+                        : t('browser.import.importing', 'Importing…')}
                     </>
                   ) : (
                     t('browser.import.submit', 'Import')

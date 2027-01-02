@@ -5,6 +5,7 @@ import { isTerminalHostScopeUnit } from './terminal-host-scope'
 import { warnWhenRealtimeTimeoutIsZero } from './daemon-rttime-limit'
 import { setPtyActiveProcessLimit } from '../../windows/windows-pty-job'
 import {
+  providerScopeProperties,
   resolveAppProviderOwnerScope,
   type ProviderOwnerScopeRuntime
 } from './app-provider-owner-scope'
@@ -281,6 +282,7 @@ export function wrapProviderOwnerInTerminalScope(
       : active
         ? {
             ...active.scopes,
+            oomContinue: active.scopes.properties.includes('OOMPolicy=continue'),
             managerRuntimeDir: active.scopes.managerEnv.XDG_RUNTIME_DIR ?? null
           }
         : appProviderScope
@@ -302,7 +304,10 @@ export function wrapProviderOwnerInTerminalScope(
   scopeCounter += 1
   return launchInTerminalSlice(
     scopes,
-    [`--unit=roan_provider_${scopes.launchId}_${process.pid}_${scopeCounter}.scope`],
+    [
+      `--unit=roan_provider_${scopes.launchId}_${process.pid}_${scopeCounter}.scope`,
+      ...(scopes.oomContinue ? providerScopeProperties : [])
+    ],
     file,
     args,
     env

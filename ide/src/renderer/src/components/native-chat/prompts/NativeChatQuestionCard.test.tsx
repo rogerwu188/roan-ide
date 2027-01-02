@@ -339,7 +339,10 @@ describe('NativeChatQuestionCard', () => {
       }
     })
     const recommended = getByRole(container, 'button', { name: /Spaces \(Recommended\)/ })
-    expect(recommended.querySelector('[aria-hidden="true"]')?.textContent).toBe('Spaces')
+    expect(
+      recommended.querySelector('[aria-hidden="true"]:not([data-native-chat-question-indicator])')
+        ?.textContent
+    ).toBe('Spaces')
     expect(recommended.textContent).toContain('Recommended')
     expect(optionRows()[1]!.textContent).toBe('2Tabs')
   })

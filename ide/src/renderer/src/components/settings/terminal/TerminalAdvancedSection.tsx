@@ -11,7 +11,11 @@ import {
 } from '../../../../../shared/terminal/replay/terminal-scrollback-policy'
 import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
-import { SettingsRow, SettingsSegmentedControl } from '../form-controls/SettingsFormControls'
+import {
+  SettingsSwitchRow,
+  SettingsRow,
+  SettingsSegmentedControl
+} from '../form-controls/SettingsFormControls'
 
 import { SearchableSetting } from '../section-layout/SearchableSetting'
 import { matchesSettingsSearch } from '../search/settings-search'
@@ -56,6 +60,11 @@ export function TerminalAdvancedSection({
   isMac
 }: TerminalAdvancedSectionProps): React.JSX.Element {
   const t = useTranslate()
+  const resumeTitle = t('terminalQuota.title', 'Resume command-line tools when usage resets')
+  const resumeCopy = t(
+    'terminalQuota.body',
+    'Only tools you start in a local terminal resume at the reported reset time.'
+  )
   const windowsPowerShellEntries = getTerminalWindowsPowershellImplementationSearchEntry()
   const scrollbackRows = normalizeDesktopTerminalScrollbackRows(settings.terminalScrollbackRows)
   const [scrollbackRowsDraft, setScrollbackRowsDraft] = useState(String(scrollbackRows))
@@ -201,6 +210,16 @@ export function TerminalAdvancedSection({
         />
       </SearchableSetting>
 
+      {!isWebClientLocation() && hostScope?.target.kind !== 'environment' && (
+        <SearchableSetting title={resumeTitle} description={resumeCopy}>
+          <SettingsSwitchRow
+            label={resumeTitle}
+            description={resumeCopy}
+            checked={settings.terminalResumeAfterQuota === true}
+            onChange={(checked) => updateSettings({ terminalResumeAfterQuota: checked })}
+          />
+        </SearchableSetting>
+      )}
       {hostScope ? <TerminalLimitSetting scope={hostScope} /> : null}
 
       <SearchableSetting

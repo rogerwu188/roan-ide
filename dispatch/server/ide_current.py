@@ -17,8 +17,8 @@ from typing import Any
 from common import deployment
 
 # 切换 Mac 当前版本（如 0.1.8 正式签名包上传并验过后）：只改下面 MAC_VERSION 这一行；Windows 只改 WIN_VERSION。
-MAC_VERSION = "0.1.43"
-WIN_VERSION = "0.1.43"
+MAC_VERSION = "0.1.49"
+WIN_VERSION = "0.1.49"
 OFFICIAL_BASE = deployment.IDE_RELEASE_BASE
 _VERSION = r"\d+\.\d+\.\d+"
 LINKS = {  # (platform, key) -> file suffix

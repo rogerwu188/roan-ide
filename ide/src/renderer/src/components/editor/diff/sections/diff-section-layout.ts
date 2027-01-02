@@ -19,12 +19,23 @@ type DiffSectionBodyHeightInput = {
   originalContent: string
   modifiedContent: string
   changedLineCount?: number
+  hasPdfPreview?: boolean
   useIntrinsicImageHeight: boolean
   lineCounts?: DiffLineCounts
 }
 
 export function isIntrinsicHeightImageDiff(diffResult: GitDiffResult | null | undefined): boolean {
   return diffResult?.kind === 'binary' && diffResult.mimeType?.startsWith('image/') === true
+}
+
+export function hasPdfDiffPreview(diffResult: GitDiffResult | null | undefined): boolean {
+  return (
+    diffResult?.kind === 'binary' &&
+    diffResult.isImage === true &&
+    diffResult.mimeType === 'application/pdf' &&
+    !diffResult.tooLarge &&
+    Boolean(diffResult.originalContent || diffResult.modifiedContent)
+  )
 }
 
 export function getLargeDiffFallbackBodyHeight(): number {
@@ -51,9 +62,13 @@ export function getDiffSectionBodyHeight({
   originalContent,
   modifiedContent,
   changedLineCount,
+  hasPdfPreview,
   useIntrinsicImageHeight,
   lineCounts
 }: DiffSectionBodyHeightInput): number | undefined {
+  if (hasPdfPreview) {
+    return 548
+  }
   if (useIntrinsicImageHeight) {
     return undefined
   }
@@ -86,6 +101,7 @@ export function getDiffSectionEstimatedHeight({
   originalContent,
   modifiedContent,
   changedLineCount,
+  hasPdfPreview,
   useIntrinsicImageHeight,
   lineCounts,
   isLargeDiffLimited = false
@@ -108,6 +124,7 @@ export function getDiffSectionEstimatedHeight({
       originalContent,
       modifiedContent,
       changedLineCount,
+      hasPdfPreview,
       useIntrinsicImageHeight,
       lineCounts
     }) ?? MIN_DIFF_SECTION_BODY_HEIGHT)
@@ -140,6 +157,7 @@ export function getDiffSectionRowEstimatedHeight(
       section.added === undefined && section.removed === undefined
         ? undefined
         : (section.added ?? 0) + (section.removed ?? 0),
+    hasPdfPreview: hasPdfDiffPreview(section.diffResult),
     useIntrinsicImageHeight: isIntrinsicHeightImageDiff(section.diffResult),
     isLargeDiffLimited: usesLargeDiffFallbackHeight(section),
     lineCounts: section.largeDiffRenderLimit?.lineCounts ?? undefined

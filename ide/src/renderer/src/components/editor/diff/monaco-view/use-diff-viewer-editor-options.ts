@@ -10,7 +10,7 @@ import { buildDiffEditorWordWrapOptions } from './diff-editor-word-wrap-options'
 import { buildDiffEditorHideUnchangedOptions } from './diff-editor-hide-unchanged-options'
 import { monacoFindOptions } from '../../monaco/monaco-find-options'
 import { MONACO_TOP_PADDING } from '../../monaco/monaco-surface-insets'
-import { buildEditorUnicodeHighlightOptions } from '../../monaco/editor-unicode-highlight-options'
+import { useEditorUnicodeHighlightOptions } from '../../monaco/editor-unicode-highlight-options'
 
 /** DiffViewer's DiffEditor options, from its props and the diff settings. */
 export function useDiffViewerEditorOptions(
@@ -26,6 +26,7 @@ export function useDiffViewerEditorOptions(
   )
   const diffTypography = useEditorTypography('diff')
   // Why: @monaco-editor/react calls updateOptions whenever this object's identity changes.
+  const unicodeHighlight = useEditorUnicodeHighlightOptions(language)
   return useMemo<editor.IDiffEditorConstructionOptions>(
     () => ({
       dropIntoEditor: { enabled: false },
@@ -45,10 +46,10 @@ export function useDiffViewerEditorOptions(
       scrollbar: diffEditorScrollbarOptions,
       padding: MONACO_TOP_PADDING,
       find: monacoFindOptions,
-      unicodeHighlight: buildEditorUnicodeHighlightOptions(language)
+      unicodeHighlight
     }),
     [
-      language,
+      unicodeHighlight,
       editable,
       sideBySide,
       diffTypography,

@@ -541,6 +541,11 @@ class LocalConsole:
     """An outer ASGI app for this listener only. Never add a route to server.app."""
 
     def __init__(self, site, url):
+        if __package__:
+            from . import local_tools
+        else:
+            import local_tools
+        self.tools = local_tools.routes(site, url)
         self.site = site
         self.url = url
         self.token = secrets.token_urlsafe(32)
@@ -589,6 +594,8 @@ class LocalConsole:
                 MutableHeaders(scope=message).append("content-security-policy", policy)
             await send(message)
 
+        if scope["type"] == "http" and scope["path"].startswith("/_local/tools"):
+            return await self.tools(scope, receive, local_send)
         await self.site.app(scope, receive, local_send)
 
 
@@ -817,7 +824,9 @@ async def serve(listener, url, terminal, ready=None, *, no_browser=False):
     site.http_server = server
     server.stopping = asyncio.Event()
     try:
-        await server.serve(sockets=[listener])
+        # /mcp needs its session manager even without the deployment lifespan.
+        async with site.mcp_asgi.lifespan():
+            await server.serve(sockets=[listener])
     finally:
         site.db.conn.close()
 

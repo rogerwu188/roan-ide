@@ -1,4 +1,75 @@
 {
+  "ambiguousNotice": {
+    "title": "Выделять похожие символы",
+    "copy": "Обводить похожие символы в коде."
+  },
+  "chatNumberLinks": {
+    "title": "Ссылки на задачи в чате",
+    "description": "Открывает ссылки вида #123 в текущем проекте GitHub."
+  },
+  "issueBlock": {
+    "badge": "Заблокировано",
+    "description": "Блокирующие задачи · {{count}}"
+  },
+  "importSteps": {
+    "pending": "Ожидание",
+    "cancelled": "Импорт отменён",
+    "stopping": "Отмена…"
+  },
+  "browserDriving": {
+    "active": "Ассистент работает на этой странице"
+  },
+  "desktopLoad": {
+    "screen": "Не выключать экран при запрете сна",
+    "load": "Нагрузка (1 мин)"
+  },
+  "tableCopy": {
+    "action": "Копировать таблицу",
+    "done": "Таблица скопирована",
+    "failed": "Не удалось скопировать таблицу."
+  },
+  "automationHistory": {
+    "search": "Поиск места назначения",
+    "noMatch": "Нет совпадений",
+    "show": "Показать более ранние запуски ({{total}})",
+    "hide": "Скрыть предыдущие запуски"
+  },
+  "nestedProject": {
+    "warning": "Внутри проекта {{repo}} будет создан отдельный репозиторий Git."
+  },
+  "newReview": {
+    "create": "Новый пул-реквест",
+    "created": "Пул-реквест создан",
+    "open": "Открыть",
+    "from": "Исходная ветка",
+    "into": "Целевая ветка",
+    "title": "Заголовок",
+    "body": "Описание",
+    "draft": "Создать черновик"
+  },
+  "terminalQuota": {
+    "title": "Продолжить работу утилит после сброса лимита",
+    "body": "В указанное время продолжат работу только утилиты, запущенные вами в локальном терминале."
+  },
+  "terminalInventory": {
+    "previous": "Терминал до обновления",
+    "partial": "Некоторые терминалы недоступны."
+  },
+  "activityChats": {
+    "chats": "Диалоги",
+    "activity": "Активность",
+    "later": "Позже",
+    "remind": "Напомнить",
+    "hour": "Через час",
+    "tomorrow": "Завтра утром",
+    "done": "Завершены",
+    "complete": "Отметить завершённым",
+    "back": "Вернуть в список",
+    "none": "Без проекта",
+    "empty": "Здесь нет диалогов",
+    "wake": "Пора вернуться к диалогу.",
+    "error": "Не удалось загрузить историю."
+  },
   "agentLaunch": {
     "connectSsh": "Подключитесь к SSH-хосту этого рабочего пространства и повторите попытку.",
     "sshUnavailable": "Запуск в терминале недоступен на этом SSH-хосте. Откройте терминал в рабочем пространстве и запустите агент там.",
@@ -1091,7 +1162,15 @@
   "editor": {
     "richMarkdown": {
       "tooLarge": "Размер файла превышает лимит визуального редактирования {{limit}}. Открыт режим исходного текста.",
-      "openAnyway": "Всё равно открыть"
+      "openAnyway": "Всё равно открыть",
+      "tableCellCheckbox": {
+        "label": "Переключить флажок"
+      },
+      "toolbar": {
+        "insert": "Вставить",
+        "codeBlock": "Блок кода",
+        "math": "Формула"
+      }
     },
     "markdownPreview": {
       "tooLarge": "Размер файла превышает лимит предпросмотра {{limit}}. Откройте файл, чтобы просмотреть исходный текст.",
@@ -1932,7 +2011,8 @@
         "tabs": "Вкладки",
         "terminalPanes": "Панели терминала",
         "bots": "Боты"
-      }
+      },
+      "willLoseKeys": "Действия потеряют сочетания клавиш: {{actions}}. Нажмите ещё раз для подтверждения."
     },
     "ssh": {
       "status": {
@@ -3530,6 +3610,9 @@
         "readFailed": "Не удалось прочитать конфигурацию: {{message}}",
         "readFileFallback": "Не удалось прочитать файл конфигурации"
       }
+    },
+    "unifiedSidebar": {
+      "lastWorkspace": "Последнее рабочее пространство"
     }
   },
   "menu": {
@@ -5737,7 +5820,22 @@
         "dd94111c18": "Свернуть всё",
         "openFileOnGitHub": "Открыть файл на GitHub",
         "review": "Проверить",
-        "reviewOnGitHub": "Проверить на GitHub"
+        "reviewOnGitHub": "Проверить на GitHub",
+        "reviewApprove": "Одобрить",
+        "reviewApproveNote": "Эти изменения можно слить.",
+        "reviewApproved": "PR одобрен",
+        "reviewChangesRequested": "Запрошены изменения",
+        "reviewComment": "Комментарий",
+        "reviewCommentNote": "Оставить отзыв без одобрения.",
+        "reviewCommented": "Ревью отправлено",
+        "reviewFailed": "Не удалось отправить ревью",
+        "reviewOwnVerdictUnavailable": "Недоступно для собственного PR.",
+        "reviewPlaceholder": "Оставить комментарий",
+        "reviewRequestChanges": "Запросить изменения",
+        "reviewRequestChangesNote": "Замечания, которые нужно исправить до слияния.",
+        "reviewSubmit": "Отправить ревью",
+        "reviewSubmitAction": "Отправить ревью",
+        "reviewSummary": "Итог ревью"
       },
       "QuickOpen": {
         "1dbd3f59ff": "Перемещение",
@@ -24226,7 +24324,9 @@
         "mentionChecking": "Проверка чата бота…",
         "clearingHold": "Очистка этого чата…",
         "sendingPreviousMessage": "Отправка предыдущего сообщения…",
-        "sendTemporarilyBlocked": "Отправка временно недоступна. Дождитесь завершения текущего действия."
+        "sendTemporarilyBlocked": "Отправка временно недоступна. Дождитесь завершения текущего действия.",
+        "sendShortcutHint": "{{shortcut}}, чтобы отправить",
+        "escapeAgainToStop": "Нажмите Esc ещё раз, чтобы остановить"
       },
       "tool": {
         "exitCode": "код {{value0}}",
@@ -24580,7 +24680,11 @@
         "attach": "Прикрепить файлы",
         "tooManyAttachments": "Максимум файлов в ответе: {{count}}.",
         "noAttachments": "В этом вопросе можно только выбрать вариант. Прикрепить файлы нельзя.",
-        "attachFolded": "Откройте вопрос, чтобы прикрепить файлы к ответу."
+        "attachFolded": "Откройте вопрос, чтобы прикрепить файлы к ответу.",
+        "backToDraft": "Вернуться к черновику",
+        "less": "Свернуть",
+        "full": "Полный текст",
+        "question": "Вопрос"
       },
       "ask": {
         "awaiting": "Ждёт вашего ответа:",
@@ -24875,7 +24979,23 @@
         "title": "Контекст",
         "estimated": "Оценка по последнему ответу.",
         "deferredNote": "Загружается по запросу. Не входит в использованный объём.",
-        "percentLabel": "Использовано {{percent}}% контекста"
+        "percentLabel": "Использовано {{percent}}% контекста",
+        "reportedFor": "Последние полученные данные об использовании для {{model}}",
+        "unknownModel": "Последние полученные данные об использовании (модель неизвестна)",
+        "onDemand": "По запросу, не учитывается",
+        "categories": {
+          "systemPrompt": "Системный промпт",
+          "systemTools": "Системные инструменты",
+          "mcpTools": "Инструменты MCP",
+          "mcpInstructions": "Инструкции MCP",
+          "customAgents": "Пользовательские агенты",
+          "memoryFiles": "Файлы памяти",
+          "skills": "Навыки",
+          "messages": "Сообщения",
+          "autocompactBuffer": "Буфер автосжатия",
+          "compactBuffer": "Буфер сжатия",
+          "freeSpace": "Свободно"
+        }
       },
       "contextMenu": {
         "copyRoanSessionId": "Копировать ID сессии ROAN IDE",
@@ -26157,7 +26277,8 @@
           "switchToChatView": "Продолжить в чате",
           "allowAutoClose": "Разрешить автоматическое закрытие",
           "scrollColorsLeft": "Прокрутить список цветов влево",
-          "scrollColorsRight": "Прокрутить список цветов вправо"
+          "scrollColorsRight": "Прокрутить список цветов вправо",
+          "openTerminalCopy": "Открыть копию в терминале"
         },
         "BrowserTab": {
           "closeOthers": "Закрыть остальные",
@@ -26611,7 +26732,21 @@
         "claudeArtifactToolSearchArtifacts": "артефакты",
         "claudeArtifactToolSearchPublish": "публикация",
         "claudeArtifactToolSearchTokens": "токены",
-        "claudeArtifactToolTitle": "Инструмент Artifact для Claude"
+        "claudeArtifactToolTitle": "Инструмент Artifact для Claude",
+        "followUpBehaviorShortcutCopy": "Удерживать сообщения и изображения до конца хода. {{shortcut}} меняет это поведение для одного сообщения. При пустом поле ввода отправляет первое сообщение из очереди немедленно.",
+        "sendShortcutTitle": "Отправлять сообщения по",
+        "sendShortcutCopy": "Выберите {{shortcut}} или {{shiftShortcut}}, чтобы Enter добавлял новую строку.",
+        "sendShortcutSearchNewLine": "новая строка",
+        "sendShortcutSearchShortcut": "сочетание клавиш",
+        "escapeToStopTitle": "Остановка клавишей Esc",
+        "escapeToStopCopy": "Сколько раз нажать Esc в поле ввода, чтобы остановить агента. Кнопка остановки всегда срабатывает с одного нажатия.",
+        "escapeToStopOptionStop": "Одно нажатие",
+        "escapeToStopOptionConfirm": "Два нажатия",
+        "escapeToStopOptionIgnore": "Ничего не делать",
+        "escapeToStopSearchEscape": "escape",
+        "escapeToStopSearchStop": "остановить",
+        "escapeToStopSearchTwice": "нажать дважды",
+        "escapeToStopSearchNothing": "ничего"
       },
       "voice": {
         "dictationLanguage": {
@@ -27684,6 +27819,10 @@
       "web": {
         "pairFromTerminal": "Чтобы связать телефон с этим сервером, откройте терминал и выполните `roan pair --mobile`."
       }
+    },
+    "paneHeader": {
+      "split": "Разделить",
+      "buttons": "Кнопки заголовка"
     }
   },
   "dashboardPopout": {
@@ -31309,7 +31448,11 @@
         "rerunPermissionDenied": "У вас нет разрешения на повторный запуск проверок в этом репозитории. Проверьте права токена GitHub.",
         "rerunTargetNotFound": "Ресурс GitHub для повторного запуска не найден — возможно, срок его действия истёк или он был удалён.",
         "rerunRejected": "Не удалось повторно запустить проверки — {{detail}}",
-        "rerunFailed": "Не удалось повторно запустить проверки: {{detail}}"
+        "rerunFailed": "Не удалось повторно запустить проверки: {{detail}}",
+        "reviewBodyRequired": "Напишите комментарий, чтобы отправить это ревью.",
+        "reviewHeadChanged": "Обновите PR и проверьте его последний коммит перед отправкой ревью.",
+        "reviewOwnPullRequest": "GitHub не позволяет одобрять собственный PR или запрашивать в нём изменения.",
+        "reviewPendingElsewhere": "У вас уже есть незавершённое ревью этого PR на GitHub. Сначала отправьте или удалите его на GitHub."
       },
       "gitlab": {
         "projectUnresolved": "Не удалось определить проект GitLab для этого репозитория",
@@ -36738,5 +36881,8 @@
       "hostAsleep": "{{host}} в спящем режиме. Эти перенаправления снова заработают после пробуждения: откройте на нём терминал, чтобы разбудить его.",
       "hostNeedsUpdate": "Чтобы эти перенаправления работали, нужно обновить {{host}} на {{machine}}."
     }
+  },
+  "threads": {
+    "workspaceName": "Название рабочего пространства"
   }
 }

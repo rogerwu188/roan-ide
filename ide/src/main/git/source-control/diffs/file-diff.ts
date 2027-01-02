@@ -227,14 +227,8 @@ async function loadDiff(
     }
   }
 
-  let originalContent = ''
-  let modifiedContent = ''
-  let originalIsBinary = false
-  let modifiedIsBinary = false
-  let modifiedDeleted = false
-  let readFailed = false
-  let tooLarge = false
-  let modifiedUtf8DiskSignature: GitBlobReadResult['utf8DiskSignature']
+  let leftBlob: GitBlobReadResult
+  let rightBlob: GitBlobReadResult
   const conversion = blobConversion(
     worktreePath,
     filePath,
@@ -250,7 +244,7 @@ async function loadDiff(
   try {
     if (staged) {
       // HEAD and index blobs are independent; read them concurrently.
-      const [leftBlob, rightBlob] = await Promise.all([
+      ;[leftBlob, rightBlob] = await Promise.all([
         readGitBlobAtOidPath(
           worktreePath,
           'HEAD',
@@ -260,18 +254,11 @@ async function loadDiff(
         ),
         readGitBlobAtIndexPath(worktreePath, filePath, options, conversion)
       ])
-      originalContent = leftBlob.content
-      originalIsBinary = leftBlob.isBinary
-      modifiedContent = rightBlob.content
-      modifiedIsBinary = rightBlob.isBinary
-      modifiedDeleted = !rightBlob.exists && !rightBlob.failed
-      readFailed = leftBlob.failed === true || rightBlob.failed === true
-      tooLarge = leftBlob.tooLarge === true || rightBlob.tooLarge === true
     } else {
       // A path missing from the index (untracked, even if HEAD has it) has an empty left side.
       // WSL Git can use a Linux cwd while Node needs its Win32 spelling.
       const hostWorktreePath = resolveWorktreeHostPath(worktreePath, options)
-      const [leftBlob, workingTreeBlob] = await Promise.all([
+      ;[leftBlob, rightBlob] = await Promise.all([
         compareAgainstHead
           ? readGitBlobAtOidPath(worktreePath, 'HEAD', filePath, options, conversion)
           : readGitBlobAtIndexPath(worktreePath, filePath, options, conversion),
@@ -285,19 +272,23 @@ async function loadDiff(
             )
           : Promise.resolve(UNSPELLABLE_WORKING_TREE_READ)
       ])
-      originalContent = leftBlob.content
-      originalIsBinary = leftBlob.isBinary
-      modifiedContent = workingTreeBlob.content
-      modifiedIsBinary = workingTreeBlob.isBinary
-      modifiedDeleted = !workingTreeBlob.exists
-      readFailed = leftBlob.failed === true || workingTreeBlob.failed === true
-      tooLarge = leftBlob.tooLarge === true || workingTreeBlob.tooLarge === true
-      modifiedUtf8DiskSignature = workingTreeBlob.utf8DiskSignature
     }
   } catch {
-    readFailed = true
+    return notReusable(buildDiffResult('', '', false, false, filePath))
   }
-
+  const readFailed = leftBlob.failed || rightBlob.failed
+  const modifiedDeleted = !rightBlob.exists && !rightBlob.failed
+  const tooLarge = leftBlob.tooLarge === true || rightBlob.tooLarge === true
+  const isSymlink = rightBlob.isSymlink
+  const modifiedUtf8DiskSignature = staged ? undefined : rightBlob.utf8DiskSignature
+  const fromLfs = Boolean(leftBlob.lfsPointer || rightBlob.lfsPointer)
+  const pointers =
+    fromLfs &&
+    ((leftBlob.exists && !leftBlob.isBinary) || (rightBlob.exists && !rightBlob.isBinary))
+  const originalContent = pointers ? (leftBlob.lfsPointer ?? leftBlob.content) : leftBlob.content
+  const originalIsBinary = leftBlob.isBinary && !(pointers && leftBlob.lfsPointer)
+  const modifiedContent = pointers ? (rightBlob.lfsPointer ?? rightBlob.content) : rightBlob.content
+  const modifiedIsBinary = rightBlob.isBinary && !(pointers && rightBlob.lfsPointer)
   const result = buildDiffResult(
     originalContent,
     modifiedContent,
@@ -307,7 +298,11 @@ async function loadDiff(
     tooLarge
   )
   // Converted output depends on config, keys and tools the stamp doesn't cover.
-  const reusable = !readFailed && !(await conversion.hasDriver) && !(await leftConversion.hasDriver)
+  if (result.kind === 'text' && isSymlink) {
+    result.modifiedIsSymlink = true
+  }
+  const reusable =
+    !fromLfs && !readFailed && !(await conversion.hasDriver) && !(await leftConversion.hasDriver)
   // Mark proven deletions so previewers can distinguish them from failed empty reads.
   if (result.kind === 'binary' && modifiedDeleted) {
     return { result: { ...result, modifiedDeleted: true }, reusable }

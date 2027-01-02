@@ -54,6 +54,7 @@ import type {
   BrowserTargetUrlChangedEvent
 } from '../../../shared/browser/guest-lifecycle/browser-guest-events'
 import type {
+  BrowserImportProgress,
   BrowserDataImportRequest,
   BrowserDataImportResult
 } from '../../../shared/browser/import/browser-data-import-types'
@@ -244,6 +245,8 @@ export type BrowserApi = {
     browserFamily: string
     browserProfile?: string
   }) => Promise<BrowserCookieSourceSitesResult>
+  cancelDataImport: (runId: string) => Promise<void>
+  onImportProgress: (callback: (progress: BrowserImportProgress) => void) => () => void
   sessionImportDataFromBrowser: (args: BrowserDataImportRequest) => Promise<BrowserDataImportResult>
   /** Null when the environment's pages are not client-hosted on this desktop. */
   sessionImportFromBrowserForClientHost: (

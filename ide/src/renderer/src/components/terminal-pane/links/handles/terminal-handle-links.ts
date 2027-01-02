@@ -1,3 +1,4 @@
+import type { PaneLinkTooltip } from '@/lib/pane-manager/terminal-links/pane-link-tooltip'
 import type { ILink, ILinkProvider, Terminal } from '@xterm/xterm'
 
 import type { AppState } from '@/store/types'
@@ -46,7 +47,7 @@ export type TerminalHandleFocusState = Pick<
 type TerminalHandleLinkProviderDeps = {
   getTerminal: () => Terminal | null
   getRuntimeEnvironmentId: () => string | null
-  linkTooltip: HTMLElement
+  linkTooltip: PaneLinkTooltip
   getLinkActionContext?: () => TerminalLinkActionContext | null
 }
 
@@ -228,16 +229,17 @@ export function createTerminalHandleLinkProvider(
                 terminal.clearSelection()
               }
             },
-            hover: () => {
+            hover: (event: MouseEvent) => {
               const showActions = deps.getLinkActionContext
                 ? deps.getLinkActionContext() !== null
                 : true
-              deps.linkTooltip.textContent = `${parsed.text} (${getTerminalHandleFocusHint(showActions)})`
-              deps.linkTooltip.style.display = ''
+              deps.linkTooltip.show(
+                event,
+                range,
+                `${parsed.text} (${getTerminalHandleFocusHint(showActions)})`
+              )
             },
-            leave: () => {
-              deps.linkTooltip.style.display = 'none'
-            }
+            leave: () => deps.linkTooltip.hide()
           }
         })
         .filter((link): link is ILink => link !== null)

@@ -1,4 +1,4 @@
-# Install ROAN OS 0.5.287
+# Install ROAN OS 0.5.290
 
 [中文](INSTALL.md) · [Back to the overview](../README.md)
 
@@ -75,13 +75,13 @@ Standalone installation requires no activation code. By default, your site sends
 
 ## Download and install
 
-1. Choose the ROAN IDE 0.1.43 installer for your computer on the [download page](https://agents.roan.life/v1/ide/downloads).
+1. Choose the ROAN IDE 0.1.49 installer for your computer on the [download page](https://agents.roan.life/v1/ide/downloads).
 
    | Computer | Installer |
    | --- | --- |
-   | Mac with Apple silicon | `ROAN-IDE-0.1.43-mac-arm64.dmg` |
-   | Mac with an Intel processor | `ROAN-IDE-0.1.43-mac-x64.dmg` |
-   | Windows x64 | `ROAN-IDE-0.1.43-win-x64.exe` |
+   | Mac with Apple silicon | `ROAN-IDE-0.1.49-mac-arm64.dmg` |
+   | Mac with an Intel processor | `ROAN-IDE-0.1.49-mac-x64.dmg` |
+   | Windows x64 | `ROAN-IDE-0.1.49-win-x64.exe` |
 
 
 

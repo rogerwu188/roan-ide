@@ -98,7 +98,7 @@ function coveredClaudeAliases(models: readonly ListedModel[]): (model: ListedMod
   }
 }
 
-function claudeVersionedFamily(id: string): string | null {
+export function claudeVersionedFamily(id: string): string | null {
   const versioned = CLAUDE_VERSIONED_ID.exec(id)
   return versioned ? `${versioned[1]}${versioned[2] ?? ''}` : null
 }

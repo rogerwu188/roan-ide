@@ -1,6 +1,6 @@
 # ROAN IDE
 
-ROAN IDE 0.1.43 is based on [Orca 1.4.312](https://github.com/stablyai/orca) (MIT). Plugin compatibility uses the Orca version. Automatic updates use the ROAN IDE version.
+ROAN IDE 0.1.49 is based on [Orca 1.4.312](https://github.com/stablyai/orca) (MIT). Plugin compatibility uses the Orca version. Automatic updates use the ROAN IDE version.
 
 ROAN IDE is the desktop client for ROAN OS, a private agent compute pool for businesses. Send tasks from your local repository to agents in the pool, then review progress, receipts and changes on your desktop.
 
@@ -8,13 +8,13 @@ ROAN IDE is the desktop client for ROAN OS, a private agent compute pool for bus
 
 [Download the latest ROAN IDE for Mac and Windows](https://agents.roan.life/v1/ide/downloads) · [First launch on Mac](https://ide.roan.life/#mac-install)
 
-Choose the installer for your computer on the download page. The table lists the filenames for ROAN IDE 0.1.43.
+Choose the installer for your computer on the download page. The table lists the filenames for ROAN IDE 0.1.49.
 
 | Computer | Installer |
 | --- | --- |
-| Mac with Apple silicon | `ROAN-IDE-0.1.43-mac-arm64.dmg` |
-| Mac with an Intel processor | `ROAN-IDE-0.1.43-mac-x64.dmg` |
-| Windows x64 | `ROAN-IDE-0.1.43-win-x64.exe` |
+| Mac with Apple silicon | `ROAN-IDE-0.1.49-mac-arm64.dmg` |
+| Mac with an Intel processor | `ROAN-IDE-0.1.49-mac-x64.dmg` |
+| Windows x64 | `ROAN-IDE-0.1.49-win-x64.exe` |
 
 
 
@@ -74,7 +74,7 @@ This repository excludes the mobile source, so the mobile check and build comman
 
 ---
 
-ROAN IDE 0.1.43 基于 Orca 1.4.312。插件兼容性按 Orca 版本判断，自动更新使用 ROAN IDE 版本。
+ROAN IDE 0.1.49 基于 Orca 1.4.312。插件兼容性按 Orca 版本判断，自动更新使用 ROAN IDE 版本。
 
 ROAN IDE 是 ROAN OS · 企业私有 Agent 算力池的桌面客户端：在本地仓库里把任务派发给 ROAN OS，由算力池中的智能体执行，再在桌面端查看进度、回执与改动。
 
@@ -82,13 +82,13 @@ ROAN IDE 是 ROAN OS · 企业私有 Agent 算力池的桌面客户端：在本�
 
 [下载最新版 ROAN IDE（Mac 和 Windows）](https://agents.roan.life/v1/ide/downloads) · [Mac 首次打开说明](https://ide.roan.life/#mac-install)
 
-在下载页选择与你的电脑匹配的安装包。下表列出 ROAN IDE 0.1.43 的文件名。
+在下载页选择与你的电脑匹配的安装包。下表列出 ROAN IDE 0.1.49 的文件名。
 
 | 电脑 | 安装包 |
 | --- | --- |
-| Mac（Apple 芯片） | `ROAN-IDE-0.1.43-mac-arm64.dmg` |
-| Mac（Intel 芯片） | `ROAN-IDE-0.1.43-mac-x64.dmg` |
-| Windows（x64） | `ROAN-IDE-0.1.43-win-x64.exe` |
+| Mac（Apple 芯片） | `ROAN-IDE-0.1.49-mac-arm64.dmg` |
+| Mac（Intel 芯片） | `ROAN-IDE-0.1.49-mac-x64.dmg` |
+| Windows（x64） | `ROAN-IDE-0.1.49-win-x64.exe` |
 
 
 
@@ -148,8 +148,8 @@ macOS 与 Windows 是主要的构建与打包平台；Linux 可用于开发和�
 
 ---
 
-ROAN IDE 0.1.43 は Orca 1.4.312 をベースにしています。プラグインの互換性は Orca のバージョンで判断し、自動更新には ROAN IDE のバージョンを使います。
+ROAN IDE 0.1.49 は Orca 1.4.312 をベースにしています。プラグインの互換性は Orca のバージョンで判断し、自動更新には ROAN IDE のバージョンを使います。
 
-ROAN IDE 0.1.43은 Orca 1.4.312을 기반으로 합니다. 플러그인 호환성은 Orca 버전으로 확인하며 자동 업데이트는 ROAN IDE 버전을 사용합니다.
+ROAN IDE 0.1.49은 Orca 1.4.312을 기반으로 합니다. 플러그인 호환성은 Orca 버전으로 확인하며 자동 업데이트는 ROAN IDE 버전을 사용합니다.
 
-ROAN IDE 0.1.43 se basa en Orca 1.4.312. La compatibilidad de los complementos se comprueba con la versión de Orca. Las actualizaciones automáticas usan la versión de ROAN IDE.
+ROAN IDE 0.1.49 se basa en Orca 1.4.312. La compatibilidad de los complementos se comprueba con la versión de Orca. Las actualizaciones automáticas usan la versión de ROAN IDE.

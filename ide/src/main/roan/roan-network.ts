@@ -11,13 +11,19 @@ export function retryDelay(failures: number, error?: unknown): number {
   return Math.min(4000, 300 * 2 ** (failures - 1))
 }
 
+// Once the body is sent, storage and the scheduler may still be assembling or checking it.
+export const UPLOAD_CONFIRMATION_MS = 120_000
+
 export function idleTimeout(parent?: AbortSignal) {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 30_000)
+  let timer: ReturnType<typeof setTimeout> | undefined
   return {
     signal: parent ? AbortSignal.any([controller.signal, parent]) : controller.signal,
-    touch: () => timer.refresh(),
-    close: () => clearTimeout(timer)
+    start(ms = 30_000) {
+      clearTimeout(timer)
+      timer = setTimeout(() => controller.abort(), ms)
+    },
+    stop: () => clearTimeout(timer)
   }
 }
 

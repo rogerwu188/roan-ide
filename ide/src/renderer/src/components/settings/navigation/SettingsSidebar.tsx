@@ -1,6 +1,6 @@
 import type { KeyboardEvent, RefObject } from 'react'
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, FolderPlus } from 'lucide-react'
 import { Button } from '../../ui/button'
 import type { SettingsNavSection, SettingsNavInstallStatus } from './settings-navigation-types'
 import type { ProjectHostSetup } from '../../../../../shared/project/project-types'
@@ -355,9 +355,19 @@ export function SettingsSidebar({
             ))}
 
             <div className="space-y-1">
-              <p className="px-3 text-xs font-medium text-worktree-sidebar-foreground/65">
+              <div className="flex items-center justify-between px-3 text-xs font-medium text-worktree-sidebar-foreground/65">
                 {t('auto.components.settings.SettingsSidebar.5c9669ff9c', 'Projects')}
-              </p>
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  title={t('auto.components.sidebar.SidebarHeader.addProject', 'Add project')}
+                  aria-label={t('auto.components.sidebar.SidebarHeader.addProject', 'Add project')}
+                  onClick={() => appStoreActions.openModal('add-repo')}
+                >
+                  <FolderPlus className="size-3.5" />
+                </Button>
+              </div>
 
               {projectTree.length > 0 ? (
                 <div>

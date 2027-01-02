@@ -45,6 +45,17 @@ async function wrap(overrides: Partial<AppProviderScopeDeps> = {}) {
 }
 
 describe('wrapProviderOwnerInTerminalScope (app side)', () => {
+  it('keeps the owner alive after a tool runs out of memory only on compatible managers', async () => {
+    for (const code of [0, 1]) {
+      const launch = await wrap({
+        resolveManagerRuntimeDir: async () => env.XDG_RUNTIME_DIR,
+        runScopeProbe: async () => ({ code, stdout: '', timedOut: false })
+      })
+      expect(launch.args.filter((a) => a.startsWith('--property='))).toEqual(
+        code === 0 ? ['--property=OOMPolicy=continue', '--property=TimeoutStopSec=5s'] : []
+      )
+    }
+  })
   it('never binds an app-launched agent to the daemon', async () => {
     expect(APP_PROVIDER_SLICE).toBe('roan_agents.slice')
     expect((await wrap()).args.join(' ')).not.toContain('roan_ptys_')

@@ -96,6 +96,7 @@ export function fileLinkHandlers(
   runtimeEnvironmentId: string | null,
   terminalHandle: string | null,
   openLinkHint: string,
+  range: ILink['range'],
   reply?: { isBufferValid: () => boolean }
 ): Pick<ILink, 'activate' | 'hover' | 'leave'> {
   const { worktreeId, worktreePath } = deps
@@ -128,7 +129,7 @@ export function fileLinkHandlers(
         pane.terminal.clearSelection?.()
       }
     },
-    hover: () => {
+    hover: (event) => {
       // Only local paths can use the Shift+modifier OS escape hatch.
       const canOpenWithSystemDefault = shouldOpenTerminalFileWithSystemDefault(fileContext)
       const showActions = deps.getLinkActionContext
@@ -143,12 +144,12 @@ export function fileLinkHandlers(
               ? openLinkHint
               : getTerminalFileOpenHint(false)
           : getTerminalRoanFileOpenHint(showActions)
-      linkTooltip.textContent = `${mappedPath} (${hint})`
-      linkTooltip.style.display = ''
+      linkTooltip.show(event, range, `${mappedPath} (${hint})`, async () => {
+        const { readTerminalFilePreview } = await import('./terminal-file-preview')
+        return reply && !reply.isBufferValid() ? null : readTerminalFilePreview(target)
+      })
     },
-    leave: () => {
-      linkTooltip.style.display = 'none'
-    }
+    leave: () => linkTooltip.hide()
   }
 }
 
@@ -228,7 +229,8 @@ export function createFilePathLinkProvider(
                 target,
                 linkHost.runtimeEnvironmentId,
                 terminalHandle,
-                openLinkHint
+                openLinkHint,
+                range
               )
             }
           }

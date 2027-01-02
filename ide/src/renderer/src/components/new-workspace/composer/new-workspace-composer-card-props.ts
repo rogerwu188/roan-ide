@@ -1,3 +1,4 @@
+import type { WorkspacePoolModelGroup } from './WorkspacePoolModels'
 import type {
   AgentPickerDraft,
   AgentPickerEntry
@@ -53,6 +54,7 @@ export type NewWorkspaceComposerCardProps = {
   /** The Default the picker marks, from the same preferences that preselect the agent. */
   defaultTuiAgent: GlobalSettings['defaultTuiAgent'] | undefined
   onSetDefaultAgent: (next: TuiAgent | 'blank') => void
+  poolModelGroups?: WorkspacePoolModelGroup[]
   agentPickerDraft?: AgentPickerDraft
   agentSetupDisabled?: boolean
   onQuickAgentChange: (

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { installFetchDispatcher } from '../../../network/fetch-dispatcher'
 import { lazyZodSchema } from '../../../../shared/schema/lazy-zod-schema'
 import { SearchSubprocessLineAccumulator } from '../../../../shared/process-streams/search-subprocess-lines'
 import { killSourceControlAgentProcess } from '../../../text-generation/execution/source-control-agent-termination'
@@ -10,6 +11,8 @@ import {
 } from './opencode-wsl-text-task-protocol'
 import { OpenCodeTextTaskError, runOwnedOpenCodeTextTask } from '../opencode-owned-text-task'
 import { guestLoginShellLaunch } from './opencode-wsl-guest-launch'
+
+installFetchDispatcher()
 
 const request = lazyZodSchema(() =>
   z.object({

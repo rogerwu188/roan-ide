@@ -6,6 +6,7 @@ import { formatState, formatWorkspace } from './manage-sessions-format'
 import { useTranslate } from '@/i18n/use-translate'
 
 type ManageSessionsTableProps = {
+  listingIncomplete?: boolean
   sessions: PtyManagementSession[]
   hasLoadedOnce: boolean
   sessionCount: number
@@ -22,6 +23,7 @@ type ManageSessionsTableProps = {
 
 export function ManageSessionsTable({
   sessions,
+  listingIncomplete,
   hasLoadedOnce,
   sessionCount,
   isBusy,
@@ -106,11 +108,16 @@ export function ManageSessionsTable({
         </div>
       </div>
 
+      {listingIncomplete && (
+        <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+          {t('terminalInventory.partial', 'Some terminals could not be listed.')}
+        </p>
+      )}
       {!hasLoadedOnce ? (
         <div className="flex items-center justify-center px-3 py-8 text-xs text-muted-foreground">
           {t('auto.components.settings.ManageSessionsSection.39c53d6d74', 'Loading…')}
         </div>
-      ) : sessions.length === 0 ? (
+      ) : sessions.length === 0 && listingIncomplete ? null : sessions.length === 0 ? (
         <div className="flex items-center justify-center px-3 py-8 text-xs text-muted-foreground">
           {t('auto.components.settings.ManageSessionsSection.e26a60d9eb', 'No sessions.')}
         </div>
@@ -118,70 +125,77 @@ export function ManageSessionsTable({
         <div className="max-h-[360px] overflow-y-auto scrollbar-sleek">
           <table className="w-full table-fixed text-xs">
             <tbody>
-              {sessions.map((session) => {
-                const dotClass = session.isAlive ? 'bg-emerald-500' : 'bg-muted-foreground/40'
-                const tabId = ptyIdToTabId.get(session.sessionId) ?? null
-                const rowClickable = tabId !== null
-                return (
-                  <tr
-                    key={session.sessionId}
-                    className={`border-t border-border/50 first:border-t-0 ${
-                      rowClickable ? 'cursor-pointer hover:bg-accent/60' : ''
-                    }`}
-                    onClick={rowClickable ? () => onNavigate(tabId) : undefined}
-                    aria-label={
-                      rowClickable
-                        ? t(
-                            'auto.components.settings.ManageSessionsSection.2896a50f50',
-                            'Go to terminal {{value0}}',
-                            { value0: formatWorkspace(session) }
-                          )
-                        : undefined
-                    }
-                  >
-                    <td className="w-8 px-3 py-1.5">
-                      <span
-                        className={`block size-1.5 rounded-full ${dotClass}`}
-                        aria-label={formatState(session)}
-                        title={formatState(session)}
-                      />
-                    </td>
-                    <td className="px-3 py-1.5">
-                      <span
-                        className="block truncate font-mono font-medium"
-                        title={formatWorkspace(session)}
-                      >
-                        {formatWorkspace(session)}
-                      </span>
-                    </td>
-                    <td
-                      className="px-3 py-1.5 font-mono text-[11px] text-muted-foreground"
-                      title={session.sessionId}
+              {sessions
+                .toSorted((a, b) => Number(Boolean(a.olderHost)) - Number(Boolean(b.olderHost)))
+                .map((session) => {
+                  const dotClass = session.isAlive ? 'bg-emerald-500' : 'bg-muted-foreground/40'
+                  const tabId = ptyIdToTabId.get(session.sessionId) ?? null
+                  const rowClickable = tabId !== null
+                  return (
+                    <tr
+                      key={`${session.protocolVersion}:${session.sessionId}`}
+                      className={`border-t border-border/50 first:border-t-0 ${
+                        rowClickable ? 'cursor-pointer hover:bg-accent/60' : ''
+                      }`}
+                      onClick={rowClickable ? () => onNavigate(tabId) : undefined}
+                      aria-label={
+                        rowClickable
+                          ? t(
+                              'auto.components.settings.ManageSessionsSection.2896a50f50',
+                              'Go to terminal {{value0}}',
+                              { value0: formatWorkspace(session) }
+                            )
+                          : undefined
+                      }
                     >
-                      <span className="block truncate">{session.sessionId}</span>
-                    </td>
-                    <td className="w-12 px-3 py-1.5 text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onRequestKill(session)
-                        }}
-                        disabled={isBusy}
-                        aria-label={t(
-                          'auto.components.settings.ManageSessionsSection.33c2a1e1b4',
-                          'Kill session {{value0}}',
-                          { value0: session.sessionId }
+                      <td className="w-8 px-3 py-1.5">
+                        <span
+                          className={`block size-1.5 rounded-full ${dotClass}`}
+                          aria-label={formatState(session)}
+                          title={formatState(session)}
+                        />
+                      </td>
+                      <td className="px-3 py-1.5">
+                        <span
+                          className="block truncate font-mono font-medium"
+                          title={formatWorkspace(session)}
+                        >
+                          {formatWorkspace(session)}
+                        </span>
+                        {session.olderHost && (
+                          <span className="text-muted-foreground">
+                            {t('terminalInventory.previous', 'Before update')}
+                          </span>
                         )}
-                        className="text-muted-foreground hover:text-destructive"
+                      </td>
+                      <td
+                        className="px-3 py-1.5 font-mono text-[11px] text-muted-foreground"
+                        title={session.sessionId}
                       >
-                        <X />
-                      </Button>
-                    </td>
-                  </tr>
-                )
-              })}
+                        <span className="block truncate">{session.sessionId}</span>
+                      </td>
+                      <td className="w-12 px-3 py-1.5 text-right">
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onRequestKill(session)
+                          }}
+                          disabled={isBusy}
+                          aria-label={t(
+                            'auto.components.settings.ManageSessionsSection.33c2a1e1b4',
+                            'Kill session {{value0}}',
+                            { value0: session.sessionId }
+                          )}
+                          className="text-muted-foreground hover:text-destructive"
+                        >
+                          <X />
+                        </Button>
+                      </td>
+                    </tr>
+                  )
+                })}
             </tbody>
           </table>
         </div>

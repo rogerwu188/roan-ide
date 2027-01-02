@@ -1,3 +1,4 @@
+import { closedChatRecording } from './recently-closed-chat-tabs'
 import { editorTabRetirement } from '../editor/tabs/editor-tab-retirement'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import type { AppState } from '../../types'
@@ -86,6 +87,14 @@ export function createTabsCloseActions(
           worktreeId,
           (other) => other.executionHostId === tab.executionHostId
         )
+      const recordChat = closedChatRecording(
+        get,
+        tab,
+        !retainedChatView &&
+          opts?.recordClose !== 'cleanup' &&
+          opts?.recordInteraction !== false &&
+          !opts?.preserveWorktreeSelection
+      )
       if (tab.contentType === 'agent-session' && !retainedChatView) {
         const provisional =
           shouldRetainStructuredAgentSessionLaunchTab(worktreeId, tab.entityId) ||
@@ -238,6 +247,7 @@ export function createTabsCloseActions(
             : {}),
           closeHere: () => {
             closeHere()
+            recordChat()
             retireEditor()
           },
           // An editor close lands through closeFile, which owns its content.
@@ -247,7 +257,8 @@ export function createTabsCloseActions(
           // A chat tab owns its markers; nothing else retires them.
           ...(tab.contentType === 'agent-session'
             ? {
-                closed: () =>
+                closed: () => {
+                  recordChat()
                   settleAttentionRemovedBy(
                     set,
                     get,
@@ -258,6 +269,7 @@ export function createTabsCloseActions(
                       ),
                     { tabsBefore: state }
                   )
+                }
               }
             : {}),
           ...(isEditorTabContentType(tab.contentType) ? { closed: retireEditor } : {})
@@ -269,6 +281,7 @@ export function createTabsCloseActions(
         return { closedTabId: tabId, wasLastTab, worktreeId }
       }
       closeHere()
+      recordChat()
       retireEditor()
       if (opts?.recordInteraction !== false) {
         get().recordFeatureInteraction?.('terminal-tabs')

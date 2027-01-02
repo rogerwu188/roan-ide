@@ -5,8 +5,10 @@ import {
   type SessionConfigSelectOption,
   type SessionModelState
 } from '../generated/acp-protocol.generated'
-import type { AcpDialect } from '../acp-dialects/acp-dialect'
-import { isAgentSessionInteractionMode } from '../../../shared/agent-session/options/permissions/agent-session-interaction-mode'
+import {
+  isAgentSessionInteractionMode,
+  type AgentSessionInteractionMode
+} from '../../../shared/agent-session/options/permissions/agent-session-interaction-mode'
 
 type SelectOption = Extract<SessionConfigOption, { type: 'select' }>
 
@@ -121,7 +123,7 @@ export function acpEffortOption(options: readonly SessionConfigOption[]): Select
 
 /** The agent's own mode value for ROAN IDE's interaction mode, when its mode select offers it. */
 export function acpInteractionModeValue(
-  interactionModes: AcpDialect['interactionModes'],
+  interactionModes: Readonly<Record<AgentSessionInteractionMode, string>> | undefined,
   modeOption: SelectOption | null,
   value: string
 ): string | null {

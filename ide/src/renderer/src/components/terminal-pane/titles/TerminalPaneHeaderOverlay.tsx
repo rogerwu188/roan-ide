@@ -1,11 +1,14 @@
+import type { TerminalPaneHeaderOverlayProps } from './terminal-pane-header-overlay-props'
+import {
+  PaneHeaderButtons,
+  paneHeaderButtonShown,
+  isPaneHeaderButtonsTarget
+} from '@/components/pane-header/PaneHeaderButtons'
 import { TerminalPaneRecentImages } from './TerminalRecentImages'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
-import type { PaneTitleOverlayRect } from './pane-title-overlay-rects'
 import { ImeInput } from '@/lib/text-input/ime/ime-text-field'
-import type { CSSProperties, RefObject } from 'react'
 import { MessageSquarePlus, SquareSplitVertical, SquareTerminal, X } from 'lucide-react'
 import type { ManagedPane } from '@/lib/pane-manager/pane-manager-types'
-import type { PaneManager } from '@/lib/pane-manager/pane-manager'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
@@ -14,7 +17,6 @@ import {
   terminalPaneCloseLabel
 } from '../layout/close/terminal-pane-close-affordance'
 import { isImeCompositionKeyDown } from '@/lib/text-input/ime/ime-composition-keyboard-event'
-import type { PtyTransport } from '../pty-transport/pty-transport-types'
 import { TerminalPaneHeaderDropSurface } from '../input/file-drop/TerminalPaneHeaderDropSurface'
 import { TerminalPaneResumeInChatButton } from '../chat/TerminalPaneResumeInChatButton'
 import { makePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
@@ -35,54 +37,6 @@ function restoredNotice(reasons: SessionRestoredBannerPaneReasons, paneId: numbe
   return reason === 'resume-unavailable'
     ? SESSION_RESUME_UNAVAILABLE_BANNER_TEXT
     : SESSION_RESTORED_BANNER_TEXT
-}
-
-type TerminalPaneHeaderOverlayProps = {
-  tabId: string
-  worktreeId: string
-  cwd: string
-  showAlwaysOnHeaders: boolean
-  /** Used by ephemeral one-off command terminals that omit the header affordance. */
-  showSplitButton?: boolean
-  isTabPinned: boolean
-  paneCount: number
-  /** Reserved title row with derived title and actions, keeping controls clear of row-one TUI content. */
-  hasPaneHeader: boolean
-  activePaneId: number | null | undefined
-  chatPaneHeader?: { paneId: number; surface: 'light' | 'dark'; titleBg?: string } | null
-  panes: readonly ManagedPane[]
-  paneTitles: Readonly<Record<number, string>>
-  /** Pane headers cover the pane's restore banner, so they carry its notice instead. */
-  sessionRestoredBannerPaneIds: SessionRestoredBannerPaneReasons
-  paneTitleOverlayRects: Readonly<Record<number, PaneTitleOverlayRect>>
-  renamingPaneId: number | null
-  renameValue: string
-  renameInputRef: RefObject<HTMLInputElement | null>
-  titleUsesLightSurface: boolean
-  paneTitleBackground: string
-  terminalContentVisible: boolean
-  hiddenStartupStyle: CSSProperties
-  managerRef: RefObject<PaneManager | null>
-  paneTransportsRef: RefObject<Map<number, PtyTransport>>
-  /** True for native chat’s return-to-terminal control; entering chat uses the conversation action. */
-  canShowTerminal?: boolean
-  /** Flip the active pane from the native chat view back to the terminal. */
-  onShowTerminal?: () => void
-  /** Offers the tab menu's "Switch to Chat" for the active pane's own conversation. */
-  canResumeInNewNativeChat?: boolean
-  canContinueAgentSessionInNewSession?: boolean
-  onContinueAgentSessionInNewSession?: (pane: ManagedPane) => void
-  onSplitPane: (pane: ManagedPane, direction: 'vertical' | 'horizontal') => void
-  onBeginPaneDrag: (paneId: number, handle: HTMLElement, event: PointerEvent) => void
-  onActivatePaneTitleInteraction: (paneId: number) => void
-  onPaneTitleContextMenu: (event: React.MouseEvent<HTMLElement>, paneId: number) => void
-  onStartRename: (paneId: number, prefill?: string) => void
-  onRemoveTitle: (paneId: number) => void
-  onClosePane: (paneId: number) => void
-  onRenameValueChange: (value: string) => void
-  onRenameSubmit: () => void
-  onRenameCancel: () => void
-  onRenameBlur: () => void
 }
 
 export default function TerminalPaneHeaderOverlay({
@@ -127,6 +81,9 @@ export default function TerminalPaneHeaderOverlay({
   onRenameBlur
 }: TerminalPaneHeaderOverlayProps): React.JSX.Element {
   const t = useTranslate()
+  const handOffShown = useAppStoreKey('settings', (s) => paneHeaderButtonShown(s, 'hand_off'))
+  const resumeShown = useAppStoreKey('settings', (s) => paneHeaderButtonShown(s, 'resume_in_chat'))
+  const splitShown = useAppStoreKey('settings', (s) => paneHeaderButtonShown(s, 'split'))
   const recentImagesEnabled =
     useAppStoreKey('settings', (s) => s?.terminalDroppedImagesPreview) !== false
   const tabSources = usePaneHeaderTabSources(tabId, worktreeId)
@@ -177,7 +134,11 @@ export default function TerminalPaneHeaderOverlay({
               }
             : undefined
         }
-        onContextMenuCapture={(event) => onPaneTitleContextMenu(event, pane.id)}
+        onContextMenuCapture={(event) => {
+          if (!isPaneHeaderButtonsTarget(event.target)) {
+            onPaneTitleContextMenu(event, pane.id)
+          }
+        }}
         style={{
           left: overlayRect.left,
           top: overlayRect.top,
@@ -251,8 +212,18 @@ export default function TerminalPaneHeaderOverlay({
             </div>
             {/* Actions belong to the active tab; visible inactive groups show titles only. */}
             {showAlwaysOnHeaders ? (
-              <div className="pane-title-actions flex shrink-0 items-center">
-                {canContinueAgentSessionInNewSession && isActivePane ? (
+              <PaneHeaderButtons
+                available={[
+                  ...(canContinueAgentSessionInNewSession && isActivePane
+                    ? (['hand_off'] as const)
+                    : []),
+                  ...(canResumeInNewNativeChat && isActivePane && !canShowTerminal
+                    ? (['resume_in_chat'] as const)
+                    : []),
+                  ...(showSplitButton ? (['split'] as const) : [])
+                ]}
+              >
+                {handOffShown && canContinueAgentSessionInNewSession && isActivePane ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
@@ -302,14 +273,14 @@ export default function TerminalPaneHeaderOverlay({
                       {t('components.native-chat.toggle.showTerminal', 'Show terminal')}
                     </TooltipContent>
                   </Tooltip>
-                ) : canResumeInNewNativeChat && isActivePane ? (
+                ) : resumeShown && canResumeInNewNativeChat && isActivePane ? (
                   <TerminalPaneResumeInChatButton
                     tabId={tabId}
                     worktreeId={worktreeId}
                     paneKey={makePaneKey(tabId, pane.leafId)}
                   />
                 ) : null}
-                {showSplitButton ? (
+                {showSplitButton && splitShown ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
@@ -380,7 +351,7 @@ export default function TerminalPaneHeaderOverlay({
                   </Tooltip>
                 ) : null}
                 {canShowTerminal && isActivePane ? <NativeChatSettingsButton /> : null}
-              </div>
+              </PaneHeaderButtons>
             ) : null}
           </>
         )}

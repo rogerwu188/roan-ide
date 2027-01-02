@@ -3,7 +3,7 @@ import { ArrowRight } from 'lucide-react'
 import { BotChatSwitchScopeContext } from '@/components/bots/bot-chat-switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AgentVariantIcon } from '@/components/agent/icons/AgentVariantIcon'
-import { useTranslate } from '@/i18n/use-translate'
+import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { structuredAgentLabel } from '@/lib/agent-session/launch/structured-agent-session-launch-label'
 import { isTuiAgent } from '../../../../../../shared/agent-launch/catalog/tui-agent-config'
 import type { NativeChatNoticeLook } from '../../../../../../shared/native-chat/transcript/notices/native-chat-notice'
@@ -29,11 +29,16 @@ function HarnessBadge({ agent, strong }: { agent: string; strong?: boolean }): R
 
 /** A quiet inline divider showing where the chat switched from one harness to another. */
 export function NativeChatHarnessSwitchedRow({
-  look
+  look,
+  timestamp
 }: {
+  timestamp?: number | null
   look: HarnessSwitchedLook
 }): React.JSX.Element {
   const t = useTranslate()
+  const locale = useIntlLocale()
+  const time =
+    timestamp != null && Number.isFinite(new Date(timestamp).getTime()) ? new Date(timestamp) : null
   // A bot's chat other than its Home Chat: the switch left the bot's default alone.
   const botScope = useContext(BotChatSwitchScopeContext)
   const fromLabel = structuredAgentLabel(look.fromAgent)
@@ -54,6 +59,20 @@ export function NativeChatHarnessSwitchedRow({
       <HarnessBadge agent={look.fromAgent} />
       <ArrowRight aria-hidden="true" className="size-3 shrink-0 opacity-60" />
       <HarnessBadge agent={look.toAgent} strong />
+      {look.toModel && (
+        <span className="min-w-0 truncate" title={look.toModel}>
+          {look.toModel}
+        </span>
+      )}
+      {time && (
+        <time
+          className="shrink-0 tabular-nums"
+          title={time.toLocaleString(locale)}
+          dateTime={time.toISOString()}
+        >
+          · {time.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
+        </time>
+      )}
       {thisChatOnly ? <span>· {thisChatOnly}</span> : null}
     </span>
   )

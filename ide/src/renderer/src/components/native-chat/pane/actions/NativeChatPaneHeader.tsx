@@ -1,12 +1,16 @@
-import { Fragment } from 'react'
-import { MessageSquarePlus, SquareSplitVertical } from 'lucide-react'
-import { ShortcutKeyCombo } from '@/components/ui/ShortcutKeyCombo'
+import { MessageSquarePlus } from 'lucide-react'
+import {
+  PaneHeaderButtons,
+  paneHeaderButtonShown,
+  type PaneHeaderButtonId
+} from '@/components/pane-header/PaneHeaderButtons'
+import type { GlobalSettings } from '../../../../../../shared/settings/global-settings-types'
+import { NativeChatPaneSplitButton } from './NativeChatPaneSplitButton'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
 import { useAppStore } from '@/store'
 import { useAppStoreEntry, useAppStoreKey } from '@/store/use-app-store-keys'
-import { useShortcutKeyComboDetails } from '@/lib/keyboard/useShortcutLabel'
 import { agentForksConversations } from '../../../../../../shared/agent-launch/startup/agent-resume-argv'
 import type { NativeChatTabSession } from '../../../tab-bar/session-actions/tab-session-history-switch'
 import { useDocumentDarkTheme } from '@/hooks/theme/use-document-dark-theme'
@@ -67,14 +71,20 @@ export function NativeChatPaneHeader({
       isHostedBotChatTab(tab, bot, hostlessChatsAreLocal(state, worktreeId))
     )
   })
-  const continueInTerminalShown = useAppStoreKey(
-    'settings',
-    (settings) => settings?.nativeChatContinueInTerminalButton !== false
-  )
+  const shown = (button: PaneHeaderButtonId) => (settings: GlobalSettings | null) =>
+    paneHeaderButtonShown(settings, button)
+  const handOffShown = useAppStoreKey('settings', shown('hand_off'))
+  const continueInTerminalShown = useAppStoreKey('settings', shown('open_in_terminal'))
+  const splitShown = useAppStoreKey('settings', shown('split'))
+  const canContinueInTerminal =
+    !onBotPage && Boolean(nativeChat.agent && agentForksConversations(nativeChat.agent))
+  const availableButtons: PaneHeaderButtonId[] = [
+    ...(handOff ? (['hand_off'] as const) : []),
+    ...(canContinueInTerminal ? (['open_in_terminal'] as const) : []),
+    'split'
+  ]
   const documentDark = useDocumentDarkTheme()
   const light = colorScheme ? colorScheme === 'light' : !documentDark
-  const split = t('components.native-chat.splitRight', 'Split Right')
-  const splitShortcutCombos = useShortcutKeyComboDetails('terminal.splitRight')
   const handOffLabel = t(
     'components.agentSessionContinuation.handOffToAnotherAgent',
     'Hand off to agent'
@@ -103,8 +113,8 @@ export function NativeChatPaneHeader({
       {homeOf !== null && bot ? (
         <BotHomeBanner bot={bot} note={homeNote} opensPage={sharedHost === null} />
       ) : null}
-      <div className="pane-title-actions ml-auto flex shrink-0 items-center gap-0">
-        {handOff && focused ? (
+      <PaneHeaderButtons available={availableButtons} className="ml-auto gap-0">
+        {handOffShown && handOff && focused ? (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -126,55 +136,22 @@ export function NativeChatPaneHeader({
             </TooltipContent>
           </Tooltip>
         ) : null}
-        {continueInTerminalShown &&
-        !onBotPage &&
-        nativeChat.agent &&
-        agentForksConversations(nativeChat.agent) ? (
+        {continueInTerminalShown && canContinueInTerminal ? (
           <NativeChatResumeInCliButton
             tabId={tabId}
             worktreeId={worktreeId}
             nativeChat={nativeChat}
           />
         ) : null}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="pane-title"
-              size="icon-xs"
-              aria-label={split}
-              data-contextual-tour-target={focused ? 'chat-pane-split-target' : undefined}
-              onClick={(event) => {
-                event.stopPropagation()
-                actions.onSplitRight()
-              }}
-            >
-              <SquareSplitVertical className="size-3" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" sideOffset={4}>
-            <span className="inline-flex items-center gap-1.5">
-              <span>
-                {split}
-                {splitShortcutCombos.length > 0 ? ': ' : null}
-              </span>
-              {splitShortcutCombos.map((shortcut, index) => (
-                <Fragment key={JSON.stringify([shortcut.keys, shortcut.doubleTap])}>
-                  {index > 0 ? <span>{', '}</span> : null}
-                  <ShortcutKeyCombo
-                    keys={shortcut.keys}
-                    doubleTap={shortcut.doubleTap}
-                    className="gap-0.5"
-                    keyCapClassName="min-w-0 border-background/30 bg-background/10 px-1 py-0 text-3xs text-background shadow-none"
-                    separatorClassName="mx-0 text-3xs text-background/70"
-                  />
-                </Fragment>
-              ))}
-            </span>
-          </TooltipContent>
-        </Tooltip>
+        {splitShown ? (
+          <NativeChatPaneSplitButton
+            focused={focused}
+            onSplitRight={actions.onSplitRight}
+            onSplitDown={actions.onSplitDown}
+          />
+        ) : null}
         <NativeChatSettingsButton />
-      </div>
+      </PaneHeaderButtons>
     </div>
   )
 }

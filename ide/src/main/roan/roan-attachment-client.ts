@@ -1,4 +1,5 @@
 import type { RoanProjectOption, RoanTaskDetail } from '../../shared/roan/types'
+import { UPLOAD_CONFIRMATION_MS } from './roan-network'
 import { roanRequest, type RoanResponse } from './roan-http'
 
 export type RoanAttachmentUpload = {
@@ -64,7 +65,7 @@ export async function completeAttachment(
   return roanRequest<RoanAttachmentView>(
     'POST',
     `/v1/attachments/${encodeURIComponent(id)}/complete`,
-    { ...cred, body: { parts } }
+    { ...cred, body: { parts }, timeoutMs: UPLOAD_CONFIRMATION_MS }
   )
 }
 

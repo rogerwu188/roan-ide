@@ -452,7 +452,7 @@ async def fire(s, aid, caller=None):
 async def sweep(s):
     if not writable(s):
         return 0
-    due = s.db.conn.try_select(DUE, s.now())
+    due = await asyncio.to_thread(s.db.conn.try_select, DUE, s.now())
     if not due:  # Busy or no candidates. The durable cursor stays due for the next tick.
         return 0
     count = 0
@@ -483,8 +483,8 @@ async def loop(s):
         try:
             # Editors wake us after commit. Keep the one-second retry for
             # contention, failed submissions or an unavailable writer gate.
-            rows = s.db.conn.try_select("""SELECT next_run_at FROM automations WHERE enabled=1
-                                          AND next_run_at IS NOT NULL ORDER BY next_run_at,id LIMIT 1""")
+            rows = await asyncio.to_thread(s.db.conn.try_select, """SELECT next_run_at FROM automations WHERE enabled=1
+                                         AND next_run_at IS NOT NULL ORDER BY next_run_at,id LIMIT 1""")
             if rows == []:
                 delay = 30
             elif rows:

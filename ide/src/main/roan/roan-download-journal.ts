@@ -52,7 +52,12 @@ export function fileIdentity(stat: BigIntStats) {
 }
 
 export async function matchesPart(path: string, identity: string, removing = false) {
-  const stat = await lstat(path, { bigint: true }).catch(() => undefined)
+  const stat = await lstat(path, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (!removing && error.code !== 'ENOENT') {
+      throw error
+    }
+    return undefined
+  })
   return (
     !!stat && stat.isFile() && (removing || stat.nlink === 1n) && fileIdentity(stat) === identity
   )

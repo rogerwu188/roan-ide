@@ -49,6 +49,7 @@ const WORKTREE_ID_KEYED_MAP_KEYS = [
   'notificationsMutedByWorktree',
   'expandedDirs',
   'defaultTerminalTabsAppliedByWorktreeId',
+  'recentlyClosedChatTabsByWorktree',
   'recentlyClosedTabKindsByWorktree'
 ] as const satisfies readonly (keyof AppState)[]
 

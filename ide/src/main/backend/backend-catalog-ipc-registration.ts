@@ -85,6 +85,7 @@ const PROJECT_HOST_SETUP_CHANNELS = [
 ] as const
 const REPO_CREATION_CHANNELS = [
   'repos:isGitAvailable',
+  'repos:enclosingGitRepo',
   'repos:getDefaultCreateProjectParent',
   'repos:add',
   'repos:create'

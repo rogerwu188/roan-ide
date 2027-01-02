@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { hostCopyEnglish } from '../../../shared/host-copy/host-copy'
-import type * as AuthConfig from './profile-cloud-auth-config'
+import { cloudAuthConfig } from './profile-cloud-auth-config.test-fixture'
 
 const { commit } = vi.hoisted(() => ({ commit: vi.fn() }))
 
@@ -16,7 +16,7 @@ vi.mock('./profile-cloud-auth-status', () => ({
 vi.mock('./profile-cloud-auth-config', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   isRoanCloudDevAuthEnabled: () => false,
-  getRoanCloudAuthConfig: () => ({ configured: true, config: {} })
+  getRoanCloudAuthConfig: () => ({ configured: true, config: cloudAuthConfig })
 }))
 vi.mock('./profile-cloud-client', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -32,9 +32,6 @@ vi.mock('../../runtime/hosts/platform-probe/host-descriptor', () => ({
 
 import { signInCurrentRoanProfileWithCode } from './profile-cloud-code-sign-in'
 import { connectCurrentRoanProfile } from './profile-cloud-service'
-
-// The real config reader, loaded during collection: the module itself is mocked above.
-const actual = await vi.importActual<typeof AuthConfig>('./profile-cloud-auth-config')
 
 const POLICY_ERROR = 'Invalid ssoDomainHint value in managed policy.'
 const refusal = {
@@ -55,15 +52,7 @@ describe('an organization-policy refusal keeps its code on the way out', () => {
 
   it('through a code sign-in', async () => {
     commit.mockResolvedValue(refusal)
-    const configState = actual.getRoanCloudAuthConfig(
-      { ROAN_CLOUD_API_URL: 'http://127.0.0.1:9', ROAN_CLOUD_CLIENT_ID: 'client' },
-      false,
-      false
-    )
-    if (!configState.configured) {
-      throw new Error('expected a configured ROAN IDE Cloud')
-    }
-    const result = await signInCurrentRoanProfileWithCode('/user-data', configState.config, {
+    const result = await signInCurrentRoanProfileWithCode('/user-data', cloudAuthConfig, {
       code: 'c',
       codeVerifier: 'v',
       nonce: 'n',

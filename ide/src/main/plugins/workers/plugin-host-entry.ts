@@ -1,4 +1,5 @@
 // ELECTRON_RUN_AS_NODE entry: imports must stay transitively Electron-free.
+import { installFetchDispatcher } from '../../network/fetch-dispatcher'
 import { createPluginWorkerRuntime } from './child-runtime/plugin-host-runtime'
 import {
   PLUGIN_WORKER_PARENT_WATCHDOG_ENV,
@@ -7,6 +8,8 @@ import {
 import { registerPluginWorkerSourceHooks } from './child-runtime/plugin-worker-source-hooks'
 import { pluginWorkerFatal } from '../../../shared/plugins/workers/plugin-host-protocol'
 import { pluginError, type PluginEnvelope } from '../../../shared/plugins/frames/plugin-protocol'
+
+installFetchDispatcher()
 
 const PARENT_GONE_ERROR = pluginError('unavailable', 'ROAN IDE is no longer running')
 

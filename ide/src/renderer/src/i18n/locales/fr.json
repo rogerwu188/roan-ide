@@ -1,4 +1,75 @@
 {
+  "ambiguousNotice": {
+    "title": "Signaler les caractères ambigus",
+    "copy": "Encadre les caractères similaires dans le code."
+  },
+  "chatNumberLinks": {
+    "title": "Liens des numéros dans le chat",
+    "description": "Ouvre les références comme #123 dans le projet GitHub actuel."
+  },
+  "issueBlock": {
+    "badge": "Bloquée",
+    "description": "Tickets ouverts qui bloquent cette tâche · {{count}}"
+  },
+  "importSteps": {
+    "pending": "En attente",
+    "cancelled": "Importation annulée",
+    "stopping": "Annulation…"
+  },
+  "browserDriving": {
+    "active": "L’assistant utilise cette page"
+  },
+  "desktopLoad": {
+    "screen": "Garder l’écran allumé pendant la suspension de la veille",
+    "load": "Charge (1 min)"
+  },
+  "tableCopy": {
+    "action": "Copier le tableau",
+    "done": "Tableau copié",
+    "failed": "Impossible de copier le tableau."
+  },
+  "automationHistory": {
+    "search": "Rechercher une destination",
+    "noMatch": "Aucun résultat",
+    "show": "Afficher les exécutions précédentes ({{total}})",
+    "hide": "Masquer les exécutions précédentes"
+  },
+  "nestedProject": {
+    "warning": "Un dépôt Git distinct sera créé dans {{repo}}."
+  },
+  "newReview": {
+    "create": "Nouvelle demande de fusion",
+    "created": "Demande créée",
+    "open": "Ouvrir",
+    "from": "Branche source",
+    "into": "Branche cible",
+    "title": "Titre",
+    "body": "Description",
+    "draft": "Créer un brouillon"
+  },
+  "terminalQuota": {
+    "title": "Reprendre les outils au renouvellement du quota",
+    "body": "Seuls les outils lancés dans un terminal local reprennent à l’heure indiquée."
+  },
+  "terminalInventory": {
+    "previous": "Terminal d’avant la mise à jour",
+    "partial": "Certains terminaux ne peuvent pas être affichés."
+  },
+  "activityChats": {
+    "chats": "Conversations",
+    "activity": "Activité",
+    "later": "Plus tard",
+    "remind": "Me le rappeler",
+    "hour": "Dans une heure",
+    "tomorrow": "Demain matin",
+    "done": "Terminées",
+    "complete": "Marquer comme terminée",
+    "back": "Remettre dans la liste",
+    "none": "Sans projet",
+    "empty": "Aucune conversation",
+    "wake": "Une conversation vous attend.",
+    "error": "Impossible de charger l’historique."
+  },
   "agentLaunch": {
     "connectSsh": "Connectez-vous à l’hôte SSH de cet espace de travail, puis réessayez.",
     "sshUnavailable": "Le lancement dans un terminal est indisponible sur cet hôte SSH. Ouvrez un terminal dans l’espace de travail et démarrez-y l’agent.",
@@ -1439,7 +1510,8 @@
         "tabs": "Onglets",
         "terminalPanes": "Volets du terminal",
         "bots": "Bots"
-      }
+      },
+      "willLoseKeys": "Ces actions perdront leurs raccourcis : {{actions}}. Appuyez à nouveau pour confirmer."
     },
     "network": {
       "proxyUrlErrors": {
@@ -2969,6 +3041,9 @@
         "readFailed": "Impossible de lire la configuration : {{message}}",
         "readFileFallback": "Impossible de lire le fichier de configuration"
       }
+    },
+    "unifiedSidebar": {
+      "lastWorkspace": "Dernier espace de travail"
     }
   },
   "menu": {
@@ -5178,7 +5253,22 @@
         "openFileOnGitHub": "Ouvrir le fichier sur GitHub",
         "review": "Examiner",
         "reviewOnGitHub": "Examiner sur GitHub",
-        "readyForReview": "Prête pour la revue"
+        "readyForReview": "Prête pour la revue",
+        "reviewApprove": "Approuver",
+        "reviewApproveNote": "Ces modifications peuvent être fusionnées.",
+        "reviewApproved": "Pull request approuvée",
+        "reviewChangesRequested": "Modifications demandées",
+        "reviewComment": "Commenter",
+        "reviewCommentNote": "Donner un avis sans approuver.",
+        "reviewCommented": "Review envoyée",
+        "reviewFailed": "Échec de l'envoi de la review",
+        "reviewOwnVerdictUnavailable": "Indisponible sur votre propre pull request.",
+        "reviewPlaceholder": "Laisser un commentaire",
+        "reviewRequestChanges": "Demander des modifications",
+        "reviewRequestChangesNote": "Retours à traiter avant la fusion.",
+        "reviewSubmit": "Envoyer la review",
+        "reviewSubmitAction": "Envoyer une review",
+        "reviewSummary": "Résumé de la review"
       },
       "QuickOpen": {
         "1dbd3f59ff": "Déplacer",
@@ -23173,7 +23263,9 @@
         "mentionChecking": "Vérification du chat du bot…",
         "clearingHold": "Effacement de ce chat…",
         "sendingPreviousMessage": "Envoi de votre message précédent…",
-        "sendTemporarilyBlocked": "Envoi impossible pour le moment — attendez la fin de l’action en cours"
+        "sendTemporarilyBlocked": "Envoi impossible pour le moment — attendez la fin de l’action en cours",
+        "sendShortcutHint": "{{shortcut}} pour envoyer",
+        "escapeAgainToStop": "Appuyez à nouveau sur Échap pour arrêter"
       },
       "tool": {
         "result": "Résultat",
@@ -23402,7 +23494,11 @@
         "attach": "Joindre des fichiers",
         "tooManyAttachments": "Une réponse peut inclure jusqu’à {{count}} fichiers.",
         "noAttachments": "Cette question n’accepte qu’un choix ; aucun fichier ne peut y être joint.",
-        "attachFolded": "Ouvrez la question pour joindre des fichiers à sa réponse."
+        "attachFolded": "Ouvrez la question pour joindre des fichiers à sa réponse.",
+        "backToDraft": "Retour au brouillon",
+        "less": "Moins",
+        "full": "En entier",
+        "question": "Question"
       },
       "approval": {
         "title": "Autoriser {{value0}} ?",
@@ -23837,7 +23933,23 @@
         "percentLabel": "Contexte utilisé à {{percent}} %",
         "title": "Contexte",
         "estimated": "Estimation basée sur la dernière réponse.",
-        "deferredNote": "Chargé à la demande. Non compté dans le total utilisé."
+        "deferredNote": "Chargé à la demande. Non compté dans le total utilisé.",
+        "reportedFor": "Dernières données d’utilisation signalées pour {{model}}",
+        "unknownModel": "Dernières données d’utilisation signalées (modèle inconnu)",
+        "onDemand": "À la demande, non comptés",
+        "categories": {
+          "systemPrompt": "Prompt système",
+          "systemTools": "Outils système",
+          "mcpTools": "Outils MCP",
+          "mcpInstructions": "Instructions MCP",
+          "customAgents": "Agents personnalisés",
+          "memoryFiles": "Fichiers de mémoire",
+          "skills": "Skills",
+          "messages": "Messages",
+          "autocompactBuffer": "Tampon de compaction auto.",
+          "compactBuffer": "Tampon de compaction",
+          "freeSpace": "Espace libre"
+        }
       },
       "dismissDeliveryNotice": "Ignorer",
       "editDeliveryNotice": "Modifier",
@@ -25108,7 +25220,8 @@
           "switchToChatView": "Continuer dans le chat",
           "allowAutoClose": "Autoriser la fermeture automatique",
           "scrollColorsLeft": "Faire défiler les couleurs vers la gauche",
-          "scrollColorsRight": "Faire défiler les couleurs vers la droite"
+          "scrollColorsRight": "Faire défiler les couleurs vers la droite",
+          "openTerminalCopy": "Ouvrir une copie dans le terminal"
         },
         "BrowserTab": {
           "closeOthers": "Fermer les autres",
@@ -25670,7 +25783,21 @@
         "claudeArtifactToolSearchArtifacts": "artefacts",
         "claudeArtifactToolSearchPublish": "publier",
         "claudeArtifactToolSearchTokens": "jetons",
-        "claudeArtifactToolTitle": "Outil Artifact de Claude"
+        "claudeArtifactToolTitle": "Outil Artifact de Claude",
+        "followUpBehaviorShortcutCopy": "Gardez les messages et images en attente jusqu’à la fin du tour. {{shortcut}} inverse ce comportement pour un message. Si la zone est vide, cela envoie immédiatement le premier message en attente.",
+        "sendShortcutTitle": "Envoyer les messages avec",
+        "sendShortcutCopy": "Choisissez {{shortcut}} ou {{shiftShortcut}} pour ajouter des lignes avec Entrée.",
+        "sendShortcutSearchNewLine": "nouvelle ligne",
+        "sendShortcutSearchShortcut": "raccourci clavier",
+        "escapeToStopTitle": "Arrêter avec Échap",
+        "escapeToStopCopy": "Nombre d'appuis sur Échap dans la zone de message pour arrêter l'agent. Le bouton Arrêter ne demande toujours qu'un clic.",
+        "escapeToStopOptionStop": "Un appui",
+        "escapeToStopOptionConfirm": "Deux appuis",
+        "escapeToStopOptionIgnore": "Ne rien faire",
+        "escapeToStopSearchEscape": "échap",
+        "escapeToStopSearchStop": "arrêter",
+        "escapeToStopSearchTwice": "deux appuis",
+        "escapeToStopSearchNothing": "ne rien faire"
       },
       "voice": {
         "dictationLanguage": {
@@ -26728,6 +26855,10 @@
       "web": {
         "pairFromTerminal": "Pour appairer un téléphone avec ce serveur, ouvrez un terminal et exécutez `roan pair --mobile`."
       }
+    },
+    "paneHeader": {
+      "split": "Scinder",
+      "buttons": "Boutons de l’en-tête"
     }
   },
   "dashboardPopout": {
@@ -27406,7 +27537,15 @@
   "editor": {
     "richMarkdown": {
       "tooLarge": "Le fichier est plus volumineux que la limite de modification enrichie {{limit}}. Afficher le mode source à la place.",
-      "openAnyway": "Ouvert quand même"
+      "openAnyway": "Ouvert quand même",
+      "tableCellCheckbox": {
+        "label": "Basculer la case à cocher"
+      },
+      "toolbar": {
+        "insert": "Insérer",
+        "codeBlock": "Bloc de code",
+        "math": "Mathématiques"
+      }
     },
     "fileLoad": {
       "hostUnresolved": "L'hôte n'a pas pu trouver l'espace de travail de ce fichier. Il a peut-être été supprimé ou l'hôte n'en est peut-être pas encore au courant. Réessayez ou fermez cet onglet à partir de la bande d'onglets.",
@@ -30796,7 +30935,11 @@
         "rerunPermissionDenied": "Vous n'avez pas l'autorisation de relancer les vérifications sur ce dépôt. Vérifiez les scopes de votre token GitHub.",
         "rerunTargetNotFound": "Ressource GitHub à relancer introuvable — elle a peut-être expiré ou été supprimée.",
         "rerunRejected": "Impossible de relancer les vérifications — {{detail}}",
-        "rerunFailed": "Échec de la relance des vérifications : {{detail}}"
+        "rerunFailed": "Échec de la relance des vérifications : {{detail}}",
+        "reviewBodyRequired": "Rédigez un commentaire pour envoyer cette review.",
+        "reviewHeadChanged": "Actualisez la pull request et examinez son dernier commit avant d'envoyer.",
+        "reviewOwnPullRequest": "GitHub ne vous permet pas d'approuver votre propre pull request ni d'y demander des modifications.",
+        "reviewPendingElsewhere": "Vous avez une review en cours sur GitHub pour cette pull request. Envoyez-la ou abandonnez-la d'abord sur GitHub."
       },
       "gitlab": {
         "projectUnresolved": "Impossible de déterminer le projet GitLab pour ce dépôt",
@@ -36101,5 +36244,8 @@
       "hostAsleep": "{{host}} est en veille. Ces redirections fonctionneront à nouveau dès son réveil : ouvrez un terminal dessus pour le réveiller.",
       "hostNeedsUpdate": "{{host}} doit être mis à jour sur {{machine}} pour que ces redirections fonctionnent."
     }
+  },
+  "threads": {
+    "workspaceName": "Nom de l’espace de travail"
   }
 }

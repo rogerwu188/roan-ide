@@ -269,6 +269,11 @@ function ProjectPanel({
           </div>
         </div>
         <RoanTaskList
+          orderKey={
+            expectedOwner
+              ? JSON.stringify(['roan.taskOrder', expectedOwner, project, mineOnly, history])
+              : undefined
+          }
           myName={myName}
           history={history}
           tasks={heads}

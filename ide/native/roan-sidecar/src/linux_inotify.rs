@@ -42,9 +42,11 @@ impl DeferredWatchRecovery {
         if self.full_rescan {
             return;
         }
-        if self.dirs.iter().any(|existing| existing == &dir) {
+        if self.dirs.iter().any(|existing| dir.starts_with(existing)) {
             return;
         }
+        // A recursive parent crawl already includes every pending subtree.
+        self.dirs.retain(|existing| !existing.starts_with(&dir));
         if self.dirs.len() >= MAX_DEFERRED_CRAWL_DIRS {
             self.dirs.clear();
             self.full_rescan = true;

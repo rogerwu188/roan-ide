@@ -77,6 +77,7 @@ export type NativeChatComposerProps = {
   /** Interrupt the hosted agent, usually by sending ESC into the PTY. */
   onStop?: () => void
   /** False while Escape must not stop the turn, e.g. a new bot's first turn: only the Stop button does. */
+  turnId?: string | null
   escapeStops?: boolean
   /** Render an optimistic echo until the real transcript turn lands. */
   onOptimisticSend?: (text: string, imagePaths?: string[]) => string | undefined
@@ -104,6 +105,7 @@ export type NativeChatComposerProps = {
    *  no /resume, the launch workspace's skills, and a draft kept in memory until the launch. */
   launchPrompt?: { placeholder: string; onEmptySubmit: () => void }
   /** Cmd/Ctrl+Shift+Enter steers the head queued card; false when it can't. */
+  editNewestQueued?: () => boolean
   steerHead?: () => boolean
   /** The chat's own notices, shown in the composer's notice card above its input. */
   notices?: readonly NativeChatComposerNotice[]

@@ -1,3 +1,4 @@
+import { useEnclosingGitRepo } from '../create/use-enclosing-git-repo'
 import React, { useMemo, useState, type ReactNode } from 'react'
 import { ChevronDown, GitBranch, Loader2 } from 'lucide-react'
 import { DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
@@ -78,6 +79,12 @@ export function CreateStep({
   const missingServerLocationLabel = t(
     'auto.components.sidebar.AddRepoCreateStep.6ed14c0281',
     'host folder not selected'
+  )
+  const enclosing = useEnclosingGitRepo(
+    !submitDisabled && !parentDefaultPending && gitAvailability !== 'unavailable'
+      ? createParent.trim()
+      : '',
+    runtimeEnvironmentId
   )
   const isRemoteHost = Boolean(runtimeEnvironmentId)
 
@@ -238,6 +245,15 @@ export function CreateStep({
           </Collapse>
         </div>
 
+        {enclosing && (
+          <p role="status" className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {t(
+              'nestedProject.warning',
+              'This will create a separate Git repository inside {{repo}}.',
+              { repo: enclosing }
+            )}
+          </p>
+        )}
         {notice}
         {createError && (
           <p className="text-[11px] text-destructive [overflow-wrap:anywhere]" role="alert">

@@ -23,8 +23,8 @@ export function buildDiffResult(
       : { originalIsBinary: false, modifiedIsBinary: true as const }
     return {
       kind: 'binary',
-      originalContent,
-      modifiedContent,
+      originalContent: mimeType && !originalIsBinary ? '' : originalContent,
+      modifiedContent: mimeType && !modifiedIsBinary ? '' : modifiedContent,
       ...sides,
       // Why: renderer still checks legacy `isImage` before previewing, so set it for PDFs too until the contract is renamed.
       ...(mimeType ? { isImage: true, mimeType } : {}),

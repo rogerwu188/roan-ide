@@ -9,8 +9,10 @@ from server import automations, controller, controller_brief as brief, i18n, pro
 
 LOG = logging.getLogger(__name__)
 GRACE = 5
-DUE = """SELECT project FROM project_controllers
+MAX_START_FAILURES = 1 + 3  # the original task, then at most three replacements
+DUE = f"""SELECT project FROM project_controllers
          WHERE enabled=1 AND auto_owner IS NOT NULL AND holder IS NOT NULL AND pending_task IS NULL
+         AND startup_failures < {MAX_START_FAILURES}
          AND ((warned_at IS NULL AND deadline<=?) OR deadline<=?) ORDER BY deadline"""
 MODELS = {"claude_code": "Claude", "codex": "GPT", "gemini": "Gemini"}
 
@@ -56,7 +58,8 @@ def inspect(s, project, reviewed=None):
             return
         row = s.db.one("SELECT * FROM project_controllers WHERE project=?", project)
         now = s.now()
-        if not row or not row["enabled"] or not row["holder"] or not row["auto_owner"] or row["pending_task"]:
+        if (not row or not row["enabled"] or not row["holder"] or not row["auto_owner"]
+                or row["pending_task"] or row["startup_failures"] >= MAX_START_FAILURES):
             return
         email = project_roles.lead_email(s.db, project)
         if row["auto_owner"] != s.member_instance(email):
@@ -93,7 +96,8 @@ def inspect(s, project, reviewed=None):
 async def sweep(s):
     if not automations.writable(s):
         return
-    for row in s.db.conn.try_select(DUE, s.now(GRACE * 60), s.now()) or ():
+    due = await asyncio.to_thread(s.db.conn.try_select, DUE, s.now(GRACE * 60), s.now())
+    for row in due or ():
         try:
             checked = await asyncio.to_thread(inspect, s, row["project"])
             if checked:
@@ -161,6 +165,35 @@ def receipt(s, task):
         seat, _ = controller.current(s, s.task_project(task), now)
         if seat["auto_takeover"] and seat["state"] == "active":
             controller.activity(s, seat, now)
+
+
+def failed(s, task):
+    """Only final failures, inside the same transaction as the terminal task update.
+
+    The worker may fail on either side of the grant. Ignore a superseded task and
+    never charge a lease retry, a child, or a failure after the AI began work.
+    """
+    if not task.get("controller_job") or not wanted(s, task):
+        return
+    project = s.task_project(task)
+    row = s.db.one("SELECT * FROM project_controllers WHERE project=?", project)
+    if row["pending_task"] != task["id"] and not held(s, task):
+        return
+    responded = task.get("first_reply_at") or (row["pool_task"] == task["id"] and s.db.one(
+        """SELECT 1 FROM controller_audit WHERE project=? AND sequence=? AND connection=?
+           AND result='ok' AND operation!='take_controller' LIMIT 1""",
+        project, row["sequence"], row["connection"]))
+    count = 0 if responded else row["startup_failures"] + 1
+    now = s.now()
+    # Forget the failed binding, retaining return_to for the original controller.
+    # Before a grant, clearing pending_task allows the expired seat to be retried.
+    s.db.run("""UPDATE project_controllers SET startup_failures=?,pending_task=NULL,pool_task=NULL,
+             pool_lease=NULL,deadline=CASE WHEN ? THEN min(deadline,?) ELSE deadline END WHERE project=?""",
+             count, count >= MAX_START_FAILURES, now, project)
+    if count == MAX_START_FAILURES:
+        ticket = s.receipts.system_ticket(s.db, now, project, row["auto_owner"], "主控自动接手已暂停",
+            "接手任务连续启动失败，已自动补派 3 次。请检查工位并手动接手项目，接手成功后将恢复自动接手。", "site-reminder")
+        s.personal_inbox.address(s.get_task(ticket), system=True, push=True)
 
 
 def exhausted(s, task, *, requeued=False):

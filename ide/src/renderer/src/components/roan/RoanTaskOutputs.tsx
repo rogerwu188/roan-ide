@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { usePendingDownloads, downloadChanged } from './use-pending-downloads'
+import { usePendingDownloads, downloadChanged, downloadError } from './use-pending-downloads'
 import { parseRoanTimestamp } from '../../../../shared/roan/utc-time'
 import { useTranslate, useIntlLocale } from '@/i18n/use-translate'
 import { Button } from '@/components/ui/button'
@@ -155,9 +155,7 @@ function Output({
         <span role="status" className="w-full text-destructive">
           {stale
             ? t('roan.downloadChanged', 'The file changed or expired. Download it again.')
-            : state.errorCode === 'DISK_FULL'
-              ? t('roan.downloadDiskFull', 'Free up disk space and try again.')
-              : t('roan.runDownloadFailed', 'Download failed. Try again.')}
+            : downloadError(t, state.errorCode)}
         </span>
       )}
     </li>

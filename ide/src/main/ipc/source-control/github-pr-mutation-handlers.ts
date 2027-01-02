@@ -1,3 +1,10 @@
+import { submitPRReview } from '../../github/client/create/submit-pr-review'
+import {
+  GITHUB_PR_REVIEW_EVENTS,
+  type GitHubPRReviewEvent
+} from '../../../shared/github/pull-requests/pr-review-submission'
+import type { GhAccountBinding } from '../../../shared/github/accounts/account-binding'
+import { OptionalGhAccountExpectation } from '../../../shared/rpc-contract/github/github-repo-target-params'
 import type { IpcHandleRegistrar } from '../lazy-ipc-handle-group'
 import type { GitHubRepositoryIdentity as GitHubOwnerRepo } from '../../../shared/github/repositories/repository-identity'
 import type { GitHubPullRequestStateUpdate } from '../../../shared/work-items/issue-mutation-types'
@@ -31,6 +38,46 @@ function broadcastSuccessfulPRMutation(
 }
 
 export function registerGitHubPRMutationHandlers(store: Store, ipc: IpcHandleRegistrar): void {
+  ipc.handle(
+    'gh:submitPRReview',
+    async (
+      event,
+      args: GitHubRepoScopedArgs & {
+        prNumber: number
+        reviewEvent: GitHubPRReviewEvent
+        expectedGhAccount?: GhAccountBinding | null
+        body: string
+        commitId?: string | null
+        prRepo?: GitHubOwnerRepo | null
+      }
+    ) => {
+      if (
+        !Number.isSafeInteger(args.prNumber) ||
+        args.prNumber < 1 ||
+        !GITHUB_PR_REVIEW_EVENTS.includes(args.reviewEvent) ||
+        typeof args.body !== 'string' ||
+        (args.commitId != null && !normalizePRCheckHeadSha(args.commitId))
+      ) {
+        throw new Error('Invalid review')
+      }
+      const repo = assertRegisteredGitHubRepo(args, store)
+      const result = await submitPRReview(
+        repo.path,
+        {
+          prNumber: args.prNumber,
+          event: args.reviewEvent,
+          expectedGhAccount: OptionalGhAccountExpectation.parse(args.expectedGhAccount),
+          body: args.body,
+          commitId: args.commitId ?? null,
+          prRepo: args.prRepo ?? null
+        },
+        getGitHubRepoConnectionId(repo),
+        ...getGitHubLocalGitOptionArgs(store, repo)
+      )
+      broadcastSuccessfulPRMutation(result.ok, repo.path, repo.id, args.prNumber, event.sender.id)
+      return result
+    }
+  )
   ipc.handle(
     'gh:updatePRTitle',
     async (

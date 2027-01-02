@@ -66,7 +66,7 @@ export function LinearIssueDueDate({
       )}
     >
       <Icon aria-hidden className={expanded ? 'size-4' : 'size-3'} />
-      {expanded ? title : due.label}
+      {expanded || due.isOverdue ? title : due.label}
     </time>
   )
 }

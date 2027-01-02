@@ -1,3 +1,4 @@
+import { enableBrowserPinchZoom } from '../viewport/browser-pinch-zoom'
 import { ROAN_BROWSER_PAGE_GUEST_WEB_PREFERENCES_ATTRIBUTE } from '../../../../../../shared/browser/guest-lifecycle/browser-guest-web-preferences'
 import { isBlankBrowserUrl } from '@/lib/browser/palette/browser-palette-search'
 
@@ -65,6 +66,7 @@ export function createBrowserClientPageWebview(options: {
 }): Electron.WebviewTag {
   const webview =
     options.createWebview?.() ?? (options.document.createElement('webview') as Electron.WebviewTag)
+  enableBrowserPinchZoom(webview)
   webview.setAttribute('partition', options.identity.partition)
   webview.setAttribute('allowpopups', '')
   webview.setAttribute('webpreferences', ROAN_BROWSER_PAGE_GUEST_WEB_PREFERENCES_ATTRIBUTE)

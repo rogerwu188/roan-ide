@@ -215,5 +215,5 @@ export function resetNativeChatAppearanceSettings(
 export function nativeChatShowsPromptSuggestions(
   settings: { readonly nativeChatPromptSuggestions?: unknown } | null | undefined
 ): boolean {
-  return settings?.nativeChatPromptSuggestions !== false
+  return settings?.nativeChatPromptSuggestions === true
 }

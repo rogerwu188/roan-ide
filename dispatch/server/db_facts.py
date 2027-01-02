@@ -121,7 +121,7 @@ class Facts:
         if conn._transaction_owner == threading.get_ident():
             if self.dirty_all:
                 return False
-        elif conn._transaction_owner is None and conn._c.in_transaction:
+        elif conn._transaction_owner is None and conn.in_transaction:
             return False                # a bare SAVEPOINT
         late = time.monotonic() - self.looked
         if late > LOOK_S:

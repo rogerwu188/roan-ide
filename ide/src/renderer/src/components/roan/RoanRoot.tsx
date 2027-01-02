@@ -1,3 +1,4 @@
+import { ConversationReminders } from '../activity/conversations/ConversationReminders'
 import { RoanTransferStatus } from './RoanTransferStatus'
 import { RoanSiteSwitchPrompt } from './RoanSiteSwitchPrompt'
 import { useTranslate } from '@/i18n/use-translate'
@@ -11,10 +12,18 @@ import { RoanNewTaskDialog } from './RoanNewTaskDialog'
 import { applyRoanAuthStatus, initRoanAuth, useRoanAuth } from './roan-auth-state'
 import { roanUi, useRoanUi, type RoanTab } from './roan-ui-state'
 
+const ConversationCenter = React.lazy(() => import('../activity/conversations/ConversationCenter'))
+
 /** 桌面菜单和弹窗。键盘事件由应用快捷键系统统一处理。 */
 export function RoanRoot(): React.JSX.Element {
   const t = useTranslate()
 
+  const [chatFocus, setChatFocus] = React.useState<string | null>(null)
+  useEffect(() => {
+    const show = (event: Event) => setChatFocus((event as CustomEvent<string>).detail || '')
+    window.addEventListener('roan:show-conversations', show)
+    return () => window.removeEventListener('roan:show-conversations', show)
+  }, [])
   const ui = useRoanUi()
   const { status } = useRoanAuth()
 
@@ -42,6 +51,17 @@ export function RoanRoot(): React.JSX.Element {
 
   return (
     <>
+      <ConversationReminders owner={status?.reviewOwner} />
+      {chatFocus !== null && (
+        <React.Suspense fallback={null}>
+          <ConversationCenter
+            key={status?.reviewOwner}
+            owner={status?.reviewOwner}
+            focus={chatFocus}
+            close={() => setChatFocus(null)}
+          />
+        </React.Suspense>
+      )}
       <RoanTransferStatus key={status?.reviewOwner} owner={status?.reviewOwner} />
       <RoanSiteSwitchPrompt />
       {ui.loginOpen ? (

@@ -1,3 +1,7 @@
+import { NativeChatEscapeStopSetting } from './NativeChatEscapeStopSetting'
+import { NativeChatSendShortcutSetting } from './NativeChatSendShortcutSetting'
+import { getNativeChatSendShortcutLabel } from '@/lib/keyboard/native-chat-send-shortcut-label'
+import { nativeChatSendShortcut } from '../../../../../shared/native-chat/input/composer/native-chat-send-shortcut'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import { useTranslate } from '@/i18n/use-translate'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
@@ -57,7 +61,10 @@ export function ChatBehaviorSetting({
   const automaticSwitchingOn =
     hostScope.target.kind === 'local' && settings.automaticAccountSwitching === true
   const entries = getChatBehaviorEntriesByKey()
+  const sendShortcut = nativeChatSendShortcut(settings)
   const rows = [
+    entries.sendShortcut,
+    entries.escapeToStop,
     ...(settings.nativeChatPermissionMode !== undefined
       ? [getChatPermissionSearchEntry(typedPermissions)]
       : []),
@@ -197,6 +204,25 @@ export function ChatBehaviorSetting({
           ariaLabel={entries.claudeArtifactTool.title}
         />
       </SearchableSetting>
+      <SearchableSetting
+        {...entries.sendShortcut}
+        id={entries.sendShortcut.targetSectionId}
+        forceVisible={forceVisible}
+        className="max-w-none"
+      >
+        <NativeChatSendShortcutSetting
+          settings={settings}
+          updateSettings={updateSettings}
+          title={entries.sendShortcut.title}
+          description={entries.sendShortcut.description}
+        />
+      </SearchableSetting>
+      <NativeChatEscapeStopSetting
+        settings={settings}
+        updateSettings={updateSettings}
+        entry={entries.escapeToStop}
+        forceVisible={forceVisible}
+      />
       {hostQueuesMessages ? (
         <SearchableSetting
           {...entries.queueFollowUps}
@@ -206,7 +232,16 @@ export function ChatBehaviorSetting({
         >
           <SettingsSwitchRow
             label={entries.queueFollowUps.title}
-            description={entries.queueFollowUps.description}
+            description={
+              sendShortcut === 'enter'
+                ? entries.queueFollowUps.description
+                : t(
+                    'components.settings.nativeChat.followUpBehaviorShortcutCopy',
+                    'Hold messages and images until the turn ends. {{shortcut}} reverses this for one message. With an empty box, it sends the first queued message now.',
+                    { shortcut: getNativeChatSendShortcutLabel(sendShortcut, 'alternate') }
+                  )
+            }
+
             checked={queueFollowUps}
             ariaLabel={entries.queueFollowUps.title}
             onChange={() => updateSettings({ nativeChatQueueFollowUps: !queueFollowUps })}

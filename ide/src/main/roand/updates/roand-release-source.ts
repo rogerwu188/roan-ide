@@ -4,6 +4,7 @@ import {
 } from '../../../shared/app-lifecycle/identity/app-version'
 import { readFetchResponseBytesWithinLimit } from '../../../shared/network/fetch-response-body'
 import { MAIN_RELEASE_REPO, normalizeTagToVersion } from '../../../shared/updater/release-channel'
+import { directFetchWithOsTrust } from '../../network/node-system-ca'
 
 export const ROAND_UPDATE_RELEASE_BASE_URL_TEST_ENV = 'ROAN_TEST_ROAND_UPDATE_RELEASE_BASE_URL'
 
@@ -113,7 +114,7 @@ export async function fetchWithVerifiedRedirects(
     fetcher?: typeof fetch
   }
 ): Promise<{ response: Response; finalUrl: string }> {
-  const fetcher = options.fetcher ?? fetch
+  const fetcher = options.fetcher ?? directFetchWithOsTrust
   const method = options.method ?? 'GET'
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS
   let current = new URL(initialUrl)

@@ -27,6 +27,7 @@ export function ManageSessionsSection(): React.JSX.Element {
   const t = useTranslate()
   const [sessions, setSessions] = useState<PtyManagementSession[]>([])
   const [isRefreshing, setIsRefreshing] = useState(true)
+  const [listingIncomplete, setListingIncomplete] = useState(false)
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [pendingKillSession, setPendingKillSession] = useState<PtyManagementSession | null>(null)
   const [busyKind, setBusyKind] = useState<ConfirmKind | null>(null)
@@ -88,6 +89,7 @@ export function ManageSessionsSection(): React.JSX.Element {
       if (!isMounted.current || mutationInFlight.current) {
         return result.sessions
       }
+      setListingIncomplete(Boolean(result.listingIncomplete))
       setSessions(result.sessions)
       return result.sessions
     } catch (err) {
@@ -143,6 +145,7 @@ export function ManageSessionsSection(): React.JSX.Element {
     onKillAllStart: () => {
       mutationInFlight.current = true
       optimisticRollback.current = sessions
+      setListingIncomplete(true)
       setSessions([])
     },
     onKillAllError: () => {
@@ -238,6 +241,7 @@ export function ManageSessionsSection(): React.JSX.Element {
           refreshRevision={attributionRefreshRevision}
         />
         <ManageSessionsTable
+          listingIncomplete={listingIncomplete}
           sessions={sessions}
           hasLoadedOnce={hasLoadedOnce}
           sessionCount={sessionCount}

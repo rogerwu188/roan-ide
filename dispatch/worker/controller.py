@@ -19,8 +19,10 @@ def prompt(text, packet, gemini):
             'or in_progress (array of task_id and note, without status fields).')
     else:
         rules += (
-            "You already hold the seat. Use controller_action for work, update_project_brief for progress, "
-            "renew_controller before expiry. Use the supplied project, controller.session_id and sequence. "
+            "You already hold the seat. First read get_project_brief and check current tasks with "
+            "controller_action (list_tasks). Do not duplicate existing work. Use controller_action for work, "
+            "write progress with update_project_brief and call renew_controller before finishing and before "
+            "the seat expires. Use the supplied project, controller.session_id and sequence. "
             "Stop on a stale seat. Never take a second seat.")
     return text + "\n\n" + rules + "\n" + json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
 

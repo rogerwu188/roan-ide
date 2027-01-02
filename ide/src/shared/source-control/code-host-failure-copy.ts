@@ -8,6 +8,13 @@ export const CODE_HOST_FAILURE_COPY = {
   invalidRequest: 'Invalid request — {{detail}}',
   issueNotFound: 'Issue not found — it may have been deleted.',
   issueUpdateFailed: 'Failed to update issue: {{detail}}',
+  'github.reviewBodyRequired': 'Write a comment to submit this review.',
+  'github.reviewHeadChanged':
+    'Refresh the pull request and review its latest commit before submitting.',
+  'github.reviewOwnPullRequest':
+    "GitHub doesn't let you approve or request changes on your own pull request.",
+  'github.reviewPendingElsewhere':
+    'You have a review in progress on GitHub for this pull request. Submit or discard it on GitHub first.',
   'github.repoUnresolved': 'Could not resolve GitHub owner/repo for this repository',
   'github.unexpectedResponse': 'Unexpected response from GitHub',
   'github.pullRequestIdUnresolved': 'Could not resolve GitHub pull request ID',

@@ -1,3 +1,4 @@
+import type { DesktopRestartCommitMetadata } from '../mac-install/restart-metadata'
 import { randomUUID } from 'node:crypto'
 import { mkdir, open, readdir, readFile, realpath, rename, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -182,7 +183,8 @@ const COMMIT_DEADLINE_MARGIN_MS = 5_000
 /** Right before the native install: from here supervisors wait for the bundle to change. */
 export async function commitServeSupervisorPark(
   listBlockers: () => Promise<number[]>,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  desktopRestart?: DesktopRestartCommitMetadata
 ): Promise<void> {
   if (!activePark) {
     return
@@ -193,7 +195,8 @@ export async function commitServeSupervisorPark(
     await releaseServeSupervisorPark()
     throw new Error('An ROAN IDE server started again before the install began.')
   }
-  if (now() + COMMIT_DEADLINE_MARGIN_MS >= activePark.record.parkDeadlineAt) {
+  const nowMs = now()
+  if (nowMs + COMMIT_DEADLINE_MARGIN_MS >= activePark.record.parkDeadlineAt) {
     // Expired holds may have restarted servers that block ShipIt; abort installation.
     await releaseServeSupervisorPark()
     throw new Error('Paused ROAN IDE serve services resumed before the install began.')
@@ -201,10 +204,44 @@ export async function commitServeSupervisorPark(
   const record: ServeParkRecord = {
     ...activePark.record,
     phase: 'commit',
-    commitDeadlineAt: now() + SERVE_COMMIT_DEADLINE_MS
+    commitDeadlineAt: nowMs + SERVE_COMMIT_DEADLINE_MS,
+    ...(desktopRestart
+      ? {
+          committedAt: nowMs,
+          desktopRestart: true as const,
+          sourceVersion: desktopRestart.sourceVersion,
+          targetVersion: desktopRestart.targetVersion,
+          userDataDir: desktopRestart.userDataDir
+        }
+      : {})
   }
   await writeRecordDurably(activePark.dir, record)
   activePark = { ...activePark, record }
+}
+
+/** Pending durable refresh write that quit teardown must flush before exit. */
+let pendingCommitWrite: Promise<void> | null = null
+
+/** Refresh desktop restart freshness when deferred macOS staging finishes right before quit. */
+export function refreshDesktopRestartCommit(now: () => number = Date.now): Promise<void> {
+  const park = activePark
+  if (!park || park.record.phase !== 'commit' || park.record.desktopRestart !== true) {
+    return Promise.resolve()
+  }
+  const committedAt = now()
+  const record: ServeParkRecord = {
+    ...park.record,
+    committedAt
+  }
+  activePark = { ...park, record }
+  const previous = pendingCommitWrite
+  const write = (previous ?? Promise.resolve())
+    .then(() => writeRecordDurably(park.dir, record))
+    .catch(() => {
+      // Existing commit record remains on disk; never reject or wedge quit teardown.
+    })
+  pendingCommitWrite = write
+  return write
 }
 
 /** One install-on-quit commit per process; repeated will-quit passes share it. */
@@ -222,7 +259,10 @@ export function commitServeSupervisorParkOnQuit(
 
 /** Quit teardown waits on this so the process cannot exit before the record lands. */
 export function pendingServeSupervisorQuitCommit(): Promise<void> {
-  return quitCommit ?? Promise.resolve()
+  if (!quitCommit && !pendingCommitWrite) {
+    return Promise.resolve()
+  }
+  return Promise.all([quitCommit, pendingCommitWrite]).then(() => undefined)
 }
 
 async function writeQuitCommit(
@@ -259,13 +299,24 @@ async function writeQuitCommit(
 /** Any aborted install: parked supervisors resume the old bundle right away. */
 export async function releaseServeSupervisorPark(): Promise<void> {
   const park = activePark
+  const pendingWrite = pendingCommitWrite
   activePark = null
   quitCommit = null
+  pendingCommitWrite = null
   if (!park) {
     return
   }
+  await pendingWrite
+  const {
+    committedAt: _committedAt,
+    desktopRestart: _desktopRestart,
+    sourceVersion: _sourceVersion,
+    targetVersion: _targetVersion,
+    userDataDir: _userDataDir,
+    ...baseRecord
+  } = park.record
   try {
-    await writeRecordDurably(park.dir, { ...park.record, phase: 'unpark' })
+    await writeRecordDurably(park.dir, { ...baseRecord, phase: 'unpark' })
   } catch {
     // The park and commit deadlines still end the hold on their own.
   }

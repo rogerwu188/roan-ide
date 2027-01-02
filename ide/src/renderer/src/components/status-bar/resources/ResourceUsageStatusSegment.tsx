@@ -173,9 +173,7 @@ export const ResourceUsageStatusSegment = React.memo(
                   {renderResourceUsagePopoverHeaderActions(
                     {
                       daemonActions,
-                      beforeMenu: controller.machine.hasOtherMachines && (
-                        <UsageMachineSwitcher machine={controller.machine} iconOnly />
-                      ),
+                      beforeMenu: <UsageMachineSwitcher machine={controller.machine} iconOnly />,
                       serverShown: serverEnvironmentId !== null,
                       stale:
                         (controller.selectedTab === 'resources' ||

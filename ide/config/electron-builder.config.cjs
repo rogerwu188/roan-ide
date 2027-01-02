@@ -106,8 +106,7 @@ const {
 const { assertNotDarkBuild } = require('./dark-build-switches.cjs')
 const {
   applyWindowsInstallerArchiveFilter,
-  getWindowsInstallerArtifactName,
-  getWindowsUpdateChannelPublishOptions
+  getWindowsInstallerArtifactName
 } = require('./windows-package-architecture.cjs')
 
 applyWindowsInstallerArchiveFilter()
@@ -184,8 +183,6 @@ const extraMetadata = buildElectronBuilderExtraMetadata({
   isWindowsBuild,
   windowsSigningProvider: process.env.ROAN_WINDOWS_SIGNING_PROVIDER
 })
-// Separate dev-channel repos: 24 hourly tags/day would evict stable/RC from the ten-entry release feed; isolate adhoc from hourly subscribers too.
-const devChannelRepo = isHourlyChannel ? 'roan-hourly' : isAdhocChannel ? 'roan-adhoc' : null
 const appId = 'life.roan.ide'
 const featureWallResources = {
   from: 'resources/onboarding/feature-wall',
@@ -474,6 +471,9 @@ module.exports = {
     // `roan agent hooks` gives main hook code an app environment in the CLI process.
     'out/main/backend/node-service-environment.js',
     'out/main/mcp-servers/agent-files/mcp-connect-bridge.js',
+    'out/main/acp/generated/acp-protocol.generated.js',
+    'out/main/acp/options/acp-select-choices.js',
+    'out/main/acp/transport/acp-json-rpc-peer.js',
     'out/main/daemon-entry.js',
     'out/main/daemon-relay-entry.js',
     'out/main/session-scanner-service-entry.js',
@@ -494,6 +494,7 @@ module.exports = {
     'out/main/roand/instance-lock/roand-stale-lock-reclaim.js',
     'out/main/roand/profile-state/roand-host-identity-reset.js',
     'out/main/managed-server/roand-serve-update-runtime.js',
+    'out/main/network/fetch-dispatcher.js',
     // Unpack plain-Node/CLI/daemon shared chunks and non-JS ?asset&asarUnpack assets; desktop main JS chunks stay inside app.asar.
     'out/main/chunks/node-*.js',
     'out/main/chunks/!(*.js)',
@@ -546,6 +547,16 @@ module.exports = {
           )
         }
       ),
+      ...(context.electronPlatformName === 'darwin'
+        ? [
+            import('./scripts/native-build/macos/build-process-query-macos.mjs').then(
+              ({ buildProcessQueryMacos }) => {
+                const arch = normalizeElectronArchitecture(context.arch)
+                buildProcessQueryMacos({ target: `darwin-${arch}` })
+              }
+            )
+          ]
+        : []),
       import('./scripts/native-build/build-roan-sidecar.mjs').then(({ buildRoanSidecar }) => {
         const sidecarName =
           context.electronPlatformName === 'win32' ? 'roan-sidecar.exe' : 'roan-sidecar'
@@ -801,7 +812,10 @@ module.exports = {
       await signMacStandaloneHelper(packagedTerminalHostBin, 'roan terminal host', context.packager)
       // Strip unreachable foreign CPU slices from host-macOS fat binaries before signing.
       thinMacFatResourceBinaries(resourcesDir, macSliceArch(context.arch, 'macOS binary thinning'))
-      await signMacComputerUseHelper(join(resourcesDir, 'ROAN IDE Computer Use.app'), context.packager)
+      await signMacComputerUseHelper(
+        join(resourcesDir, 'ROAN IDE Computer Use.app'),
+        context.packager
+      )
       const menuBarApp = join(resourcesDir, 'ROAN IDE Menu Bar.app')
       if (!existsSync(join(menuBarApp, 'Contents', 'MacOS', 'roan-menu-bar'))) {
         throw new Error('Missing ROAN IDE Menu Bar helper app')
@@ -835,6 +849,11 @@ module.exports = {
       await signMacStandaloneHelper(
         finalizePackagedProviderExec(resourcesDir, 'darwin'),
         'roan-provider-exec',
+        context.packager
+      )
+      await signMacStandaloneHelper(
+        join(resourcesDir, '..', 'MacOS', 'roan-process-query'),
+        'roan-process-query',
         context.packager
       )
       await packageMacTerminalHost(join(resourcesDir, '..', '..'), context)
@@ -906,6 +925,7 @@ module.exports = {
     ]
   },
   nsis: {
+    oneClick: false,
     artifactName: getWindowsInstallerArtifactName(),
     shortcutName: '${productName}',
     uninstallDisplayName: '${productName}',
@@ -950,7 +970,7 @@ module.exports = {
       '/Contents/Resources/ROAN IDE Menu Bar\\.app(?:/|$)',
       // afterPack signs these with their own entitlements; osx-sign would replace them with entitlementsInherit (#27320).
       '/Contents/Resources/ROAN IDE Computer Use\\.app(?:/|$)',
-      '/Contents/MacOS/roan-(notification-status|keyboard-layout|process-footprint|socket-owner|provider-exec)$',
+      '/Contents/MacOS/roan-(notification-status|keyboard-layout|process-footprint|socket-owner|provider-exec|process-query)$',
       ...macTerminalHostSignIgnore
     ],
     extendInfo: macUsageDescriptions,
@@ -1002,6 +1022,10 @@ module.exports = {
       {
         from: 'native/provider-exec/.build/darwin-${arch}/roan-provider-exec',
         to: 'MacOS/roan-provider-exec'
+      },
+      {
+        from: 'native/process-query-macos/.build/darwin-${arch}/roan-process-query',
+        to: 'MacOS/roan-process-query'
       }
     ],
     target: [
@@ -1077,7 +1101,9 @@ module.exports = {
     category: 'Development;IDE'
   },
   appImage: {
-    artifactName: isLinuxArm64Release ? 'ROAN-IDE-${version}-linux-arm64.${ext}' : 'ROAN-IDE-${version}-linux-${arch}.${ext}'
+    artifactName: isLinuxArm64Release
+      ? 'ROAN-IDE-${version}-linux-arm64.${ext}'
+      : 'ROAN-IDE-${version}-linux-${arch}.${ext}'
   },
   deb: {
     packageName: 'roan-ide',

@@ -247,13 +247,18 @@ export async function roanRequest<T>(
 }
 
 /** 用给定密钥校验登录身份（GET /v1/me），不落盘、不记日志。 */
-export async function getMeWithKey(key: string, baseUrl?: string): Promise<RoanResponse<RoanMe>> {
-  return roanRequest<RoanMe>('GET', '/v1/me', { key, baseUrl, timeoutMs: 3_000 })
+export async function getMeWithKey(
+  key: string,
+  baseUrl?: string,
+  timeoutMs = 3_000
+): Promise<RoanResponse<RoanMe>> {
+  return roanRequest<RoanMe>('GET', '/v1/me', { key, baseUrl, timeoutMs })
 }
 
 export async function currentReviewOwner(
   baseUrl?: string,
-  credentials?: Awaited<ReturnType<typeof loadRoanKey>>
+  credentials?: Awaited<ReturnType<typeof loadRoanKey>>,
+  timeoutMs?: number
 ): Promise<string | undefined> {
   baseUrl ??= await readRoanBaseUrl()
   const { key, email } = credentials ?? (await loadRoanKey(baseUrl))
@@ -263,7 +268,7 @@ export async function currentReviewOwner(
   if (email) {
     return reviewOwner(baseUrl, email)
   }
-  const identity = await getMeWithKey(key, baseUrl)
+  const identity = await getMeWithKey(key, baseUrl, timeoutMs)
   return identity.ok ? reviewOwner(baseUrl, identity.data?.email) : undefined
 }
 

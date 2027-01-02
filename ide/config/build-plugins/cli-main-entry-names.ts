@@ -16,6 +16,7 @@ export const CLI_MAIN_ENTRY_NAMES = [
   'roand/instance-lock/roand-stale-lock-reclaim',
   'roand/profile-state/roand-host-identity-reset',
   'managed-server/roand-serve-update-runtime',
+  'network/fetch-dispatcher',
   'plugins/artifacts/plugin-artifact-validation',
   'plugins/artifacts/plugin-content-hash',
   'plugins/artifacts/plugin-host-call-validation',
@@ -37,5 +38,9 @@ export const CLI_MAIN_ENTRY_NAMES = [
   // The CLI's own app environment, so main-process hook removers can resolve profile paths.
   'backend/node-service-environment',
   // `roan mcp connect` gets the MCP SDK (a devDependency) bundled in; the packaged CLI can't resolve it.
-  'mcp-servers/agent-files/mcp-connect-bridge'
+  'mcp-servers/agent-files/mcp-connect-bridge',
+  // `roan acp` and `roan muse` talk to the tool from the CLI process.
+  'acp/generated/acp-protocol.generated',
+  'acp/options/acp-select-choices',
+  'acp/transport/acp-json-rpc-peer'
 ] as const

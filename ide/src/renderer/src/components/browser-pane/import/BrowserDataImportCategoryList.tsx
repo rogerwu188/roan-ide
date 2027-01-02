@@ -4,6 +4,7 @@ import { Switch } from '@/components/ui/switch'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import type {
+  BrowserImportProgress,
   BrowserDataImportSelection,
   BrowserImportCategory
 } from '../../../../../shared/browser/import/browser-data-import-types'
@@ -22,6 +23,7 @@ type BrowserDataImportCategoryListProps = {
   importing: boolean
   effectiveSelection: BrowserDataImportSelection
   activeCategories: BrowserDataImportSelection
+  progress?: Partial<Record<BrowserImportCategory, BrowserImportProgress['status']>>
   onToggle: (category: BrowserImportCategory, checked: boolean) => void
   /** Opened under the Cookies row by its summary button while cookies are selected. */
   cookiesDetail?: React.ReactNode
@@ -37,6 +39,7 @@ export function BrowserDataImportCategoryList({
   importing,
   effectiveSelection,
   activeCategories,
+  progress,
   onToggle,
   cookiesDetail,
   cookiesSummary
@@ -60,7 +63,9 @@ export function BrowserDataImportCategoryList({
         const disabled = importing || !hasSource || blockedByRemote || blockedByBrowser
         const checked = effectiveSelection[category]
         const switchId = `${idPrefix}-${category}`
-        const isRunningRow = importing && activeCategories[category]
+        const status = progress?.[category]
+        const showProgress = importing && activeCategories[category]
+        const isRunningRow = showProgress && status === 'running'
         const showCookiesSummary = category === 'cookies' && hasCookiesDetail && cookiesSummary
 
         const rowContent = (
@@ -116,6 +121,23 @@ export function BrowserDataImportCategoryList({
                 />
                 <span className="sr-only">{t('browser.import.importing', 'Importing…')}</span>
               </span>
+            ) : showProgress ? (
+              <span
+                role="status"
+                className={cn(
+                  'text-xs text-muted-foreground',
+                  status === 'error' && 'text-destructive',
+                  status === 'success' && 'text-status-success'
+                )}
+              >
+                {status === 'success'
+                  ? t('browser.import.status.success', 'Imported')
+                  : status === 'warning'
+                    ? t('browser.import.status.warning', 'Imported with warnings')
+                    : status === 'error'
+                      ? t('browser.import.status.error', 'Failed')
+                      : t('importSteps.pending', 'Waiting')}
+              </span>
             ) : (
               <Switch
                 id={switchId}
@@ -131,7 +153,7 @@ export function BrowserDataImportCategoryList({
           </>
         )
 
-        const row = isRunningRow ? (
+        const row = showProgress ? (
           <div className="flex items-center justify-between gap-3 px-3.5 py-3 opacity-80">
             {rowContent}
           </div>

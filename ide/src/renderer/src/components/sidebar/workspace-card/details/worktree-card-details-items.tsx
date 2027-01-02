@@ -229,6 +229,7 @@ export function WorktreeCardReferenceDetailsHover({
   return (
     <WorktreeCardDetailsHover
       workspace={worktree}
+      projectName={repo?.displayName}
       linkedItems={linkedItems}
       referenceDetails={card.referenceDetails}
       onManageLinks={affiliateListMode ? undefined : card.handleManageLinks}
@@ -273,6 +274,7 @@ export function WorktreeCardMetaDetailsHover({
   return (
     <WorktreeCardDetailsHover
       workspace={worktree}
+      projectName={repo?.displayName}
       referenceDetails={card.referenceDetails}
       onManageLinks={affiliateListMode ? undefined : card.handleManageLinks}
       issue={metaIssue}
@@ -330,6 +332,7 @@ export function WorktreeCardIdentityHover({
   return (
     <WorktreeCardDetailsHover
       workspace={worktree}
+      projectName={repo?.displayName}
       referenceDetails={card.referenceDetails}
       onManageLinks={affiliateListMode ? undefined : card.handleManageLinks}
       issue={hoverIssue}

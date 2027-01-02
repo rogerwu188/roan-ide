@@ -467,6 +467,35 @@ describe('uploadChatAttachment', () => {
     }
   )
 
+  it('waits for slow storage and scheduler acknowledgements without aborting or confirming early', async () => {
+    vi.useFakeTimers()
+    const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController()
+      setTimeout(() => controller.abort(), ms)
+      return controller.signal
+    })
+    try {
+      const request = fetch
+      const aborted: boolean[] = []
+      vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+        const response = await request(url, init)
+        if (init.method === 'PUT' || url.endsWith('/complete')) {
+          await vi.advanceTimersByTimeAsync(65_000)
+          aborted.push(!!init.signal?.aborted)
+        }
+        return response
+      })
+      const { out, events } = await tracked('slow')
+      expect(aborted).toEqual([false, false])
+      expect(out.ok).toBe(true)
+      expect(events.slice(0, -1).some((event) => event.confirmed || event.offline)).toBe(false)
+      expect(events.at(-1)).toMatchObject({ confirmed: true, finished: true })
+    } finally {
+      deadline.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
   it('never confirms an upload the scheduler refuses after every byte was sent', async () => {
     server.storageFault = () => new Response(null, { status: 200 })
     const { out, events } = await tracked('0123456789')

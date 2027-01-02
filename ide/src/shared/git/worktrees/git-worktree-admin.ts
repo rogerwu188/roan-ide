@@ -104,6 +104,14 @@ async function readWorktreeAdminDirectories(
   return [{ gitDir: commonDir, isMain: true }, ...linked]
 }
 
+export async function listLinkedWorktreePaths(
+  repoPath: string,
+  options: GitAdminReadOptions = {}
+): Promise<string[]> {
+  const directories = await readWorktreeAdminDirectories(repoPath, options)
+  return directories.flatMap((entry) => entry.worktreePath ?? [])
+}
+
 /** Recheck that a previously resolved admin directory still points back to the same worktree path. */
 export async function doesLinkedWorktreeAdminMatchPath(
   adminDir: string,

@@ -33,7 +33,7 @@ export function buildWindowsAgentHookPostCommand(
     'if defined ROAN_HOOK_CURL_CFG (',
     invoke(`-K "${env('ROAN_HOOK_CURL_CFG')}"`),
     ') else (',
-    invoke(`-H "X-ROAN IDE-Agent-Hook-Token: ${env('ROAN_AGENT_HOOK_TOKEN')}"`),
+    invoke(`-H "X-ROAN-Agent-Hook-Token: ${env('ROAN_AGENT_HOOK_TOKEN')}"`),
     ')'
   ].join('\r\n')
 }
@@ -62,7 +62,7 @@ export function buildWindowsAgentHookCurlPostCommand(source: AgentHookSource): s
     'if defined ROAN_HOOK_CURL_CFG (',
     invoke('-K "%ROAN_HOOK_CURL_CFG%"'),
     ') else (',
-    invoke('-H "X-ROAN IDE-Agent-Hook-Token: %ROAN_AGENT_HOOK_TOKEN%"'),
+    invoke('-H "X-ROAN-Agent-Hook-Token: %ROAN_AGENT_HOOK_TOKEN%"'),
     ')'
   ].join('\r\n')
 }

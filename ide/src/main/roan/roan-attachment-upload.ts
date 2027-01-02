@@ -28,7 +28,8 @@ import {
   fail,
   fromResponse,
   resolveIdentity,
-  stillSameOwner,
+  confirmAttachmentOwner,
+  ownerCheckFailure,
   cleanProject,
   projectListed,
   safeFileName
@@ -190,12 +191,9 @@ export async function uploadChatAttachment(
       fromResponse(done, translateMain('roan.couldntConfirmUpload', 'Couldn’t confirm upload'))
     )
   }
-  if (!(await stillSameOwner(cred, owner))) {
-    // 上传途中换了账号：不登记给新账号使用，草稿由调度中心按期清理。
-    return fail(
-      'ROAN_ACCOUNT_CHANGED',
-      translateMain('roan.accountChangedReopenTheTask', 'Account changed. Reopen the task.')
-    )
+  const same = await confirmAttachmentOwner(cred, owner)
+  if (!same) {
+    return ownerCheckFailure(same)
   }
   rememberAttachment(view.id, view.task_id, scope)
   transferConfirmed()

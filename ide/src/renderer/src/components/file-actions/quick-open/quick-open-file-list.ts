@@ -1,3 +1,14 @@
+import {
+  type RuntimeFileListState,
+  useCombinedListing,
+  NO_LISTING,
+  cleanRuntimeFileListError
+} from './quick-open-listing-state'
+export { type RuntimeFileListState, cleanRuntimeFileListError } from './quick-open-listing-state'
+import {
+  isRemoteFileListingNearByteLimit,
+  useCappedListingHostSearch
+} from './quick-open-host-search'
 import { workspaceFileRoot } from '@/lib/files/search/workspace-file-root'
 import { getRuntimeFileListTarget, useKeyedExcludeRequest } from './quick-open-file-list-target'
 
@@ -23,7 +34,6 @@ import {
   type CappedLocalListing
 } from '@/components/file-actions/quick-open/quick-open-capped-local-listing'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
-import { unwrapIpcErrorMessage } from '@/runtime/errors/ipc-error'
 import { useFileListWorktree } from '@/store/workspaces/selection/use-selected-worktree'
 import { useWorktreesForRepo } from '@/store/slices/worktrees/listing/use-worktree-catalog'
 import type { FileExplorerOperationOwner } from '@/components/right-sidebar/file-explorer/tree/file-explorer-types'
@@ -34,38 +44,12 @@ import {
 } from '@/components/right-sidebar/file-explorer/navigation/file-explorer-operation-owner'
 import { runtimeTargetForOwnerEnvironment } from '@/runtime/rpc/targets/runtime-client-target'
 
-export type RuntimeFileListState = {
-  files: string[]
-  loading: boolean
-  loadError: string | null
-  recentError?: string | null
-  truncated?: boolean
-  operationOwner?: FileExplorerOperationOwner
-  /** The host never listed this query (too large for a remote path search), so empty is not a miss. */
-  querySkipped?: boolean
-}
-
-/** Files settled for one request key; local listings key without the query, so they answer every query. */
-type RuntimeFileListing = {
-  requestKey: string
-  files: string[]
-  truncated: boolean
-  recentError?: string | null
-}
-
-const NO_LISTING: RuntimeFileListing = { requestKey: '', files: [], truncated: false }
-
-export function cleanRuntimeFileListError(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error)
-  // Main's typed refusals (WslDistroStoppedError: …) arrive with their class name; drop it too.
-  return unwrapIpcErrorMessage(raw) ?? raw
-}
-
 export function useRuntimeFileListForWorktree({
   enabled,
   worktreeId,
   query,
   hostFilterWhenCapped = false,
+  searchWhenCapped = false,
   recentPaths
 }: {
   enabled: boolean
@@ -74,6 +58,7 @@ export function useRuntimeFileListForWorktree({
   recentPaths?: readonly string[]
   /** When a local listing hits its cap, re-list with `query` applied as the Explorer name filter on the host. */
   hostFilterWhenCapped?: boolean
+  searchWhenCapped?: boolean
 }): RuntimeFileListState {
   // Why: folder workspaces live in the known-worktree catalog, not worktreesByRepo.
   const worktree = useFileListWorktree(worktreeId)
@@ -109,8 +94,8 @@ export function useRuntimeFileListForWorktree({
     activeTargetStatus === 'connecting' ||
     activeTargetStatus === 'deploying-relay' ||
     activeTargetStatus === 'reconnecting'
-  const usesRuntimePathSearch =
-    (runtimeEnvironmentId !== null || connectionId !== undefined) && query !== undefined
+  const remoteHost = runtimeEnvironmentId !== null || connectionId !== undefined
+  const usesRuntimePathSearch = !searchWhenCapped && remoteHost && query !== undefined
   const remoteQuery = usesRuntimePathSearch ? query.trim() : ''
   const remoteQueryTooLarge = usesRuntimePathSearch && isQuickOpenRemoteQueryTooLarge(remoteQuery)
   const includeIgnored = useAppStoreKey(
@@ -198,7 +183,9 @@ export function useRuntimeFileListForWorktree({
       }).then((files) => ({
         // A full caller-capped page may have more paths; surface possible truncation instead of silently calling it complete (#12547).
         files,
-        truncated: files.length >= QUICK_OPEN_LISTING_MAX_RESULTS
+        truncated:
+          files.length >= QUICK_OPEN_LISTING_MAX_RESULTS ||
+          (searchWhenCapped && remoteHost && isRemoteFileListingNearByteLimit(files))
       }))
     const request =
       usesRuntimePathSearch && remoteQuery.length > 0
@@ -302,16 +289,33 @@ export function useRuntimeFileListForWorktree({
     worktreePath,
     remoteQuery,
     remoteQueryTooLarge,
-    usesRuntimePathSearch
+    usesRuntimePathSearch,
+    remoteHost,
+    searchWhenCapped
   ])
 
-  return {
-    files: currentListing.files,
-    loading: loading || connectionPending,
+  const search =
+    searchWhenCapped && startsRequest && !connectionPending && currentListing.truncated
+      ? (query?.trim() ?? '')
+      : ''
+  const skipped = remoteHost && isQuickOpenRemoteQueryTooLarge(search)
+  const host = useCappedListingHostSearch({
+    query: skipped ? '' : search,
+    listingKey: eligibilityKey,
+    worktreeId,
+    worktreePath: worktreePath ?? null,
+    runtimeEnvironmentId,
+    connectionId,
+    includeIgnored,
+    followSymlinks,
+    excludePaths: excludeRequest.paths
+  })
+  return useCombinedListing(
+    host,
+    currentListing,
+    loading || connectionPending,
     loadError,
-    truncated: currentListing.truncated,
-    recentError: currentListing.recentError,
-    operationOwner: listedOperationOwner,
-    querySkipped: enabled && usesRuntimePathSearch && remoteQueryTooLarge
-  }
+    listedOperationOwner,
+    skipped || (enabled && usesRuntimePathSearch && remoteQueryTooLarge)
+  )
 }

@@ -305,10 +305,10 @@ describe('agent hook token auth and argv isolation', () => {
       ).toString('base64')
       writeFileSync(
         join(endpointDir, AGENT_HOOK_CURL_CONFIG_FILE_NAME),
-        'header = "X-ROAN IDE-Agent-Hook-Token: stale-token"\n',
+        'header = "X-ROAN-Agent-Hook-Token: stale-token"\n',
         { mode: 0o600 }
       )
-      writeFileSync(paneCurlPath, `header = "X-ROAN IDE-Agent-Hook-Meta: ${staleMetaB64}"\n`, {
+      writeFileSync(paneCurlPath, `header = "X-ROAN-Agent-Hook-Meta: ${staleMetaB64}"\n`, {
         mode: 0o600
       })
       writeFileSync(argvLog, '')

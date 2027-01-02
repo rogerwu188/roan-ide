@@ -1,3 +1,7 @@
+import {
+  defaultTerminalScopeAsyncRunner,
+  type TerminalScopeAsyncRunner
+} from './terminal-slice-binding'
 import { access, stat } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import { DAEMON_SCOPE_UNIT_PREFIX } from './daemon-cgroup-scope'
@@ -12,12 +16,17 @@ import {
 /** Top-level and unbound: an agent the app launched must not stop when the daemon does. */
 export const APP_PROVIDER_SLICE = 'roan_agents.slice'
 
+export const providerScopeProperties = [
+  '--property=OOMPolicy=continue',
+  '--property=TimeoutStopSec=5s'
+]
 export type ProviderOwnerScopeRuntime = Pick<
   TerminalScopeRuntime,
   'slice' | 'systemdRun' | 'envBinary' | 'noExpandEnvironment' | 'launchId'
 > & {
   managerRuntimeDir: string | null
   sliceCgroupPath?: string
+  oomContinue?: boolean
 }
 
 async function hasReachableBusAsync(runtimeDir: string): Promise<boolean> {
@@ -55,6 +64,7 @@ export type AppProviderScopeDeps = {
   env?: NodeJS.ProcessEnv
   uid?: number
   canonicalRuntimeDir?: string | null
+  runScopeProbe?: TerminalScopeAsyncRunner
   readDaemonScopeUnit: () => Promise<string | null>
   sliceExists?: (path: string) => Promise<boolean>
   findExecutable?: (name: string) => Promise<string | null>
@@ -109,7 +119,34 @@ export async function resolveAppProviderOwnerScope(
   if (noExpandEnvironment === null) {
     return null
   }
+  let oomContinue = false
+  if (managerRuntimeDir) {
+    const probeEnv: NodeJS.ProcessEnv = { ...env, XDG_RUNTIME_DIR: managerRuntimeDir }
+    delete probeEnv.DBUS_SESSION_BUS_ADDRESS
+    try {
+      const run = deps.runScopeProbe ?? defaultTerminalScopeAsyncRunner
+      const result = await run(
+        systemdRun,
+        [
+          '--user',
+          '--scope',
+          '--quiet',
+          '--collect',
+          ...(noExpandEnvironment ? ['--expand-environment=no'] : []),
+          `--slice=${APP_PROVIDER_SLICE}`,
+          ...providerScopeProperties,
+          '--',
+          '/bin/true'
+        ],
+        probeEnv
+      )
+      oomContinue = result.code === 0 && !result.timedOut
+    } catch {
+      // Older managers may not recognize the policy.
+    }
+  }
   return {
+    oomContinue,
     slice: APP_PROVIDER_SLICE,
     systemdRun,
     envBinary,

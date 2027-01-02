@@ -66,6 +66,7 @@ export type WorktreeCardMetaBadgesRootProps = WorktreeCardMetaBadgesProps &
 
 export type WorktreeCardDetailsHoverProps = WorktreeCardMetaBadgesProps & {
   workspace?: Worktree
+  projectName?: string
   onManageLinks?: (event: React.MouseEvent) => void
   children: React.ReactElement
   branchName?: string

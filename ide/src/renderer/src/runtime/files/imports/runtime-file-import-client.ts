@@ -94,6 +94,9 @@ export async function importExternalPathsToRuntime(
   const results: ImportItemResult[] = []
   const reservedNames = new Set<string>()
 
+  if (!staged.sources.some((source) => source.status === 'staged')) {
+    return { results: staged.sources.filter((source) => source.status !== 'staged') }
+  }
   await ensureRuntimeDirectory(context, destinationDir, importSession)
   await ensureRuntimeDropStagingIgnored(context, destinationDir, importSession)
   // The ignore step swallows a stale session; re-check before results that never reach the host.
@@ -117,9 +120,17 @@ export async function importExternalPathsToRuntime(
         )
       })
       const destPath = joinPath(destinationDir, finalName)
-      const destRelativePath = joinRuntimeRelativePath(destinationArgs.relativePath, finalName)
+      const destRelativePath = joinRuntimeRelativePath(
+        destinationArgs.relativePath,
+        finalName,
+        context.worktreePath
+      )
       for (const entry of source.entries) {
-        const entryRelativePath = joinRuntimeRelativePath(destRelativePath, entry.relativePath)
+        const entryRelativePath = joinRuntimeRelativePath(
+          destRelativePath,
+          entry.relativePath,
+          context.worktreePath
+        )
         if (entry.kind === 'directory') {
           await callRuntimeFileImportMutation(
             importSession,
@@ -140,6 +151,7 @@ export async function importExternalPathsToRuntime(
           context.worktreeId,
           entryRelativePath,
           {
+            worktreePath: context.worktreePath,
             sourceRootPath: source.sourcePath,
             entryRelativePath: entry.relativePath,
             expected: {

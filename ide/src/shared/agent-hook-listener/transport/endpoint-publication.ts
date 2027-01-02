@@ -78,7 +78,7 @@ export function writeEndpointFile(
     }[] = [
       {
         targetPath: curlConfigPath,
-        content: () => `header = "X-ROAN IDE-Agent-Hook-Token: ${fields.token}"${separator}`,
+        content: () => `header = "X-ROAN-Agent-Hook-Token: ${fields.token}"${separator}`,
         optional: true
       },
       {

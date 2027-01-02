@@ -1,3 +1,4 @@
+import type { GitHubPRReviewEvent } from '../../../shared/github/pull-requests/pr-review-submission'
 import type { GhAccountBinding } from '../../../shared/github/accounts/account-binding'
 import { ipcRenderer } from 'electron'
 import { subscribeToIpc } from '../subscribe-to-ipc'
@@ -90,6 +91,18 @@ export const ghMutationsAndProjectsApi = {
     prRepo?: GitHubOwnerRepo | null
   }): Promise<{ ok: true } | { ok: false; error: string }> =>
     ipcRenderer.invoke('gh:removePRReviewers', args),
+  submitPRReview: (args: {
+    repoPath: string
+    repoId?: string | null
+    sourceContext?: TaskSourceContext | null
+    prNumber: number
+    reviewEvent: GitHubPRReviewEvent
+    expectedGhAccount?: GhAccountBinding | null
+    body: string
+    commitId?: string | null
+    prRepo?: GitHubOwnerRepo | null
+  }): Promise<{ ok: true } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('gh:submitPRReview', args),
   updateIssue: (args: {
     repoPath: string
     repoId?: string | null

@@ -77,7 +77,7 @@ async function statusLine(modelId: string): Promise<void> {
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
       Connection: 'close',
-      'X-ROAN IDE-Agent-Hook-Token': env.ROAN_AGENT_HOOK_TOKEN
+      'X-ROAN-Agent-Hook-Token': env.ROAN_AGENT_HOOK_TOKEN
     },
     body: new URLSearchParams({
       paneKey: PANE,

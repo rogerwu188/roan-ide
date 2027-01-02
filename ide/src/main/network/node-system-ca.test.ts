@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
@@ -16,7 +17,7 @@ import * as tls from 'node:tls'
 import { enableOsTrustForRoanRequests, getOsTrustCa } from ${JSON.stringify(HELPER_URL)}
 const before = [...tls.getCACertificates('default')]
 const system = [...tls.getCACertificates('system')]
-enableOsTrustForRoanRequests()
+await enableOsTrustForRoanRequests()
 const ca = await getOsTrustCa()
 const after = [...tls.getCACertificates('default')]
 process.stdout.write(JSON.stringify({ ca: ca ?? null, before, after, systemCount: system.length }))
@@ -35,7 +36,7 @@ const mode = process.argv[2]
 const url = process.argv[3]
 const certB = process.env.TEST_CERT_B ?? ''
 if (mode !== 'sync-throwing-fetch' && mode !== 'async-rejecting-fetch') {
-  enableOsTrustForRoanRequests()
+  await enableOsTrustForRoanRequests()
 }
 
 if (mode === 'global-dispatcher') {
@@ -77,7 +78,7 @@ if (mode === 'global-dispatcher') {
   }
   let threw = false
   try {
-    enableOsTrustForRoanRequests()
+    await enableOsTrustForRoanRequests()
   } catch {
     threw = true
   }
@@ -85,8 +86,7 @@ if (mode === 'global-dispatcher') {
   process.stdout.write(JSON.stringify({ threw, ca: ca ?? null }))
 } else if (mode === 'async-rejecting-fetch') {
   globalThis.fetch = () => Promise.reject(new Error('custom fetch async rejection'))
-  enableOsTrustForRoanRequests()
-  await new Promise((resolve) => setTimeout(resolve, 10))
+  await enableOsTrustForRoanRequests()
   const ca = await getOsTrustCa()
   process.stdout.write(JSON.stringify({ ca: ca ?? null }))
 } else if (mode === 'default-dispatcher') {
@@ -200,6 +200,7 @@ setGlobalDispatcher(
     const baseEnv: Record<string, string | undefined> = { ...process.env }
     for (const key of [
       'NODE_USE_SYSTEM_CA',
+      'NODE_USE_ENV_PROXY',
       'NODE_EXTRA_CA_CERTS',
       'NODE_OPTIONS',
       'ROAN_NODE_OPTIONS',
@@ -241,6 +242,55 @@ setGlobalDispatcher(
       expect(result.ca).not.toBeNull()
     }
   })
+
+  it('respects an EnvHttpProxyAgent installed by a preload', async () => {
+    const preload = join(workDir, 'preload-proxy.mjs')
+    writeFileSync(
+      preload,
+      `import { createRequire } from 'node:module'
+const { EnvHttpProxyAgent, setGlobalDispatcher } = createRequire(${JSON.stringify(HELPER_URL)})('undici')
+setGlobalDispatcher(new EnvHttpProxyAgent({ connect: { ca: [] } }))
+`
+    )
+    const result = await runProbe({ nodeArgs: [`--import=${pathToFileURL(preload).href}`] })
+    expect(result.ca).toBeNull()
+  })
+
+  it.runIf(process.platform === 'linux')(
+    'uses the system CA through the Node environment proxy',
+    async () => {
+      const proxy = createHttpServer()
+      let tunnels = 0
+      proxy.on('connect', (_request, socket) => {
+        tunnels++
+        socket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+        httpsServer.emit('connection', socket)
+      })
+      await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+      try {
+        const address = proxy.address()
+        if (!address || typeof address === 'string') {
+          throw new Error('Expected TCP address')
+        }
+        const env = cleanProbeEnv({
+          NODE_USE_ENV_PROXY: '1',
+          https_proxy: `http://127.0.0.1:${address.port}`,
+          no_proxy: '',
+          NO_PROXY: ''
+        })
+        const url = `https://127.0.0.1:${httpsPort}/`
+        const { stdout } = await execFileAsync(
+          process.execPath,
+          [handshakeProbePath, 'default-dispatcher', url],
+          { env, cwd: workDir, timeout: 10_000 }
+        )
+        expect(JSON.parse(stdout)).toEqual({ status1: 200, status2: 200 })
+        expect(tunnels).toBeGreaterThan(0)
+      } finally {
+        proxy.close()
+      }
+    }
+  )
 
   it('returns nothing and leaves Node defaults untouched for every admin CA policy source', async () => {
     const cliFlags = [

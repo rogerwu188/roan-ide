@@ -4110,6 +4110,49 @@ const $t = (() => {
     #connectPage .wbPoolLink { top: 16px; right: 16px; }
   }
 
+  /* local-console
+  #connectPage #wbClients:has(.localSetup:not([hidden])) {
+    display: block; max-width: 640px; width: 100%; margin: 24px auto 0;
+  }
+  #connectPage #wbClients:has(.localSetup:not([hidden])) > :not(#wbJoin, #connectMore),
+  #connectPage #wbClients:has(.localSetup:not([hidden])) :is(.wbJoinHead h3, .connectGuide, .wbTabs, .wbMode),
+  #connectPage #wbClients:has(.localSetup:not([hidden])):not(:has(.localManual[open])) > #connectMore { display: none; }
+  #connectPage #wbClients:has(.localSetup:not([hidden])) .wbJoinHead { display: contents; }
+  #connectPage #wbJoinHere .connectCard:has(.localSetup:not([hidden])) { padding: 24px 32px 8px; gap: 0; }
+  #connectPage .localHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #connectPage .localHeader select { appearance: none; cursor: pointer; font-weight: 600; padding: 0 36px 0 12px;
+    width: 166px; max-width: 100%; background: var(--panel) var(--i-down) right 10px center / 16px no-repeat; }
+  #connectPage .localHeader button { border: 0; background: none; color: var(--muted); padding-inline: 4px; }
+  #connectPage .localHeader button:hover { color: var(--bad); }
+  #connectPage .localAction { display: grid; justify-items: center; gap: 12px; margin-block: 52px; text-align: center; }
+  #connectPage .localAction button.primary { height: 44px; padding: 0 28px; font-size: 16px; font-weight: 600; }
+  #connectPage .localAction .wbLabel { font-size: 14px; }
+  #connectPage .localPrompt { margin-block: 32px; }
+  #connectPage .localPrompt > div { margin-top: 12px; padding: 16px; display: flex; gap: 16px; align-items: start;
+    background: var(--bg); border-radius: var(--r); line-height: 1.55; }
+  #connectPage .localPrompt button { flex: none; }
+  #connectPage .localSetup .err:not(:empty) { margin-bottom: 16px; }
+  #connectPage .localManual { border-top: 1px solid var(--line2); }
+  #connectPage .localManual summary { display: flex; gap: 8px; align-items: center; justify-content: center;
+    min-height: 52px; cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 500; }
+  #connectPage .localManual summary::-webkit-details-marker { display: none; }
+  #connectPage .localManual summary::after { content: ""; width: 16px; height: 16px;
+    mask: var(--i-down) center / contain no-repeat; background: currentColor; }
+  #connectPage .localManual[open] summary::after { transform: rotate(180deg); }
+  #connectPage .localManual summary:hover { color: var(--accent); }
+  #connectPage .localManual .connectSteps { padding: 12px 0 20px; border: 0; }
+  @container (max-width: 600px) {
+    #connectPage #wbClients:has(.localSetup:not([hidden])) { margin-top: 0; }
+    #connectPage #wbJoinHere .connectCard:has(.localSetup:not([hidden])) { padding: 16px 16px 4px; }
+    #connectPage #wbClients:has(.localSetup:not([hidden])) .wbJoinHead { display: flex; justify-content: end; margin: 0 0 8px; }
+    #connectPage .localHeader select { min-width: 0; max-width: 60%; }
+    #connectPage .localAction { margin-block: 40px; }
+    #connectPage .localPrompt > div { flex-direction: column; gap: 8px; }
+    #connectPage .localPrompt button { align-self: end; }
+    #connectPage #wbJoinHere .localManual .wbCmd { display: grid; grid-template-columns: minmax(0,1fr); }
+    #connectPage .localManual .wbCmd button { justify-self: end; }
+  }
+  /local-console */
   /* LOGIN_STYLE */
   /* Signed-out header. The dashboard keeps its own wordmark and controls. */
   .brandOut, .lgManual { display: none; }
@@ -22289,6 +22332,10 @@ $t.start();   // the page's own HTML, before any data is in it
         if (how.file || how.paste) rows.push(ruleRaw);
       }
       body.replaceChildren(...rows);
+      /* local-console
+      if (!guided && wbPanels.drawer?.hasLocal?.(name))
+        body.querySelector(".wbExample").textContent = (localToolText[$t.lang] || localToolText.en).example;
+      /local-console */
       summary.textContent = guided && how.bind ? $t`项目与任务示例` : $t`任务示例`;
       paintRule();
       loadPoolRuleText().then(() => { if (current === name) paintRule(); });
@@ -22386,6 +22433,105 @@ $t.start();   // the page's own HTML, before any data is in it
   }
   const toolIcon = name => toolKey(name) || ({ "Claude Code": "prompt", Codex: "codex", Cursor: "cursor", "Gemini CLI": "gemini",
     Orca: "orca", cURL: "curl", "OpenAI SDK": "openai", "Anthropic SDK": "anthropic" })[name] || "monitor";
+  /* local-console
+  // Kept inside the launcher-only page along with the first-visit wording.
+  const localToolNames = { codex: "Codex", claude_code: "Claude Code" };
+  const localToolText = {
+    en: {
+      connect: n => "Connect " + n, note: n => "Adds ROAN OS to " + n + " on this computer.",
+      restart: n => "Restart " + n + ", then ask:", disconnect: "Disconnect", manual: "Set up manually",
+      example: "Ask ROAN OS to write a small Python script that converts CSV to JSON, then save it as csv_to_json.py in this folder.",
+      error: "Couldn’t update the tool’s settings. Check the configuration file and its permissions."
+    },
+    zh: {
+      connect: n => "接入 " + n, note: n => "将 ROAN OS 添加到这台电脑上的 " + n + "。",
+      restart: n => "重启 " + n + "，然后输入：", disconnect: "断开连接", manual: "手动设置",
+      example: "请让 ROAN OS 写一个把 CSV 转成 JSON 的 Python 小脚本，再把它保存为当前文件夹里的 csv_to_json.py。",
+      error: "无法更新工具设置，请检查配置文件和读写权限。"
+    },
+    ja: {
+      connect: n => n + " を接続", note: n => "このコンピュータの " + n + " に ROAN OS を追加します。",
+      restart: n => n + " を再起動して、次のように依頼してください。", disconnect: "接続を解除", manual: "手動で設定",
+      example: "ROAN OS に CSV を JSON に変換する短い Python スクリプトを作成してもらい、このフォルダに csv_to_json.py として保存してください。",
+      error: "設定を更新できませんでした。設定ファイルとアクセス権を確認してください。"
+    },
+    ko: {
+      connect: n => n + " 연결", note: n => "이 컴퓨터의 " + n + "에 ROAN OS를 추가합니다.",
+      restart: n => n + " 재시작 후 다음과 같이 요청하세요.", disconnect: "연결 해제", manual: "직접 설정",
+      example: "ROAN OS에 CSV를 JSON으로 변환하는 짧은 Python 스크립트를 작성해 달라고 요청한 다음, 이 폴더에 csv_to_json.py로 저장해 주세요.",
+      error: "설정을 업데이트할 수 없습니다. 설정 파일과 접근 권한을 확인하세요."
+    },
+    es: {
+      connect: n => "Conectar " + n, note: n => "Añade ROAN OS a " + n + " en este equipo.",
+      restart: n => "Reinicia " + n + " y escribe lo siguiente:", disconnect: "Desconectar", manual: "Configurar manualmente",
+      example: "Pide a ROAN OS que escriba un pequeño script de Python para convertir CSV a JSON y guárdalo como csv_to_json.py en esta carpeta.",
+      error: "No se pudo actualizar la configuración. Revisa el archivo de configuración y sus permisos."
+    }
+  };
+
+  function localSetup(panel, tools, box, tabs, modeSeg) {
+    const words = localToolText[$t.lang] || localToolText.en;
+    const card = box.querySelector(".connectCard");
+    const steps = card.querySelector(".connectSteps");
+    const manual = el("details", { class: "localManual" }, el("summary", {}, words.manual));
+    const select = el("select", { "aria-label": $t`选择工具` },
+      ...Array.from(tabs.children, (tab, i) => el("option", { value: i }, tab.textContent)),
+      el("option", { value: "batch" }, $t`批量接入`));
+    select.onchange = () => (select.value === "batch" ? modeSeg.lastChild : tabs.children[select.value]).click();
+    const action = el("button", { type: "button", class: "primary" });
+    const disconnect = el("button", { type: "button" }, words.disconnect);
+    const note = el("span", { class: "wbLabel" });
+    const hint = el("strong");
+    const example = el("span", {}, words.example);
+    const copy = el("button", { type: "button", onclick: () => copyText(example, copy) }, $t`复制`);
+    const before = el("div", { class: "localAction" }, action, note);
+    const after = el("div", { class: "localPrompt" }, hint, el("div", {}, example, copy));
+    const error = el("div", { class: "err", role: "alert" });
+    const setup = el("div", { class: "localSetup" }, el("div", { class: "localHeader" }, select, disconnect),
+      el("div", { "aria-live": "polite" }, before, after), error, manual);
+    steps.before(setup);
+    let tool;
+    function show() {
+      const name = localToolNames[tool], connected = tools[tool].connected;
+      action.textContent = words.connect(name);
+      note.textContent = words.note(name);
+      hint.textContent = words.restart(name);
+      before.hidden = connected;
+      disconnect.hidden = after.hidden = !connected;
+      copy.textContent = $t`复制`;
+      manual.open = false;
+      error.textContent = "";
+    }
+    action.onclick = disconnect.onclick = async () => {
+      const selected = tool;
+      select.disabled = action.disabled = disconnect.disabled = true;
+      try {
+        const method = tools[selected].connected ? "DELETE" : "POST";
+        const result = await api("/_local/tools/" + selected, { method });
+        if (!wbLive(panel)) return;
+        tools[selected].connected = result.connected;
+        if (tool === selected) show();
+      } catch {
+        if (wbLive(panel) && tool === selected) error.textContent = words.error;
+      } finally {
+        select.disabled = action.disabled = disconnect.disabled = false;
+      }
+    };
+    return name => {
+      const next = Object.keys(tools).find(id => localToolNames[id] === name);
+      setup.hidden = !next;
+      if (tool === next) return;
+      tool = next;
+      if (!tool) {
+        setup.after(steps, panel.status);
+        return;
+      }
+      select.selectedIndex = Array.from(tabs.children).findIndex(tab => tab.classList.contains("on"));
+      manual.append(steps, panel.status);
+      show();
+    };
+  }
+  /local-console */
   async function wbConnect(box, guided = false) {
     const onPage = !guided && view === "connect";
     const base = location.origin;
@@ -22418,6 +22564,21 @@ $t.start();   // the page's own HTML, before any data is in it
     const stepRule = el("div", { class: "wbStepRule", role: "group", "aria-label": $t`粘贴调度规则`, hidden: "" });
     const copyCode = el("button", { type: "button", "aria-label": $t`复制示例` }, $t`复制`);
     if (guided) copyCode.className = "startCmdCopy";
+    /* local-console
+    let localTools;
+    if (onPage && myRole === "admin" && !apiKey && location.hostname === "127.0.0.1") {
+      try { localTools = await api("/_local/tools"); } catch { localTools = null; }
+      if (!wbLive(panel)) return;
+      if (localTools) {
+        const ids = Object.keys(localTools);
+        panel.hasLocal = name => ids.some(id => localToolNames[id] === name);
+        if (ids.length && connectChoice?.owner !== myEmail) {
+          const best = ids.find(id => localTools[id].ready) || ids.find(id => localTools[id].connected) || ids[0];
+          connectChoice = { owner: myEmail, name: localToolNames[best] };
+        }
+      }
+    }
+    /local-console */
     // 单个接入 (the tabs, as before) or 批量接入 (tick several of BATCH_CLIENTS, one command). This
     // panel's own state: the other panel, a reload or another account starts at 单个接入 with nothing ticked.
     const previous = !guided && connectChoice?.owner === myEmail ? connectChoice : null;
@@ -22494,6 +22655,9 @@ $t.start();   // the page's own HTML, before any data is in it
     const paint = () => {
       if (!guided) connectChoice = { owner: myEmail, name: chosen[0], batch, types: [...picked], project: target.value };
       tabs.hidden = batch; batchBox.hidden = !batch;
+      /* local-console
+      panel.local?.(batch ? null : chosen[0]);
+      /local-console */
       if (moreBox) moreBox.hidden = batch;   // 派单示例 / 目录项目 belong to one tool
       let next;
       if (batch) {
@@ -22616,6 +22780,9 @@ $t.start();   // the page's own HTML, before any data is in it
         targetRow, how.box);
       if (!onPage) quick.append(status);
     }
+    /* local-console
+    if (localTools && Object.keys(localTools).length) panel.local = localSetup(panel, localTools, box, tabs, modeSeg);
+    /local-console */
     paint();
     function setNotice(text, warn, cls) {
       notice.textContent = text || "";

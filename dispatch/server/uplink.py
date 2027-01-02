@@ -17,6 +17,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 
+import anyio
 from fastapi import HTTPException
 from pydantic import ValidationError
 from starlette.requests import ClientDisconnect, Request
@@ -183,6 +184,18 @@ async def off_loop(call, *args):
     return await asyncio.get_running_loop().run_in_executor(_WRITES, contextvars.copy_context().run, call, *args)
 
 
+_poll_ready = False
+
+
+async def prepare_poll():
+    """Starlette's first disconnect check lazily imports AnyIO's asyncio backend, including TLS."""
+    global _poll_ready
+    if not _poll_ready:
+        # Use a fresh context: the ASGI host may itself have entered AnyIO.
+        await asyncio.to_thread(contextvars.Context().run, anyio.run, anyio.sleep, 0)
+        _poll_ready = True
+
+
 async def _unpack(request):
     raw = bytearray()
     async for part in request.stream():
@@ -289,4 +302,4 @@ async def heartbeat(s, body):
             raise
         # One bad section must not take the sign of life and the renewals with it: statement by statement, as before.
         print(f"heartbeat: not in one commit: {type(exc).__name__}", flush=True)
-        return s._heartbeat(body)
+        return await off_loop(s._heartbeat, body)

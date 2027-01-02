@@ -10,6 +10,7 @@ import { resolveGitCommonDir, resolveGitDir } from '../resolve-git-dir'
 // Only keys callers inspect are retained; heavy repos can carry tens of thousands of branch.* entries.
 export type StampedGitConfigKey =
   | 'attr.tree'
+  | 'lfs.storage'
   | 'core.attributesfile'
   | 'status.showuntrackedfiles'
   | 'core.untrackedcache'
@@ -17,6 +18,7 @@ export type StampedGitConfigKey =
 
 const RETAINED_CONFIG_KEYS: ReadonlyMap<string, StampedGitConfigKey> = new Map([
   ['attr.tree', 'attr.tree'],
+  ['lfs.storage', 'lfs.storage'],
   ['core.attributesfile', 'core.attributesfile'],
   ['status.showuntrackedfiles', 'status.showuntrackedfiles'],
   ['core.untrackedcache', 'core.untrackedcache'],
@@ -94,7 +96,8 @@ export function parseStampedGitConfigList(
     origin = null
     const newline = field.indexOf('\n')
     const rawKey = newline === -1 ? field : field.slice(0, newline)
-    const rawValue = newline === -1 ? 'true' : field.slice(newline + 1)
+    const rawValue =
+      newline === -1 ? (rawKey === 'lfs.storage' ? '' : 'true') : field.slice(newline + 1)
     if (rawKey.startsWith('includeif.')) {
       hasConditionalInclude = true
     }

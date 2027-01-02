@@ -10,7 +10,7 @@ import {
   isShipItRunningForBundleId,
   listProcessCommands
 } from '../../../shared/desktop-distribution/macos/shipit-process-listing'
-import { LOCAL_BUILD_COMPATIBILITY_CONTRACT } from '../../../shared/remote-runtime/roand-distribution/local-build-compatibility-contract'
+const APP_ID = 'life.roan.ide'
 import { recordUpdaterLifecycle } from '../updater-lifecycle-diagnostics'
 
 export type ShipItStagingDeps = {
@@ -157,7 +157,7 @@ export function prepareThisProcessShipItStaging(): Promise<void> | null {
     return null
   }
   const home = homedir()
-  const bundleId = LOCAL_BUILD_COMPATIBILITY_CONTRACT.appId
+  const bundleId = APP_ID
   return prepareShipItStaging({
     bundleId,
     cacheDir: join(home, 'Library', 'Caches', `${bundleId}.ShipIt`),
@@ -182,4 +182,9 @@ export function prepareThisProcessShipItStaging(): Promise<void> | null {
       )
     }
   )
+}
+
+export function shipItRequestPath(homeDir: string = homedir()): string {
+  const cache = `${APP_ID}.ShipIt`
+  return join(homeDir, 'Library', 'Caches', cache, SHIPIT_STATE_FILE)
 }

@@ -1,3 +1,5 @@
+import { PRSubmitReviewPopover } from '../actions/submit-review-popover'
+import { NewPullRequest } from '../actions/NewPullRequest'
 import React from 'react'
 import {
   ArrowLeft,
@@ -114,8 +116,31 @@ export function PullRequestPageHeader({
         ) : null}
         <span className="shrink-0 font-mono">#{workItem.number}</span>
         <span className="min-w-0 flex-1" />
-        {/* Why: ROAN IDE cannot submit a review yet, so this opens the PR's review on GitHub. */}
-        {canReview ? (
+        {stateActions.repoPath && stateActions.repoId && (
+          <NewPullRequest
+            key={stateActions.reviewScope}
+            repoId={stateActions.repoId}
+            repoPath={stateActions.repoPath}
+            base={baseBranch}
+          />
+        )}
+        {canReview && stateActions.repoPath ? (
+          <PRSubmitReviewPopover
+            key={stateActions.reviewScope}
+            headSha={stateActions.reviewHeadSha}
+            pending={stateActions.reviewPending}
+            verdictReady={stateActions.verdictReady}
+            viewerReview={
+              stateActions.account
+                ? {
+                    didAuthor: stateActions.account.toLowerCase() === workItem.author?.toLowerCase()
+                  }
+                : undefined
+            }
+            reviewUrl={reviewUrl}
+            onSubmit={stateActions.submitReview}
+          />
+        ) : canReview ? (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button

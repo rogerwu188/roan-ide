@@ -17,6 +17,9 @@ import {
   fail,
   fromResponse,
   resolveIdentity,
+  checkAttachmentOwner,
+  confirmAttachmentOwner,
+  ownerCheckFailure,
   stillSameOwner,
   cleanProject,
   safeFileName
@@ -194,16 +197,14 @@ export async function saveChatOutput(
       )
     )
   }
-  if (!(await stillSameOwner(cred, owner))) {
-    return fail(
-      'ROAN_ACCOUNT_CHANGED',
-      translateMain('roan.accountChangedReopenTheTask', 'Account changed. Reopen the task.')
-    )
+  const same = await checkAttachmentOwner(cred, owner)
+  if (!same) {
+    return ownerCheckFailure(same)
   }
   const out = await downloadTo(
     outputSource(first, input),
     target,
-    () => stillSameOwner(cred, owner),
+    () => confirmAttachmentOwner(cred, owner),
     job,
     name
   )

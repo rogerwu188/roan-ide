@@ -1,10 +1,11 @@
+import { showSavedFileInFinder } from '../filesystem/macos-file-flags'
 import { translateMain } from '../i18n/main-translate'
 import { createHash, randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
 import { copyFile, link, open, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { fileIdentity, matchesPart, partPath, type DownloadJob } from './roan-download-journal'
-import { type Failure, fail } from './roan-attachment-identity'
+import { type Failure, fail, ownerCheckFailure } from './roan-attachment-identity'
 import {
   DownloadMismatch,
   DownloadUnavailable,
@@ -48,6 +49,7 @@ async function publishDownload(temp: string, target: string): Promise<string> {
         }
         await copyFile(temp, path, constants.COPYFILE_EXCL)
       }
+      await showSavedFileInFinder(path)
       return path
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
@@ -65,7 +67,7 @@ type DownloadOutcome =
 export async function downloadTo(
   source: DownloadSource,
   target: string,
-  current: () => Promise<boolean>,
+  current: () => Promise<boolean | undefined>,
   job?: DownloadJob,
   name = basename(target)
 ): Promise<DownloadOutcome> {
@@ -79,14 +81,14 @@ export async function downloadTo(
     job?.signal.throwIfAborted()
     temp = partPath(target, nonce)
     if (previous && !(await matchesPart(temp, previous.identity))) {
-      throw new DownloadMismatch()
+      return { ok: false, expired: false, failure: downloadChanged() }
     }
     const file = await open(temp, previous ? 'r+' : 'wx+', 0o600)
     try {
       const stat = await file.stat({ bigint: true })
       const fingerprint = fileIdentity(stat)
       if (previous && (fingerprint !== previous.identity || !stat.isFile() || stat.nlink !== 1n)) {
-        throw new DownloadMismatch()
+        return { ok: false, expired: false, failure: downloadChanged() }
       }
       identity = fingerprint
       const { size, sha256 } = source
@@ -140,18 +142,13 @@ export async function downloadTo(
     } finally {
       await file.close()
     }
-    if (!(await current())) {
-      return {
-        ok: false,
-        expired: false,
-        failure: fail(
-          'ROAN_ACCOUNT_CHANGED',
-          translateMain('roan.accountChangedReopenTheTask', 'Account changed. Reopen the task.')
-        )
-      }
+    const same = await current()
+    if (!same) {
+      keep = recorded
+      return { ok: false, expired: false, failure: ownerCheckFailure(same) }
     }
     if (!(await matchesPart(temp, identity))) {
-      throw new DownloadMismatch()
+      return { ok: false, expired: false, failure: downloadChanged() }
     }
     job?.signal.throwIfAborted()
     return { ok: true, path: await publishDownload(temp, target) }
@@ -170,7 +167,7 @@ export async function downloadTo(
         expired: false,
         failure: fail(
           'DISK_FULL',
-          translateMain('roan.downloadDiskFull', 'Free up disk space and try again.')
+          translateMain('roan.downloadDiskFull', 'There isn’t enough disk space to save the file.')
         )
       }
     }
@@ -182,9 +179,6 @@ export async function downloadTo(
       return { ok: false, expired: true }
     }
     if (error instanceof DownloadMismatch) {
-      if (previous) {
-        return { ok: false, expired: false, failure: downloadChanged() }
-      }
       return {
         ok: false,
         expired: false,
@@ -197,6 +191,7 @@ export async function downloadTo(
         )
       }
     }
+    keep = recorded
     return {
       ok: false,
       expired: false,

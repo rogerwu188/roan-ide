@@ -120,3 +120,69 @@ def test_replay_wins_race_with_original_disconnect(runtime):
         assert [e["kind"] for e in events if e["kind"].startswith("lease")] == ["leased"]
 
     asyncio.run(scenario())
+
+
+def test_slow_admission_keeps_loop_free_and_cancel_returns_the_grant(runtime, monkeypatch):
+    import threading
+
+    s, _ = runtime
+    tid = s.create_task(s.TaskIn(prompt="synthetic"))[0]["id"]
+    entered, release = threading.Event(), threading.Event()
+    original = s.try_lease
+
+    def delayed(w):
+        task = original(w)
+        assert task["id"] == tid
+        entered.set()
+        assert release.wait(10)
+        return task
+
+    async def scenario():
+        async def connected():
+            return False
+
+        monkeypatch.setattr(s, "try_lease", delayed)
+        poll = asyncio.create_task(s.lease(s.WorkerIn(worker_id="a"), SimpleNamespace(is_disconnected=connected), wait=0))
+        try:
+            assert await asyncio.to_thread(entered.wait, 8)
+            assert (await s.healthz())["ok"]
+            assert not poll.done()
+            poll.cancel()
+            await asyncio.sleep(0)
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await poll
+        assert s.get_task(tid)["status"] == "queued"
+        assert not s.polling.get("a")
+
+    asyncio.run(scenario())
+
+
+def test_parked_poll_search_does_not_block_the_loop(runtime, monkeypatch):
+    import threading
+
+    s, _ = runtime
+    dispatch = s.db.lease_wakeup.dispatch
+    called = threading.Event()
+    threads = []
+
+    def choose(*_):
+        threads.append(threading.get_ident())
+        called.set()
+        return None, None, [], None
+
+    async def scenario():
+        async def connected():
+            return False
+
+        monkeypatch.setattr(dispatch, "select", choose)
+        poll = asyncio.create_task(s.lease(s.WorkerIn(worker_id="a"), SimpleNamespace(is_disconnected=connected), wait=15))
+        try:
+            assert await asyncio.to_thread(called.wait, 8)
+            assert threading.get_ident() not in threads
+        finally:
+            poll.cancel()
+            await asyncio.gather(poll, return_exceptions=True)
+
+    asyncio.run(scenario())

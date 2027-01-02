@@ -17,6 +17,7 @@ export type RuntimeFilePreviewResult = {
 }
 
 export type RuntimeFileReadChunkResult = {
+  fileIdentity?: string
   contentBase64: string
   bytesRead: number
   eof: boolean

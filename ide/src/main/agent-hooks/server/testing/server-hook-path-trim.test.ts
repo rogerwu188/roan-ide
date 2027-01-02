@@ -75,7 +75,7 @@ function postRawHookPath(target: AgentHookServer, body: Body, rawPath: string): 
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(payload),
           Connection: 'close',
-          'X-ROAN IDE-Agent-Hook-Token': env.ROAN_AGENT_HOOK_TOKEN
+          'X-ROAN-Agent-Hook-Token': env.ROAN_AGENT_HOOK_TOKEN
         }
       },
       (res) => {

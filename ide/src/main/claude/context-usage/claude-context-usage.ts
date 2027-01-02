@@ -1,5 +1,6 @@
 import {
   MAX_CONTEXT_CATEGORIES,
+  MAX_CONTEXT_CATEGORY_ID_CHARS,
   MAX_CONTEXT_CATEGORY_NAME_CHARS,
   MAX_CONTEXT_MODEL_ID_CHARS,
   type AgentSessionContextReport,
@@ -134,6 +135,14 @@ function categoryName(value: unknown): string | null {
   return name.length > 0 && name.length <= MAX_CONTEXT_CATEGORY_NAME_CHARS ? name : null
 }
 
+function categoryId(value: unknown): string | null {
+  return typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_CONTEXT_CATEGORY_ID_CHARS
+    ? value
+    : null
+}
+
 export function claudeContextReportFromControl(
   value: unknown,
   capturedAt: number
@@ -153,7 +162,13 @@ export function claudeContextReportFromControl(
     const name = categoryName(entry.name)
     const tokens = count(entry.tokens)
     if (name && tokens !== null) {
-      categories.push({ name, tokens, ...(entry.isDeferred === true ? { deferred: true } : {}) })
+      const id = categoryId(entry.id)
+      categories.push({
+        ...(id ? { id } : {}),
+        name,
+        tokens,
+        ...(entry.isDeferred === true ? { deferred: true } : {})
+      })
     }
   }
   const autoCompactAtTokens =

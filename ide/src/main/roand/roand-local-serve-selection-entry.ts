@@ -1,6 +1,7 @@
 // App-side CLI probe under ELECTRON_RUN_AS_NODE: print one ROAN_SERVE_RUNTIME selection; diagnostics use stderr.
 import { join } from 'node:path'
 import process from 'node:process'
+import { installFetchDispatcher } from '../network/fetch-dispatcher'
 import {
   formatServeRuntimeSelection,
   ROAND_LOCAL_SERVE_SELECTION_FLAGS as FLAGS
@@ -8,6 +9,8 @@ import {
 import { selectServeRuntime } from './serve-startup/roand-local-serve-selection'
 import { pruneDesktopRoandArtifactCache } from './artifact-slots/roand-artifact-cache-retention'
 import { findAppImageNodeRuntime } from '../node-runtime/appimage-bundled-node-runtime'
+
+installFetchDispatcher()
 
 function flagValue(argv: readonly string[], flag: string): string | null {
   const index = argv.indexOf(flag)

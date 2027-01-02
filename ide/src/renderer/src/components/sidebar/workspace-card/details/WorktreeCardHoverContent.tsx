@@ -49,6 +49,7 @@ export type WorktreeCardHoverContentProps = Omit<
 
 export function WorktreeCardHoverContent({
   workspace,
+  projectName,
   referenceDetails,
   onManageLinks,
   issue,
@@ -119,6 +120,11 @@ export function WorktreeCardHoverContent({
         onWheel={(event) => event.stopPropagation()}
       >
         <SelectedTextCopyMenu className="space-y-3">
+          {projectName && (
+            <div className="text-xs break-words text-muted-foreground">
+              {t('roan.project', 'Project')} · {projectName}
+            </div>
+          )}
           {showIdentityHeader && (
             <WorktreeCardHoverIdentityHeader
               branchName={branchName}

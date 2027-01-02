@@ -1,3 +1,4 @@
+import { createTablePaddingMatcher, matchCellEdit } from './rich-markdown-table-source-style'
 import { diffArrays, type ChangeObject } from 'diff'
 import {
   detectDominantEol,
@@ -66,7 +67,14 @@ export function reconcileSerializedMarkdown({
     originalTrailingNewlines.length === 1 && !baseLf.endsWith('\n') && !editedLf.endsWith('\n')
   const mergeOurs = preserveSingleTrailingNewline ? originalSourceLf.slice(0, -1) : originalSourceLf
 
-  const mergedLf = mergeLines3Way(baseLf, mergeOurs, editedLf)
+  if (originalSourceLf.includes('|')) {
+    const cellEdit = matchCellEdit(originalSourceLf, baseLf, editedLf)
+    if (cellEdit !== null && roundTrip(cellEdit) === editedLf) {
+      return restoreEol(cellEdit, eol)
+    }
+  }
+  const matchPadding = createTablePaddingMatcher(mergeOurs)
+  const mergedLf = mergeLines3Way(matchPadding(baseLf), mergeOurs, matchPadding(editedLf))
   if (mergedLf === null) {
     return restoreEol(editedLf, eol)
   }

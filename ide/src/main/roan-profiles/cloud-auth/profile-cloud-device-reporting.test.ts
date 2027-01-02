@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { RoanCloudCapabilities } from '../../../shared/roan-profiles/roan-cloud-capabilities'
 import type { RoanCloudSession } from '../cloud-session/profile-cloud-session-store'
-import { getRoanCloudAuthConfig } from './profile-cloud-auth-config'
+import { cloudAuthConfig as config } from './profile-cloud-auth-config.test-fixture'
 import {
   refreshRoanCloudCapabilities,
   refreshRoanCloudSession,
@@ -22,14 +22,6 @@ afterEach(() => {
 })
 
 it('keeps device data off authorization requests and only uploads after fresh opt-in', async () => {
-  const configState = getRoanCloudAuthConfig(
-    { ROAN_CLOUD_API_URL: 'https://auth.example.test', ROAN_CLOUD_CLIENT_ID: 'roan-desktop' },
-    false
-  )
-  if (!configState.configured) {
-    throw new Error('Missing fixture config')
-  }
-  const { config } = configState
   const optedIn: RoanCloudCapabilities = {
     flags: { team_settings: true, 'desktop.deviceReporting': true },
     refreshedAt: 1,
@@ -89,13 +81,6 @@ it('keeps device data off authorization requests and only uploads after fresh op
 })
 
 it('ignores forged provenance and isolates unknown CLI values from other policies', async () => {
-  const state = getRoanCloudAuthConfig(
-    { ROAN_CLOUD_API_URL: 'https://auth.example.test', ROAN_CLOUD_CLIENT_ID: 'roan-desktop' },
-    false
-  )
-  if (!state.configured) {
-    throw new Error('Missing fixture config')
-  }
   const capabilities = {
     flags: { team_settings: true },
     refreshedAt: 0,
@@ -104,7 +89,7 @@ it('ignores forged provenance and isolates unknown CLI values from other policie
     teamPolicy: { orgIds: ['o'], agentCliUpdateMode: 'future', disableUpdates: true }
   }
   vi.stubGlobal('fetch', async () => Response.json({ capabilities }))
-  const { capabilities: fresh } = await refreshRoanCloudCapabilities(state.config, {
+  const { capabilities: fresh } = await refreshRoanCloudCapabilities(config, {
     accessToken: 'a',
     refreshToken: 'r',
     expiresAt: 1,

@@ -46,7 +46,6 @@ export function openTerminal(
 ): void {
   const {
     terminal,
-    container,
     xtermContainer,
     linkTooltip,
     terminalTuiScrollSensitivity,
@@ -56,8 +55,6 @@ export function openTerminal(
   } = pane
 
   terminal.open(xtermContainer)
-  // Pane-level tooltips reach the true corner; terminal.element sits inside xterm padding.
-  container.appendChild(linkTooltip)
 
   // WebGL must load after open(). SearchAddon and SerializeAddon load lazily on first access.
   terminal.loadAddon(fitAddon)
@@ -222,6 +219,7 @@ export function disposePane(
   pane.linkifierMouseLeaveResetDisposable = null
   pane.linkifierWindowBlurResetDisposable?.dispose()
   pane.linkifierWindowBlurResetDisposable = null
+  pane.linkTooltip.dismiss()
   // Deregister the RTL shaping joiner: terminal.dispose() below does not.
   try {
     pane.arabicShapingJoinerCleanup?.()

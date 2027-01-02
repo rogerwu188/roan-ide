@@ -100,12 +100,26 @@ export async function readFileInChunks(
   if (before.size > maxBytes) {
     return { kind: 'too_large', size: before.size }
   }
+  let pageMtime: number | undefined
+  let pageCtime: number | undefined
+  let pageIdentity: string | undefined
   const bytes = new Uint8Array(before.size)
   let offset = 0
   for (;;) {
     const chunk = await nullWhenUnsupported(() => reader.readChunk(offset, chunkBytes))
     if (!chunk) {
       return { kind: 'unsupported' }
+    }
+    pageMtime ??= chunk.mtime
+    pageCtime ??= chunk.ctime
+    pageIdentity ??= chunk.fileIdentity
+    if (
+      (chunk.size !== undefined && chunk.size !== before.size) ||
+      (chunk.mtime !== undefined && chunk.mtime !== pageMtime) ||
+      (chunk.ctime !== undefined && chunk.ctime !== pageCtime) ||
+      (chunk.fileIdentity !== undefined && chunk.fileIdentity !== pageIdentity)
+    ) {
+      throw new Error(REMOTE_FILE_CHANGED_DURING_READ_MESSAGE)
     }
     const decoded = decodeChunk(chunk.contentBase64, chunk.bytesRead)
     // Why: the stat bounds the loop, so a growing file or a host that never reports EOF stops.

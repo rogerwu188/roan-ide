@@ -13,7 +13,7 @@ import {
 import { RUNTIME_IDLE_STOPPED_ERROR_CODE } from '../../../../../shared/remote-runtime/roand-lifecycle/roand-idle-stop-signal'
 import { waitForPromiseWithSignal } from '../../../../../shared/concurrency/abort-signal-reason'
 
-function isIdleStopRefusal(error: unknown): boolean {
+export function isIdleStopRefusal(error: unknown): boolean {
   return (
     typeof error === 'object' &&
     error !== null &&

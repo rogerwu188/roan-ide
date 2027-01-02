@@ -13,6 +13,10 @@ import {
 } from '../../../shared/execution-host/execution-host'
 import { probeGitAvailability } from '../../git/command-runner/host-routing/git-availability'
 import { gitExecFileAsync } from '../../git/command-runner/git-exec-file'
+import {
+  readGitWorktreeRootCommands,
+  runGitRepoCommands
+} from '../../git/repositories/discovery/repo-detection-command'
 import { inspectGitRepoForRegistrationAsync } from '../../git/repositories/discovery/repo-detection'
 import {
   ensureCloneDestination,
@@ -48,6 +52,12 @@ export function registerRepoCreationHandlers(
   enqueueMetadata: RepositoryMetadataOwner['enqueueRepositoryMetadata'],
   ipc: IpcHandleRegistrar
 ): void {
+  ipc.handle('repos:enclosingGitRepo', async (_event, parent: string) => {
+    if (typeof parent !== 'string' || !isAbsolute(parent) || parent.includes('\0')) {
+      return null
+    }
+    return runGitRepoCommands(readGitWorktreeRootCommands(parent)).catch(() => null)
+  })
   ipc.handle('repos:isGitAvailable', () => probeLocalGitAvailability())
   ipc.handle('repos:getDefaultCreateProjectParent', () =>
     getDefaultCreateProjectParent(store.getSettings())

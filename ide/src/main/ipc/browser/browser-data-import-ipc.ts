@@ -19,8 +19,15 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 export function registerBrowserDataImportHandlers(ipc: IpcHandleRegistrar = ipcMain): void {
   if (ipc === ipcMain) {
     ipcMain.removeHandler('browser:session:importDataFromBrowser')
+    ipcMain.removeHandler('browser:session:cancelDataImport')
   }
 
+  const runs = new WeakMap<Electron.WebContents, Map<string, AbortController>>()
+  ipc.handle('browser:session:cancelDataImport', (event, id: unknown) => {
+    if (typeof id === 'string' && isTrustedBrowserRenderer(event.sender)) {
+      runs.get(event.sender)?.get(id)?.abort()
+    }
+  })
   ipc.handle(
     'browser:session:importDataFromBrowser',
     async (event, args: BrowserDataImportRequest): Promise<BrowserDataImportResult> => {
@@ -75,6 +82,15 @@ export function registerBrowserDataImportHandlers(ipc: IpcHandleRegistrar = ipcM
       }
 
       const controller = new AbortController()
+      const runId = args.runId
+      const active = runs.get(event.sender) ?? new Map<string, AbortController>()
+      if (runId !== undefined) {
+        if (typeof runId !== 'string' || !runId || runId.length > 100 || active.has(runId)) {
+          return { ok: false, reason: 'Invalid import.' }
+        }
+        active.set(runId, controller)
+        runs.set(event.sender, active)
+      }
       const abort = (): void => controller.abort()
       event.sender.once('destroyed', abort)
       event.sender.once('render-process-gone', abort)
@@ -93,10 +109,18 @@ export function registerBrowserDataImportHandlers(ipc: IpcHandleRegistrar = ipcM
           {
             renderer: event.sender,
             isRegisteredSshTarget,
-            signal: controller.signal
+            signal: controller.signal,
+            onProgress: (category, status) => {
+              if (runId && !controller.signal.aborted && !event.sender.isDestroyed()) {
+                event.sender.send('browser:session:importProgress', { runId, category, status })
+              }
+            }
           }
         )
       } finally {
+        if (runId) {
+          active.delete(runId)
+        }
         if (!event.sender.isDestroyed()) {
           event.sender.removeListener('destroyed', abort)
           event.sender.removeListener('render-process-gone', abort)
