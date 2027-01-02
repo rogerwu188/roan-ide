@@ -1,4 +1,4 @@
-# Install ROAN OS 0.5.286
+# Install ROAN OS 0.5.287
 
 [中文](INSTALL.md) · [Back to the overview](../README.md)
 

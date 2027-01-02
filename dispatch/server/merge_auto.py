@@ -862,7 +862,7 @@ def brief(t):   # i18n-skip: for the executor
             or not automatic({"project": s.task_project(t), "repo": t["repo"]})):
         return ""
     return ("【合并和发布】合并和发布由系统自动完成，不要让用户转交，也不要自己合并或发布。改好、测过、提交即可。"
-            "最终回复用中文先写一句改了什么，再逐条写用户能看到的变化。\n" + release_notes.ASK + "\n\n")
+            "最终回复用用户提问的语言先写一句改了什么，再逐条写用户能看到的变化。\n" + release_notes.ASK + "\n\n")
 
 
 def mount(scheduler):

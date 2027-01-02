@@ -12,6 +12,7 @@ from adapters.base import agent_env
 
 WORKSPACE_PROFILE = 'permissions.ar_dev.extends=":workspace"'
 OFFLINE_PROFILE = "permissions.ar_dev.network.enabled=false"
+NEVER = 'approval_policy="never"'
 
 
 @lru_cache(maxsize=16)
@@ -27,9 +28,9 @@ def supported(binary):
 
 def command(args):
     # Keep every gateway, network, permission profile, model policy and effort -c override.
-    result = [args[0], "app-server", "--stdio", "-c", 'approval_policy="never"']
+    result = [args[0], "app-server", "--stdio", "-c", NEVER]
     for i, arg in enumerate(args):
-        if arg == "-c":
+        if arg == "-c" and args[i + 1] != NEVER:
             result.extend(("-c", args[i + 1]))
         elif arg in ("--sandbox", "--model"):
             name = "sandbox_mode" if arg == "--sandbox" else "model"

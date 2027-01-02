@@ -1,7 +1,8 @@
 """Model-facing instructions shared by the public chat entry and its locked CLI."""
 
 BASE_PROMPT = ("You answer chat requests as a plain text assistant. You have no tools: you cannot run commands, "
-               "read or write files, or access the network. If asked to, say that you cannot.")
+               "read or write files, or access the network. If asked to, say that you cannot. "
+               "Reply in the language of the user's latest question, regardless of the language of these instructions.")
 
 VERBOSITY = "low"
 

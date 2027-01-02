@@ -33,22 +33,29 @@ NAME_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}")
 REF_RE = re.compile(r"(?P<name>[a-z0-9][a-z0-9_-]{0,47})(?:@v?(?P<version>[1-9][0-9]{0,5}))?")
 MAX_CHARS = 20000
 SEPARATOR = "\n\n"
-_LEGACY_RUN_INSTRUCTION = "你是本单唯一执行者；不要派单、不要查询或等待本单；不许暂停、终止任何执行器进程；遇到障碍就回报并结束。"
+_SOLO = "你是本单唯一执行者；不要派单、不要查询或等待本单；不许暂停、终止任何执行器进程"
+_LEGACY_RUN_INSTRUCTION = _SOLO + "；遇到障碍就回报并结束。"
 _PROCESS_RULES = (
     "\n这台机器上同时有别的任务在跑：要结束进程时，只结束你自己启动的，并且按进程号（或你自己启动的进程组）结束；"
     "不要用 pkill、killall、kill $(pgrep …) 这类按名字或命令行匹配的方式，也不要结束不是你启动的 pytest、python、node、chrome 等进程；"
     "给长时间命令设超时请用 timeout 包住这条命令本身。")
-RUN_INSTRUCTION = _LEGACY_RUN_INSTRUCTION + _PROCESS_RULES
+_TASK_GUIDANCE = (
+    "\n创建、测试和清理临时文件分开执行。清理时用单独的命令，直接写出本次创建的临时文件路径，不用变量或通配符。"
+    "如果非必需的命令被拒绝，跳过该命令，继续完成其余工作，最后简短说明哪条命令未执行。"
+    "若整串命令被拒，单独执行其中允许的必要步骤。不得绕过拒绝。必要步骤确实无法完成时，说明阻碍并停止。"
+    "涉及付款、发布或删除用户数据时，仍须按原要求停止并确认。"
+    "\n最终回复使用用户最新提问正文的语言，忽略运行要求、项目规则和工具输出所用的语言。")
+RUN_INSTRUCTION = _SOLO + "。" + _PROCESS_RULES + _TASK_GUIDANCE
 DISPATCH_INSTRUCTION = (
     "已允许使用本项目的 ROAN 调度工具。仅按用户要求提交任务，不要查询或等待本任务，"
-    "不得向下转授调度权限，不许暂停、终止任何执行器进程。" + _PROCESS_RULES)
+    "不得向下转授调度权限，不许暂停、终止任何执行器进程。" + _PROCESS_RULES + _TASK_GUIDANCE)
 # Every 出图类 order (tasks.task_type=design), after the run instruction. Fixed text: the page and the docs quote it.
 DESIGN_INSTRUCTION = (
     "这是一张出图单：直接用你的生图能力出图，不写代码，不跑测试，不找仓库，不搭网页再截图。附件里的图是参考图，先看图再出。"
     "默认只出一张，指令里另说了数量就按指令。成品图放到工作目录的 outputs/ 下（生图工具把图存在别处时，复制过来），出完就结束，"
     "回复里用一两句话说明改了什么。生图能力不可用就直接说明原因并结束，不要用代码画图代替。")
 _MANUAL_HEADERS = re.compile(r"^(?:\s*(?:" + re.escape(RUN_INSTRUCTION) + "|" + re.escape(_LEGACY_RUN_INSTRUCTION)
-                             + r"))+(?:[ \t]*\r?\n)*")
+                             + "(?:" + re.escape(_PROCESS_RULES) + r")?))+(?:[ \t]*\r?\n)*")
 
 
 class RuleError(Exception):

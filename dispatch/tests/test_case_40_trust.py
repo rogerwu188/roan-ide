@@ -1,9 +1,14 @@
 """an earlier change 执行器放权: the two switches, and that a task outside them starts exactly as before."""
 import asyncio
+import json
+import shutil
+import subprocess
+from contextlib import ExitStack
+from pathlib import Path
 
 import pytest
 
-from adapters import claude_code, codex
+from adapters import claude_code, codex, codex_stream
 from common import config, trust
 
 
@@ -72,3 +77,77 @@ def test_trusted_is_full_access(env):
     a = codex.CodexAdapter(_emit)
     a.trusted = True
     assert a.command(workdir, "sess-1")[-2:] == ["resume", "sess-1"]
+
+
+@pytest.mark.parametrize("resume", [None, "sess-1"])
+def test_codex_cleanup_only_during_full_access_startup(env, resume):
+    workdir, _ = env
+    a = codex.CodexAdapter(_emit)
+    a.trusted = True
+    layer = Path(workdir) / ".codex"
+    with ExitStack() as a._startup:
+        cmd = a.command(workdir, resume)
+        for args in (cmd, codex_stream.command(cmd)):
+            assert args.count('approval_policy="never"') == 1 and "--trust" not in args
+            key = json.dumps(str(Path(workdir).resolve()), ensure_ascii=False)
+            assert 'projects={' + key + '={trust_level="trusted"}}' in args
+        rule, = (layer / "rules").glob("*.rules")
+        assert rule.read_text().strip() == 'prefix_rule(pattern = ["rm", "-f"], decision = "allow")'
+        asyncio.run(a._event({"type": "turn.started"}))
+        assert not layer.exists()
+
+
+@pytest.mark.parametrize("flags", [{}, {"trusted": False}, {"trusted": 1}, {"trusted": True, "trial_scope": True},
+                                  {"trusted": True, "inbox_read_only": True}, {"trusted": True, "controller_only": True}])
+def test_codex_protected_launch_has_no_cleanup_rule(env, flags):
+    workdir, mp = env
+    mp.setitem(codex._PROFILES, "codex", True)
+    a = codex.CodexAdapter(_emit)
+    vars(a).update(flags)
+    with ExitStack() as a._startup:
+        cmd = a.command(workdir, None)
+        for args in (cmd, codex_stream.command(cmd)):
+            assert not any("danger-full-access" in x or "trust_level" in x or x == "--trust" for x in args)
+        assert not (Path(workdir) / ".codex").exists()
+
+
+def test_codex_launch_failure_and_preexisting_layer(env, tmp_path):
+    workdir, mp = env
+    layer = Path(workdir) / ".codex"
+    a = codex.CodexAdapter(_emit)
+    a.trusted = True
+    mp.setenv("AGENT_RUNTIME_CODEX_BIN", str(tmp_path / "missing"))
+    with pytest.raises(FileNotFoundError):
+        asyncio.run(a.submit("test", workdir))
+    assert not layer.exists()
+    home = tmp_path / "home" / ".codex"
+    home.mkdir(parents=True)
+    (home / "config.toml").write_text("# keep")
+    layer.symlink_to(home, target_is_directory=True)
+    with codex.cleanup_rule(workdir) as args:
+        assert not args and list(home.iterdir()) == [home / "config.toml"]
+    assert layer.is_symlink() and (home / "config.toml").read_text() == "# keep"
+
+
+def test_codex_never_installs_rules_in_the_user_home(env, tmp_path):
+    _, mp = env
+    home = tmp_path / "home"
+    home.mkdir()
+    mp.setenv("HOME", str(home))
+    with codex.cleanup_rule(home) as args:
+        assert not args and not (home / ".codex").exists()
+
+
+@pytest.mark.skipif(not shutil.which("codex"), reason="Codex CLI not installed")
+def test_real_codex_cleanup_prefix(env, tmp_path):
+    workdir, mp = env
+    home = tmp_path / "cli"
+    home.mkdir()
+    mp.setenv("CODEX_HOME", str(home))
+    with codex.cleanup_rule(workdir):
+        rule, = (Path(workdir) / ".codex/rules").glob("*.rules")
+        for flag in ("-f", "-rf"):
+            output = subprocess.check_output(["codex", "execpolicy", "check", "-r", str(rule), "--",
+                                              "rm", flag, "sample.csv"], cwd=workdir, timeout=10)
+            assert (json.loads(output).get("decision") == "allow") is (flag == "-f")
+    assert not (home / "rules").exists()

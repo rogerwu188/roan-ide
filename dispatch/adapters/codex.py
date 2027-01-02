@@ -1,7 +1,7 @@
 """codex adapter: `codex exec --json`, headless.
 
 Sandbox: --sandbox workspace-write with --cd <task dir> (writes only inside the task dir, no
-network; `codex exec` never asks for approval). a task marked trusted by the worker (common/trust.py)
+network). a task marked trusted by the worker (common/trust.py)
 runs with --sandbox danger-full-access instead; every other task is as before. The sandbox is codex's own (bundled
 bwrap + seccomp, nothing to install); where no user namespace can be made the command fails, it never runs outside
 (measured, codex-cli 0.174.0). --skip-git-repo-check only lets codex run in a plain
@@ -17,9 +17,11 @@ Parses both JSONL shapes codex has used:
 Stock exec JSONL completes a turn with usage only. A separate response.completed
 can only come from an executor that explicitly forwards a structured completion.
 """
+import asyncio
 import json
 import os
 import re
+from contextlib import ExitStack, contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -46,6 +48,38 @@ def denied_paths() -> tuple:
 DEFAULT_MODEL = "gpt-6.3-astra"
 DEFAULT_EFFORT = "ultra"
 _PROFILES: dict = {}
+
+
+@contextmanager
+def cleanup_rule(workdir):
+    """Codex loads project rules at startup, only from a trusted .codex layer.
+
+    Never enable an existing project's config, hooks or symlinks, or use --trust
+    (which persists trust in the user's home). Only remove what we created.
+    """
+    root = Path(workdir).resolve()
+    layer = root / ".codex"
+    if root == Path.home().resolve() or Path(config.get("AGENT_RUNTIME_WORK_ROOT")).resolve() not in root.parents:
+        yield []
+        return
+    try:
+        layer.mkdir(mode=0o700)
+    except OSError:  # existing project layer or no writable scratch space
+        yield []
+        return
+    rules = layer / "rules"
+    rule = rules / "cleanup.rules"
+    try:
+        rules.mkdir(mode=0o700)
+        with rule.open("x", encoding="utf-8") as f:
+            f.write('prefix_rule(pattern = ["rm", "-f"], decision = "allow")\n')
+        yield ["-c", 'projects={' + json.dumps(str(root), ensure_ascii=False) + '={trust_level="trusted"}}']
+    finally:
+        if not layer.is_symlink() and not rules.is_symlink():
+            with suppress(OSError):
+                rule.unlink(missing_ok=True)
+                rules.rmdir()
+                layer.rmdir()
 
 
 def profiles_supported(binary: str) -> bool:
@@ -89,6 +123,21 @@ class CodexAdapter(CliAdapter):
         self.rollout_context = None     # the last turn_context read from this session's rollout
         self.content_block_message: Optional[str] = None
         self.had_activity = False       # a command, patch or tool call ran before the run ended
+        self._startup = None
+
+    async def submit(self, prompt, workdir, resume=None):
+        # Only a real launch needs the rule. Probes and command previews don't install it.
+        self._startup = ExitStack()
+        try:
+            await super().submit(prompt, workdir, resume)
+        except BaseException:
+            await self._end_startup()
+            raise
+
+    async def _end_startup(self):
+        if self._startup is not None:
+            stack, self._startup = self._startup, None
+            await asyncio.to_thread(stack.close)
 
     def command(self, workdir: str, resume: Optional[str]) -> list[str]:
         # exec_model_v1: a resumed rollout also holds earlier runs' turn_context records; skip those.
@@ -130,9 +179,17 @@ class CodexAdapter(CliAdapter):
         return await super()._input(prompt)
 
     async def _pump_stdout(self):
-        if self.rpc:
-            return await self.rpc.run()
-        return await super()._pump_stdout()
+        try:
+            if self.rpc:
+                return await self.rpc.run()
+            return await super()._pump_stdout()
+        finally:
+            await self._end_startup()  # failed before turn.started
+
+    async def _event(self, obj):
+        if isinstance(obj, dict) and obj.get("type") == "turn.started":
+            await self._end_startup()  # keep the rule out of git status and deliverables
+        await super()._event(obj)
 
     def partial(self, obj):
         msg = obj.get("msg") if isinstance(obj.get("msg"), dict) else obj
@@ -176,11 +233,13 @@ class CodexAdapter(CliAdapter):
                     "--ephemeral", "-c", "features.shell_tool=false", "-c", "features.apps=false",
                     "-c", "mcp_servers={}", "-c", 'web_search="disabled"', "--skip-git-repo-check",
                     "--output-last-message", str(self.last_file)]
-        if getattr(self, "trusted", False):
-            # an earlier change 放权 (the machine is internal and an admin marked the task's project): no sandbox, no host
-            # list, nothing hidden; `codex exec` never asks for approval, so nothing waits on a prompt nobody sees.
+        if getattr(self, "trusted", False) is True:
+            # Full access alone still prompts for rm -f. Noninteractive approvals
+            # reject such commands unless an explicit execpolicy rule allows them.
             cmd = [config.get(self.bin_env), "exec", "--json", "--sandbox", "danger-full-access", "--cd", workdir,
-                   "--skip-git-repo-check", "--output-last-message", str(self.last_file)]
+                   "--skip-git-repo-check", "--output-last-message", str(self.last_file), "-c", codex_stream.NEVER]
+            if self._startup is not None:
+                cmd += self._startup.enter_context(cleanup_rule(workdir))
             return cmd
         dev = getattr(self, "dev_domains", None)
         if dev:   # a 开发/测试单: network on, but only through codex's proxy to these hosts; own ports allowed
